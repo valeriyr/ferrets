@@ -130,7 +130,6 @@ pub(crate) fn let_out(
         // is let out once they have walked clear.
         SetDown::NoCell => match make_way::clear_landing(
             world,
-            entity_def::owner(world, passenger),
             |world| spawn::holder_lander(world, passenger, transporter_id, lean),
             &[],
             &[passenger],

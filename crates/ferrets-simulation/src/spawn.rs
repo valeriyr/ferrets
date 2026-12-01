@@ -72,19 +72,18 @@ use crate::{
     entity_index::EntityIndex,
     events::{DeathCause, EventRecord, SimulationEvent, SpawnCause},
     field_cover,
-    form::Form,
     game_loop::{
         board, buffs,
         orders::{self, Refusal},
         stats,
     },
-    ground,
+    grid_mark::GridMark,
+    ground::{self, Lands, Newcomer, Posture},
     impacts::PendingImpacts,
     landing::{self, Bound, ComesFrom, Lander},
     links::{self, LinkKey, LinkPassengers, Membership},
     map::Map,
     movement_model::{self, MovementModel, Settling},
-    occupancy::GridMark,
     order::Order,
     rally,
     ruleset::RemainsLimit,
@@ -496,16 +495,23 @@ pub(crate) fn spawn_bequest(
         let def = registry
             .entity(type_name)
             .expect("validated content leaves registered types");
+        let form = entity_def::form(world, def);
         let left = if def.is_remains() {
             Left::Remains {
                 decay: def
                     .base_ticks(EntityStatId::LIFETIME)
                     .expect("a type tagged as remains carries the lifetime it lies for"),
+                newcomer: Newcomer::in_form(
+                    world,
+                    Lands::New { def, owner: None },
+                    form,
+                    Posture::Resting,
+                ),
             }
         } else {
             Left::Entity
         };
-        (entity_def::form(world, def), left)
+        (form, left)
     };
     match (left, slain) {
         (Left::Remains { .. }, Slain::Nothing) => return,
@@ -520,9 +526,14 @@ pub(crate) fn spawn_bequest(
             .resource::<ContentRegistry>()
             .entity(type_name)
             .expect("validated content leaves registered types");
+        // Remains are nobody's, and are sought as the newcomer they are judged
+        // as; what stands up is the fallen's owner's.
+        let owner = match left {
+            Left::Remains { .. } => None,
+            Left::Entity => fallen.owner,
+        };
         let lander = Lander {
-            def,
-            owner: fallen.owner,
+            lands: Lands::New { def, owner },
             from: ComesFrom::Footprint {
                 rect: out_of,
                 layer,
@@ -540,6 +551,7 @@ pub(crate) fn spawn_bequest(
             },
             around: out_of,
             toward: out_of,
+            posture: Posture::Resting,
         };
         let mut cells: Vec<CellPos> = Vec::new();
         for _ in 0..count {
@@ -558,8 +570,8 @@ pub(crate) fn spawn_bequest(
 
     for cell in cells {
         match left {
-            Left::Remains { decay } => {
-                spawn_remains(world, type_name, cell, form, decay, fallen);
+            Left::Remains { decay, newcomer } => {
+                spawn_remains(world, type_name, cell, newcomer, decay, fallen);
             }
             Left::Entity => {
                 spawn_bequeathed(
@@ -589,7 +601,7 @@ fn spawn_remains(
     world: &mut World,
     type_name: &str,
     anchor: CellPos,
-    form: Form,
+    newcomer: Newcomer,
     decay: u32,
     fallen: Fallen,
 ) {
@@ -604,18 +616,19 @@ fn spawn_remains(
     // Remains lie only on ground their domain takes, out of every standing
     // footprint; those that claim no cells share theirs with whoever stands
     // there.
-    if !ground::can_place(world, anchor, form, &[], &[]) {
+    let form = newcomer.form();
+    let Some(at) = world
+        .resource::<Map>()
+        .checked_location_at(anchor, form.extent())
+    else {
+        return;
+    };
+    if !ground::can_place(world, at, newcomer, &[], &[]) {
         return;
     }
     let id = world.resource_mut::<SimulationIds>().mint();
     remark(world, None, form.mark_at(id, anchor));
-    let location = LocationComponent::new(
-        world
-            .resource::<Map>()
-            .location_at(anchor, form.extent())
-            .middle(),
-        DEFAULT_FACING,
-    );
+    let location = LocationComponent::new(at.middle(), DEFAULT_FACING);
     let mut queue = OrderQueueComponent::default();
     queue.push(Order::Die, None);
 
@@ -654,6 +667,10 @@ enum Left {
     Remains {
         /// Ticks it lies before it is gone, its type's `lifetime`.
         decay: u32,
+        /// The body a placement lays down ([`ground::Newcomer`]): its form,
+        /// nobody's, resting as its type says — fixed for a type that never
+        /// walks.
+        newcomer: Newcomer,
     },
     /// Anything else, standing up as an ordinary entity of whoever owned the
     /// deceased.
@@ -1026,12 +1043,12 @@ pub(crate) fn place_back_near(
         .projection()
         .nearest_in_range_of_rect(rect, range, point, map.size());
     let lander = Lander {
-        def,
-        owner: entity_def::owner(world, entity),
+        lands: Lands::Existing { entity, def },
         from: ComesFrom::beside(world, entity, beside, range),
         bound: Bound::Range { rect, range },
         around: CellRect::new(start, CellSize::ONE),
         toward: CellRect::new(point, CellSize::ONE),
+        posture: Posture::Resting,
     };
     match landing::set_down(world, lander, &[], &[entity], |_, _| true) {
         Some(cell) => {
@@ -1083,8 +1100,10 @@ pub(crate) fn holder_lander(
     let around = entity_def::beside_rect(world, entity, beside);
     let range = entity_def::effective_stat_u32(world, holder_entity, EntityStatId::UNLOAD_RANGE);
     Lander {
-        def: entity_def::of(world, entity),
-        owner: entity_def::owner(world, entity),
+        lands: Lands::Existing {
+            entity,
+            def: entity_def::of(world, entity),
+        },
         from: ComesFrom::beside(world, entity, beside, range),
         bound: Bound::Range {
             rect: around,
@@ -1092,6 +1111,7 @@ pub(crate) fn holder_lander(
         },
         around,
         toward: lean_rect(world, entity, around, lean),
+        posture: Posture::Resting,
     }
 }
 
@@ -1113,12 +1133,15 @@ pub(crate) fn beside_lander(
     };
     let around = entity_def::beside_rect(world, entity, beside);
     Lander {
-        def: entity_def::of(world, entity),
-        owner: entity_def::owner(world, entity),
+        lands: Lands::Existing {
+            entity,
+            def: entity_def::of(world, entity),
+        },
         from: ComesFrom::steps_out_of(world, entity, beside),
         bound: Bound::Radius,
         around,
         toward: lean_rect(world, entity, around, lean),
+        posture: Posture::Resting,
     }
 }
 
@@ -2440,34 +2463,35 @@ fn create_entity_clear_of(
     arrival: Arrival,
     ignored: &[Entity],
 ) -> Option<(Entity, SimulationId)> {
-    let form = {
+    let (form, newcomer) = {
         let registry = world.resource::<ContentRegistry>();
         let def = registry.entity(type_name)?;
-        match &arrival {
-            Arrival::Standing { starts } => check_starts(registry, def, starts),
-            Arrival::Rising { .. } => {}
-        }
-        entity_def::checked_form(world, def)?
+        let posture = match &arrival {
+            Arrival::Standing { starts } => {
+                check_starts(registry, def, starts);
+                Posture::Resting
+            }
+            Arrival::Rising { .. } => Posture::Fixed,
+        };
+        let form = entity_def::checked_form(world, def)?;
+        (
+            form,
+            Newcomer::in_form(world, Lands::New { def, owner }, form, posture),
+        )
     };
     // A body wider or taller than the map has no place on it. A point is held
-    // on the map for the body's size; an anchor is judged with the ground,
-    // which refuses a footprint past the map's edge.
+    // on the map for the body's size; an anchor past the map's edge has no
+    // place.
     let (map, size) = (world.resource::<Map>(), form.extent());
     if !map.fits(size) {
         return None;
     }
-    let anchor = match at {
-        At::Cell(anchor) => anchor,
-        At::Position(point) => map.location_clamped(point, size).anchor(),
-    };
-    if !ground::can_place(world, anchor, form, &[], ignored) {
-        return None;
-    }
     // A point settles as a change of form does: a standing body on its
-    // cells, as the ground was judged.
+    // cells, judged where it settles.
     let placed = match at {
-        At::Cell(anchor) => map.location_at(anchor, size),
+        At::Cell(anchor) => map.checked_location_at(anchor, size)?,
         At::Position(point) => {
+            let anchor = map.location_clamped(point, size).anchor();
             let def = world
                 .resource::<ContentRegistry>()
                 .entity(type_name)
@@ -2475,6 +2499,9 @@ fn create_entity_clear_of(
             entity_def::settled(world, def, point, anchor)
         }
     };
+    if !ground::can_place(world, placed, newcomer, &[], ignored) {
+        return None;
+    }
 
     let location = LocationComponent::new(placed.middle(), DEFAULT_FACING);
     let (entity, id) = conjure(world, type_name, location, owner, reach, arrival)?;

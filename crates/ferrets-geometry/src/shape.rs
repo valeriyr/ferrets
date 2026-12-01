@@ -135,6 +135,21 @@ impl Shape {
         squared <= reach.saturating_mul(reach)
     }
 
+    /// Whether this shape and `other` share area: shapes that only touch do
+    /// not.
+    ///
+    /// Panics as [`Shape::distance`] does.
+    pub fn overlaps(self, other: Shape) -> bool {
+        match (self, other) {
+            (Shape::Box(mine), Shape::Box(theirs)) => mine.overlaps(theirs),
+            (Shape::Box(_), Shape::Circle { .. })
+            | (Shape::Circle { .. }, Shape::Box(_) | Shape::Circle { .. }) => {
+                let (squared, radii) = self.span_to(other);
+                squared < radii.saturating_mul(radii)
+            }
+        }
+    }
+
     /// The point of the shape nearest `point`: `point` itself when the shape
     /// holds it. On a circle the point is exact to a raw bit per axis, and
     /// may lie that far off the circle's edge.

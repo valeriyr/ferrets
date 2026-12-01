@@ -12,7 +12,7 @@ use ferrets_content::{
     skills::{Casting, EntityCastTarget, SkillCaster, SkillId, Whom},
 };
 use ferrets_nav_grid::layer_mask::LayerMask;
-use ferrets_simulation::entity_def;
+use ferrets_simulation::{entity_def, form::Form, movement_model::MovementModel};
 
 use crate::content;
 
@@ -93,13 +93,14 @@ pub struct ContentView {
 }
 
 impl ContentView {
-    /// Snapshots the registered content, in ascending name order.
-    pub fn from_registry(registry: &ContentRegistry) -> ContentView {
+    /// Snapshots the registered content, in ascending name order, for a game on
+    /// a map of `model`.
+    pub fn from_registry(registry: &ContentRegistry, model: MovementModel) -> ContentView {
         ContentView {
             resources: registry.resources().map(str::to_string).collect(),
             entities: registry
                 .entities()
-                .map(|def| EntityContentView::from_def(def, registry))
+                .map(|def| EntityContentView::from_def(def, registry, model))
                 .collect(),
             researches: registry
                 .researches()
@@ -232,7 +233,8 @@ pub struct EntityContentView {
     pub requires: Option<Vec<RequirementView>>,
     /// Types instances build. `None` when instances cannot build.
     pub builds: Option<Vec<String>>,
-    /// Footprint width and height in cells.
+    /// The cells the body spans on each axis on the map played: width and
+    /// height.
     pub size: (u32, u32),
     /// Maximum health (the `max_health` stat). `None` when the type has none.
     pub max_health: Option<u32>,
@@ -281,8 +283,13 @@ pub struct AttackView {
 }
 
 impl EntityContentView {
-    /// Snapshots the fields a script can consult from one type definition.
-    pub fn from_def(def: &EntityTypeDef, registry: &ContentRegistry) -> EntityContentView {
+    /// Snapshots the fields a script can consult from one type definition, for
+    /// a game on a map of `model`.
+    pub fn from_def(
+        def: &EntityTypeDef,
+        registry: &ContentRegistry,
+        model: MovementModel,
+    ) -> EntityContentView {
         EntityContentView {
             name: def.name.clone(),
             price: def
@@ -312,10 +319,8 @@ impl EntityContentView {
                 .builder
                 .as_ref()
                 .map(|b| b.builds().map(str::to_string).collect()),
-            size: def
-                .location
-                .as_ref()
-                .map_or((1, 1), |l| (l.size().width, l.size().height)),
+            size: Form::checked(def, model)
+                .map_or((1, 1), |form| (form.extent().width, form.extent().height)),
             max_health: def.base_stat_as_u32(EntityStatId::MAX_HEALTH),
             attack: def
                 .base_stat(EntityStatId::DAMAGE)

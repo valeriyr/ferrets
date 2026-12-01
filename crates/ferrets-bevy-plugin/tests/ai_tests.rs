@@ -9,8 +9,11 @@ use std::collections::BTreeMap;
 use bevy::prelude::*;
 use ferrets_bevy_plugin::ai::{AiPlugin, AiRuntimes, game_view, install_ai_runtimes};
 use ferrets_content::{
-    entity_stats::EntityStatId, entity_type_def::EntityTypeDef, location::Solidity,
-    registry::ContentRegistry, stats::ModifierOp,
+    entity_stats::EntityStatId,
+    entity_type_def::EntityTypeDef,
+    location::{Occupancy, Outline, Solidity},
+    registry::ContentRegistry,
+    stats::ModifierOp,
 };
 use ferrets_geometry::{
     cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize, projection::Projection,
@@ -662,11 +665,14 @@ fn continuous_mover_is_listed_by_its_body() {
             .with_location(
                 utils::GROUND_DOMAIN,
                 CellSize::new(3, 3),
-                Some(utils::fixed("0.5")),
                 Solidity::Solid,
+                Occupancy::Claim(Outline::Circle {
+                    radius: utils::fixed("0.5"),
+                }),
                 utils::GROUND,
             )
             .with_movement(
+                utils::movement(),
                 utils::fixed("0.5"),
                 FixedU64::ONE,
                 FixedU64::from_num(360),

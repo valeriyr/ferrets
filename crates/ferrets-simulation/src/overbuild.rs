@@ -12,7 +12,7 @@ use crate::{
     entity_def,
     entity_index::EntityIndex,
     events::DeathCause,
-    occupancy::GridMark,
+    grid_mark::GridMark,
     spawn::{self, At},
 };
 

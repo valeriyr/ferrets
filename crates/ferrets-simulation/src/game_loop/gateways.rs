@@ -26,6 +26,7 @@ use crate::{
     },
     entity_def::{self, Operation},
     entity_index::EntityIndex,
+    ground::{Lands, Posture},
     landing::{self, Bound, ComesFrom, Lander, Landings},
     links::{self, LinkKey, LinkPassengers, Membership},
     make_way::{self, Asked},
@@ -150,7 +151,6 @@ pub(crate) fn take_in(world: &mut World, gateway: Entity, body: Entity) -> Intak
                 let lifted: Vec<_> = entity_def::grid_mark(world, body).into_iter().collect();
                 match make_way::clear_landing(
                     world,
-                    entity_def::owner(world, body),
                     |world| other_end_lander(world, body, other),
                     &lifted,
                     &[body],
@@ -310,12 +310,15 @@ fn other_end_lander(world: &World, entity: Entity, other: Entity) -> Lander<'_> 
     let rect = entity_def::standing_rect(world, other);
     let range = entity_def::effective_stat_u32(world, other, EntityStatId::UNLOAD_RANGE);
     Lander {
-        def: entity_def::of(world, entity),
-        owner: entity_def::owner(world, entity),
+        lands: Lands::Existing {
+            entity,
+            def: entity_def::of(world, entity),
+        },
         from: ComesFrom::within(world, other, range),
         bound: Bound::Range { rect, range },
         around: rect,
         toward: entity_def::location(world, entity).footprint(),
+        posture: Posture::Resting,
     }
 }
 

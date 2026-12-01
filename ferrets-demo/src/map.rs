@@ -32,11 +32,12 @@
 //! plateau with no ramp, and a mesa between P0 and P2 standing straight from
 //! low ground, its cliff too tall even for the stilt walker — and `>`/`^`/`v`/`<`
 //! the ramps, each rising the way it points. Each corner also has a small tree
-//! grove, and a standing stone out toward the rivers. The mines,
-//! groves and stones are neutral map placements; the fortress and
-//! its ships belong to the boss slot; each lobby slot's base is spawned by
-//! the game for its occupant. The camera opens framed on the local player's
-//! start point.
+//! grove, and a standing stone out toward the rivers; Brannoch, the boss's
+//! warden, keeps the western ford, and a few boars root below player 0's
+//! grove. The mines, groves, stones and boars are neutral map placements; the
+//! fortress, its ships and Brannoch belong to the boss slot; each lobby
+//! slot's base is spawned by the game for its occupant. The camera opens
+//! framed on the local player's start point.
 
 use std::cmp::Ordering;
 
@@ -161,6 +162,12 @@ const TREES: &[(u32, u32)] = &[
     (85, 17),
 ];
 
+/// Brannoch's anchor (2×2): the middle of the western ford, between players
+/// 0 and 2, in its shallows.
+const BRANNOCH: (u32, u32) = (19, 47);
+/// Boar cells: nobody's beasts below the grove near player 0.
+const BOARS: [(u32, u32); 4] = [(6, 23), (7, 24), (8, 23), (6, 25)];
+
 /// Standing stone anchors (2×2, sight-blocking): one on the open low ground of
 /// each quadrant, out toward the rivers and clear of its base.
 const STANDING_STONES: [(u32, u32); 4] = [(36, 28), (60, 60), (36, 86), (60, 8)];
@@ -248,6 +255,22 @@ pub fn data() -> MapData {
                 "health".to_string(),
                 PoolInitial::Share(FixedU64::lit("0.5")),
             )],
+        });
+    }
+    data.add_placement(Placement {
+        type_name: "brannoch".to_string(),
+        cell: BRANNOCH,
+        owner: Some(BOSS),
+        amount: None,
+        pools: Vec::new(),
+    });
+    for &cell in &BOARS {
+        data.add_placement(Placement {
+            type_name: "boar".to_string(),
+            cell,
+            owner: None,
+            amount: None,
+            pools: Vec::new(),
         });
     }
     for &cell in &STANDING_STONES {

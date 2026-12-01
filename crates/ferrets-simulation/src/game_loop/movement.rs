@@ -20,7 +20,7 @@ use ferrets_pathfinder::{
     mover_profile::{Blockers, MoverProfile},
 };
 use ferrets_physics::{
-    body::{Bearing, Heading},
+    body::{Heading, State},
     contact,
     ground::Ground,
     motion,
@@ -38,7 +38,7 @@ use crate::{
     },
     entity_def,
     entity_index::EntityIndex,
-    make_way::{self, Asked, Need, Yielding},
+    make_way::{self, Asked, Asker, Need, Yielding},
     map::Map,
     movement_model::{self, MovementModel, Settling},
     order::{MoveGoal, Order},
@@ -265,7 +265,7 @@ fn process_continuous(entity: Entity, order: &Order, world: &mut World) -> Order
             return OrderState::Finished;
         }
 
-        // Peer arrival, as on the cell ladder's rung: a settled ally
+        // Peer arrival, as on the cell ladder's rung: a settled peer
         // already inside the acceptance means the spot is taken —
         // arriving beside it kills the pushing contest. Point moves
         // only; a walk within a range finishing short would break its
@@ -273,7 +273,7 @@ fn process_continuous(entity: Entity, order: &Order, world: &mut World) -> Order
         let effective_range = acceptance(ordered, move_component.frustration);
         if ordered.is_position()
             && projection.in_range_of_rect(current_cell, goal, effective_range + 1)
-            && resting_ally_within(world, entity, shape.layers, goal, effective_range)
+            && resting_peer_within(world, entity, shape.layers, goal, effective_range)
         {
             return OrderState::Finished;
         }
@@ -451,10 +451,14 @@ fn process_continuous(entity: Entity, order: &Order, world: &mut World) -> Order
     // slides along its rim, stops where it first touches, or stands, and the
     // stall clock judges the wait.
     let near = entity_def::bodies_near(world, entity, shape.layers, body, new_point);
-    let bearing = Bearing::Walking(Heading::toward(FixedVec2::new(
-        aim.x.to_num::<FixedI64>() - position.x.to_num::<FixedI64>(),
-        aim.y.to_num::<FixedI64>() - position.y.to_num::<FixedI64>(),
-    )));
+    let bearing = entity_def::bearing_in(
+        world,
+        entity,
+        State::Walking(Heading::toward(FixedVec2::new(
+            aim.x.to_num::<FixedI64>() - position.x.to_num::<FixedI64>(),
+            aim.y.to_num::<FixedI64>() - position.y.to_num::<FixedI64>(),
+        ))),
+    );
     let obstacles: Vec<Shape> = near
         .iter()
         .filter(|near| !contact::gives_way(near.bearing, bearing, near.meeting))
@@ -504,11 +508,8 @@ fn process_continuous(entity: Entity, order: &Order, world: &mut World) -> Order
     // that body as near the aim as it lets the walker be: the last one of a
     // point order ends the walk there, whoever holds it; an intermediate one
     // is dropped for the next when its holder does not give way to a walker.
-    let holds = |near: &entity_def::NearBody| match near.bearing {
-        Bearing::Walking(_) => false,
-        Bearing::Working | Bearing::Planted | Bearing::Fixed | Bearing::Inert | Bearing::Idle => {
-            meets_holder(body, new_point, near.shape, aim)
-        }
+    let holds = |near: &entity_def::NearBody| {
+        !near.bearing.walks() && meets_holder(body, new_point, near.shape, aim)
     };
     // A point order is honored to the bit: its final leg aims at the ordered
     // spot itself, not the goal cell's anchored position.
@@ -1128,7 +1129,7 @@ fn cell_arrived(
     }
 }
 
-/// What a settled ally blocking a step does when asked, or what any other
+/// What a settled peer blocking a step does when asked, or what any other
 /// blocker does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Blocking {
@@ -1139,8 +1140,8 @@ enum Blocking {
 }
 
 /// Works down the crowd ladder when the next cell of a crossing is held:
-/// swap with a head-on counterpart, arrive beside a settled ally, skip a
-/// waypoint a settled ally sits on, ask it to step aside, route at once to
+/// swap with a head-on counterpart, arrive beside a settled peer, skip a
+/// waypoint a settled peer sits on, ask it to step aside, route at once to
 /// another goal cell when a body that is not walking and stays holds this
 /// one, wait briefly, splice a local detour, and finally throw the plan away
 /// for a claim-aware repath. The give-up budget bounds the waits, detours and
@@ -1202,19 +1203,15 @@ fn resolve_blocked_crossing(
             );
         }
 
-        // A settled ally: at rest, idle and able to move, whether or not it
-        // makes way when asked.
-        let owner = entity_def::owner(world, entity);
-        let settled_ally = blocker_lined_up
+        // A settled peer: at rest, idle and able to move, a body the walker
+        // may move in contact, whether or not it makes way when asked.
+        let settled_peer = blocker_lined_up
             && entity_def::idle(world, blocker)
             && entity_def::of(world, blocker).can_move()
-            && world
-                .resource::<GameSession>()
-                .relation(owner, entity_def::owner(world, blocker))
-                .is_friendly();
+            && entity_def::gives_way_to_walker(world, blocker, entity);
 
-        let blocking = if settled_ally {
-            // Peer arrival: a settled ally already inside my acceptance
+        let blocking = if settled_peer {
+            // Peer arrival: a settled peer already inside my acceptance
             // means the spot is taken — arriving beside it kills the
             // pushing contest. Point moves only; a walk within a range
             // finishing short would break its parent order's reach.
@@ -1243,7 +1240,7 @@ fn resolve_blocked_crossing(
             // enters along its segment, so it does not step aside onto the way
             // ahead, and the walk waits below while it walks off; one boxed
             // in, or holding, stays.
-            match make_way::makes_way(world, blocker, owner) {
+            match make_way::makes_way(world, blocker, Asker::Walk(entity)) {
                 Yielding::Yields => {
                     let mut ahead = entered_cells(shape, current_cell, next_cell);
                     for &cell in move_component.path.iter().rev().skip(1) {
@@ -1258,7 +1255,7 @@ fn resolve_blocked_crossing(
                         ahead: &ahead,
                         heading: (current_cell, next_cell),
                     };
-                    match make_way::ask(world, blocker, owner, need) {
+                    match make_way::ask(world, blocker, Asker::Walk(entity), need) {
                         Asked::Leaves => Blocking::Leaves,
                         Asked::Boxed => Blocking::Stays,
                     }
@@ -1286,11 +1283,12 @@ fn resolve_blocked_crossing(
         if taken_goal {
             // Taken goal: the step would end the walk, and the cell is held by
             // a body that is not walking and stays — one at work, one that
-            // cannot move, one not allied, or an ally that holds or is boxed
-            // in. A point walk ends beside it, as on a settled ally. A walk
-            // within a range takes a claim-aware route to another cell that
-            // serves the goal at once, since detouring back onto that same
-            // cell only stalls; with none, it waits as on any held step.
+            // cannot move, one the walker may not move in contact, or a peer
+            // that holds or is boxed in. A point walk ends beside it, as on a
+            // settled peer. A walk within a range takes a claim-aware route to
+            // another cell that serves the goal at once, since detouring back
+            // onto that same cell only stalls; with none, it waits as on any
+            // held step.
             if ordered.is_position() {
                 return OrderState::Finished;
             }
@@ -1304,7 +1302,7 @@ fn resolve_blocked_crossing(
         }
     }
 
-    // Wait: for a mover passing through, or a yielded ally stepping off.
+    // Wait: for a mover passing through, or a peer asked aside stepping off.
     if move_component.wait_ticks < BLOCKED_WAIT_TICKS {
         move_component.wait_ticks += 1;
         world.entity_mut(entity).insert(move_component);
@@ -1502,10 +1500,10 @@ fn settled_body_over(world: &World, entity: Entity, shape: MoverShape, cell: Cel
         })
 }
 
-/// Whether some idle allied mover contesting the same layers is settled
-/// within `range` of the goal rect — the continuous walk's peer-arrival
-/// evidence that a crowded spot is already taken.
-fn resting_ally_within(
+/// Whether some idle mover `entity` may move in contact, contesting the same
+/// layers, is settled within `range` of the goal rect — the continuous walk's
+/// peer-arrival evidence that a crowded spot is already taken.
+fn resting_peer_within(
     world: &World,
     entity: Entity,
     layers: LayerMask,
@@ -1523,9 +1521,9 @@ fn resting_ally_within(
                 && entity_def::of(world, candidate).can_move()
                 && !entity_def::walking(world, candidate)
                 && entity_def::idle(world, candidate)
-                && entity_def::relation(world, entity, candidate).is_friendly()
                 && entity_def::claim_on(world, candidate, layers)
                     .is_some_and(|claim| projection.in_range_of_rect(claim.origin, goal, range))
+                && entity_def::gives_way_to_walker(world, candidate, entity)
         })
 }
 

@@ -3,7 +3,7 @@
 //! off.
 
 use bevy_ecs::{entity::Entity, world::World};
-use ferrets_geometry::{cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize};
+use ferrets_geometry::{cell_pos::CellPos, cell_rect::CellRect, location::Location};
 use ferrets_nav_grid::layer_mask::LayerMask;
 
 use crate::{
@@ -11,16 +11,15 @@ use crate::{
         movement::MoveComponent,
         order_queue::OrderQueueComponent,
         patience::{Patience, Waiting},
-        stance::{Stance, StanceComponent},
     },
     entity_def::{self, Operation},
     entity_index::EntityIndex,
-    form::Form,
     game_loop::orders,
+    grid_mark::GridMark,
+    ground::{self, Lands, Newcomer, Posture},
     landing::{self, Bound, ComesFrom, Lander},
     map::Map,
     movement_model::{self, Settling},
-    occupancy::{GridMark, OccupancyClass},
     session::{GameSession, player_id::PlayerId},
     spawn,
 };
@@ -37,6 +36,16 @@ pub(crate) enum Yielding {
     Yields,
     /// It stays where it is.
     Holds,
+}
+
+/// Who asks a body to make way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Asker {
+    /// A walk passing through: the walker asks aside what contact lets it
+    /// move.
+    Walk(Entity),
+    /// A placement for a side: own and allied bodies are asked off.
+    Placement(Option<PlayerId>),
 }
 
 /// What a body in the way is asked to clear.
@@ -84,14 +93,19 @@ pub(crate) enum Asked {
     Boxed,
 }
 
-/// Whether `occupant` gives up the cells it stands on when `side` asks: it
-/// yields when it is `side`'s own or allied, a mover operating on the grid,
-/// idle, not walking, not dying and not standing its ground; it holds
-/// otherwise, whatever is asked of it.
+/// Whether `occupant` gives up the cells it stands on when `asker` asks: it
+/// yields when it is a mover operating on the grid, idle, not walking, not
+/// dying and not standing its ground, and a walker may move it in contact
+/// ([`entity_def::gives_way_to_walker`]) or it is a placing side's own or
+/// allied; it holds otherwise, whatever is asked of it.
 ///
 /// Panics if `occupant` is not a simulation entity.
-pub(crate) fn makes_way(world: &World, occupant: Entity, side: Option<PlayerId>) -> Yielding {
-    if allied(world, occupant, side) && gives_way(world, occupant) {
+pub(crate) fn makes_way(world: &World, occupant: Entity, asker: Asker) -> Yielding {
+    let asked = match asker {
+        Asker::Walk(walker) => entity_def::gives_way_to_walker(world, occupant, walker),
+        Asker::Placement(side) => allied(world, occupant, side),
+    };
+    if asked && gives_way(world, occupant) {
         Yielding::Yields
     } else {
         Yielding::Holds
@@ -107,19 +121,19 @@ pub fn clears(world: &World, mover: Entity, side: Option<PlayerId>) -> bool {
     allied(world, mover, side) && (gives_way(world, mover) || walks_off(world, mover))
 }
 
-/// What stands between a body of `form` placed at `anchor`, on the layers it
-/// occupies of the plane its form marks, and its ground, for `side`:
-/// [`Clearance::Clear`] when `takes` judges the ground to take it as it stands;
-/// [`Clearance::Clears`] when it takes it with the movers standing there set
-/// aside — their marks lifted and the bodies ignored — every one of them either
-/// yielding to `side` or an own or allied walker already on its way;
+/// What stands between `newcomer` standing `at`, on the layers it occupies of
+/// the plane its form marks, and its ground, each mover measured as the
+/// placement measures it ([`ground::lies_over`]): [`Clearance::Clear`] when
+/// `takes` judges the ground to take it as it stands; [`Clearance::Clears`]
+/// when it takes it with the movers standing there set aside — their marks
+/// lifted and the bodies ignored — every one of them either yielding to the
+/// newcomer's owner or an own or allied walker already on its way;
 /// [`Clearance::Held`] otherwise. The movers are read in id order, none of
 /// `except`.
 pub(crate) fn clearance(
     world: &World,
-    side: Option<PlayerId>,
-    form: Form,
-    anchor: CellPos,
+    newcomer: Newcomer,
+    at: Location,
     except: &[Entity],
     takes: impl Fn(&[GridMark], &[Entity]) -> bool,
 ) -> Clearance {
@@ -128,9 +142,8 @@ pub(crate) fn clearance(
     }
     let mut marks: Vec<GridMark> = Vec::new();
     let mut bodies: Vec<Entity> = Vec::new();
-    let footprint = form.rect_at(anchor);
-    for (mover, _) in movers_on(world, footprint, form.occupies(), form.occupancy(), except) {
-        if !clears(world, mover, side) {
+    for mover in movers_on(world, newcomer, at, except) {
+        if !clears(world, mover, newcomer.owner()) {
             return Clearance::Held;
         }
         marks.extend(entity_def::grid_mark(world, mover));
@@ -143,49 +156,46 @@ pub(crate) fn clearance(
     }
 }
 
-/// Asks `occupant`, for `side`, to make way for `need`: a walk to the nearest
+/// Asks `occupant`, for `asker`, to make way for `need`: a walk to the nearest
 /// cell it walks to whose footprint is clear of the cells needed — for a
 /// passage, one not back the way the walk comes, which it would have to cross
 /// the walk to reach — pushed in front of its queue and started at once.
 /// [`Asked::Boxed`] when no such cell lies within the set-down radius, and
 /// nothing is asked.
 ///
-/// Panics for an occupant that holds when `side` asks (see [`makes_way`]).
-pub(crate) fn ask(
-    world: &mut World,
-    occupant: Entity,
-    side: Option<PlayerId>,
-    need: Need,
-) -> Asked {
-    match send_off(world, occupant, side, need, &[]) {
+/// Panics for an occupant that holds when `asker` asks (see [`makes_way`]).
+pub(crate) fn ask(world: &mut World, occupant: Entity, asker: Asker, need: Need) -> Asked {
+    match send_off(world, occupant, asker, need, &[]) {
         Some(_) => Asked::Leaves,
         None => Asked::Boxed,
     }
 }
 
-/// Sets every mover standing over the cells a body of `form` placed at `anchor`
-/// covers, on any of the layers it occupies of the plane its form marks, but
-/// `except`, down at once off them, each on the nearest cell the set-down
-/// search gives it clear of the footprint and of the cells the others are
-/// given: [`Shoved::Cleared`] when every one of them clears for `side` (see
-/// [`clears`]), `takes` judges the ground to take what needs it with them set
-/// aside — their marks lifted and the bodies ignored — and each finds such a
-/// cell; [`Shoved::Held`] otherwise, and nobody is moved. A walker is settled
-/// off any crossing first, and its walk plans again from where it is set down.
+/// Sets every mover standing over `newcomer` standing `at`, on any of the
+/// layers it occupies of the plane its form marks, measured as the placement
+/// measures it ([`ground::lies_over`]), but `except`, down at once off them,
+/// each on the nearest cell the set-down search gives it clear of the cells
+/// the newcomer's shape and footprint span and of the cells the others are
+/// given: [`Shoved::Cleared`] when every one of them clears for the
+/// newcomer's owner (see [`clears`]), `takes` judges the ground to take what
+/// needs it with them set aside — their marks lifted and the bodies ignored —
+/// and each finds such a cell; [`Shoved::Held`] otherwise, and nobody is
+/// moved. A walker is settled off any crossing first, and its walk plans
+/// again from where it is set down.
 pub(crate) fn shove_off(
     world: &mut World,
-    side: Option<PlayerId>,
-    form: Form,
-    anchor: CellPos,
+    newcomer: Newcomer,
+    at: Location,
     except: &[Entity],
     takes: impl Fn(&World, &[GridMark], &[Entity]) -> bool,
 ) -> Shoved {
-    let footprint = form.rect_at(anchor);
-    let movers: Vec<Entity> =
-        movers_on(world, footprint, form.occupies(), form.occupancy(), except)
-            .into_iter()
-            .map(|(mover, _)| mover)
-            .collect();
+    let side = newcomer.owner();
+    let spanned = newcomer
+        .form()
+        .shape_at(world.resource::<Map>().movement_model(), at)
+        .cell_bounds()
+        .union(at.footprint());
+    let movers = movers_on(world, newcomer, at, except);
     if movers.is_empty() || !movers.iter().all(|&mover| clears(world, mover, side)) {
         return Shoved::Held;
     }
@@ -201,17 +211,20 @@ pub(crate) fn shove_off(
     for &mover in &movers {
         let around = entity_def::standing_rect(world, mover);
         let lander = Lander {
-            def: entity_def::of(world, mover),
-            owner: entity_def::owner(world, mover),
+            lands: Lands::Existing {
+                entity: mover,
+                def: entity_def::of(world, mover),
+            },
             from: ComesFrom::of(world, mover),
             bound: Bound::Radius,
             around,
             toward: around,
+            posture: Posture::Resting,
         };
         let lifted: Vec<GridMark> = entity_def::grid_mark(world, mover).into_iter().collect();
         let ignored: Vec<Entity> = except.iter().copied().chain([mover]).collect();
         let Some(cell) = landing::set_down(world, lander, &lifted, &ignored, |_, placed| {
-            !placed.intersects(footprint) && !given.iter().any(|taken| taken.intersects(placed))
+            !placed.intersects(spanned) && !given.iter().any(|taken| taken.intersects(placed))
         }) else {
             return Shoved::Held;
         };
@@ -234,18 +247,19 @@ pub(crate) fn shove_off(
     Shoved::Cleared
 }
 
-/// Asks the own and allied movers that alone keep the body `lander` builds
-/// from landing, for `side`, off the nearest footprint they keep it from (see
-/// [`blocking_landing`], over what `lifted` marks and ignoring `ignored`).
-/// [`Asked::Boxed`] when none would clear one, and nothing is asked.
+/// Asks the movers own or allied to its owner that alone keep the body
+/// `lander` builds from landing off the nearest footprint they keep it from
+/// (see [`blocking_landing`], over what `lifted` marks and ignoring
+/// `ignored`). [`Asked::Boxed`] when none would clear one, and nothing is
+/// asked.
 pub(crate) fn clear_landing(
     world: &mut World,
-    side: Option<PlayerId>,
     lander: impl Fn(&World) -> Lander<'_>,
     lifted: &[GridMark],
     ignored: &[Entity],
 ) -> Asked {
-    match blocking_landing(world, side, lander(world), lifted, ignored) {
+    let side = lander(world).lands.owner(world);
+    match blocking_landing(world, lander(world), lifted, ignored) {
         Some((footprint, bodies)) => {
             let asks: Vec<(Entity, CellRect)> =
                 bodies.iter().map(|&body| (body, footprint)).collect();
@@ -276,7 +290,7 @@ pub(crate) fn wait_off(
     Waiting::Waits
 }
 
-/// Where `lander` would land, for `side`, once the movers that clear for it
+/// Where `lander` would land once the movers that clear for its owner
 /// walked off — those that yield, and own and allied walkers already on their
 /// way: the footprint [`landing::set_down`] finds over what `lifted` marks and
 /// clear of every ground holder but `ignored`, with those movers set aside and
@@ -285,51 +299,44 @@ pub(crate) fn wait_off(
 /// them.
 fn blocking_landing(
     world: &World,
-    side: Option<PlayerId>,
     lander: Lander,
     lifted: &[GridMark],
     ignored: &[Entity],
 ) -> Option<(CellRect, Vec<Entity>)> {
-    let form = entity_def::form(world, lander.def);
-    let layers = form.occupies();
+    let side = lander.lands.owner(world);
+    let newcomer = Newcomer::new(world, lander.lands, lander.posture);
+    let size = newcomer.form().extent();
     let map = world.resource::<Map>();
-    let whole = CellRect::new(
-        CellPos::new(0, 0),
-        CellSize::new(map.nav_grid().width(), map.nav_grid().height()),
-    );
-    let occupancy = form.occupancy();
-    let clearing: Vec<(Entity, CellRect, Option<GridMark>)> =
-        movers_on(world, whole, layers, occupancy, ignored)
-            .into_iter()
-            .filter(|&(mover, _)| clears(world, mover, side))
-            .map(|(mover, measured)| (mover, measured, entity_def::grid_mark(world, mover)))
-            .collect();
+    let clearing: Vec<(Entity, Option<GridMark>)> = movers(world, newcomer, ignored)
+        .filter(|&mover| clears(world, mover, side))
+        .map(|mover| (mover, entity_def::grid_mark(world, mover)))
+        .collect();
     if clearing.is_empty() {
         return None;
     }
     let lifted: Vec<GridMark> = lifted
         .iter()
         .copied()
-        .chain(clearing.iter().filter_map(|(_, _, mark)| *mark))
+        .chain(clearing.iter().filter_map(|(_, mark)| *mark))
         .collect();
     let ignored: Vec<Entity> = ignored
         .iter()
         .copied()
-        .chain(clearing.iter().map(|(mover, _, _)| *mover))
+        .chain(clearing.iter().map(|(mover, _)| *mover))
         .collect();
-    let cell = landing::set_down(world, lander, &lifted, &ignored, |_, footprint| {
-        clearing
-            .iter()
-            .any(|(_, measured, _)| measured.intersects(footprint))
+    let over = |at: Location, mover: Entity| ground::lies_over(world, mover, newcomer, at);
+    let cell = landing::set_down(world, lander, &lifted, &ignored, |cell, _| {
+        let at = map.location_at(cell, size);
+        clearing.iter().any(|&(mover, _)| over(at, mover))
     })?;
-    let footprint = form.rect_at(cell);
+    let at = map.location_at(cell, size);
     // Every mover in `clearing` is `side`'s own or allied already.
     let on_it = clearing
         .into_iter()
-        .filter(|(mover, measured, _)| measured.intersects(footprint) && gives_way(world, *mover))
-        .map(|(mover, _, _)| mover)
+        .filter(|&(mover, _)| over(at, mover) && gives_way(world, mover))
+        .map(|(mover, _)| mover)
         .collect();
-    Some((footprint, on_it))
+    Some((at.footprint(), on_it))
 }
 
 /// Asks each body of `asks` that yields to `side` off every footprint paired
@@ -346,12 +353,12 @@ fn ask_each_off(world: &mut World, side: Option<PlayerId>, asks: &[(Entity, Cell
     }
     let mut given: Vec<CellRect> = Vec::new();
     for (body, footprints) in bodies {
-        match makes_way(world, body, side) {
+        match makes_way(world, body, Asker::Placement(side)) {
             Yielding::Yields => {
                 given.extend(send_off(
                     world,
                     body,
-                    side,
+                    Asker::Placement(side),
                     Need::Placement(&footprints),
                     &given,
                 ));
@@ -366,64 +373,68 @@ fn ask_each_off(world: &mut World, side: Option<PlayerId>, asks: &[(Entity, Cell
     }
 }
 
-/// The movers standing on the grid over `footprint`, on any of `layers`, but
-/// `except`, in id order, each with the cells a placement on the plane
-/// `occupancy` selects measures it by (see [`entity_def::measured_rect`]).
-fn movers_on(
-    world: &World,
-    footprint: CellRect,
-    layers: LayerMask,
-    occupancy: OccupancyClass,
-    except: &[Entity],
-) -> Vec<(Entity, CellRect)> {
+/// The movers standing on the grid over `newcomer` standing `at`, on any of
+/// the layers its form occupies, as a placement of it measures them (see
+/// [`ground::lies_over`]), but `except`, in id order.
+fn movers_on(world: &World, newcomer: Newcomer, at: Location, except: &[Entity]) -> Vec<Entity> {
+    movers(world, newcomer, except)
+        .filter(|&mover| ground::lies_over(world, mover, newcomer, at))
+        .collect()
+}
+
+/// The movers standing on the grid on any of the layers `newcomer`'s form
+/// occupies, but `except`, in id order.
+fn movers<'w>(
+    world: &'w World,
+    newcomer: Newcomer,
+    except: &'w [Entity],
+) -> impl Iterator<Item = Entity> + 'w {
+    let layers = newcomer.form().occupies();
     world
         .resource::<EntityIndex>()
         .alive_iter()
         .map(|(_, &entity)| entity)
-        .filter_map(|entity| {
+        .filter(move |&entity| {
             if except.contains(&entity) || !entity_def::stands_on_grid(world, entity) {
-                return None;
+                return false;
             }
             let def = entity_def::of(world, entity);
             let location = def
                 .location
                 .expect("a body standing on the grid has a location");
-            if !def.can_move() || location.occupies() & layers == LayerMask::EMPTY {
-                return None;
-            }
-            let measured = entity_def::measured_rect(world, entity, occupancy);
-            measured.intersects(footprint).then_some((entity, measured))
+            def.can_move() && location.occupies() & layers != LayerMask::EMPTY
         })
-        .collect()
 }
 
-/// Sends `occupant` off for `side` as [`ask`] does, its walk goal's footprint
+/// Sends `occupant` off for `asker` as [`ask`] does, its walk goal's footprint
 /// also clear of each of `given`: the footprint it walks to, or `None` when no
 /// cell takes it, and nothing is asked.
 ///
-/// Panics for an occupant that holds when `side` asks (see [`makes_way`]).
+/// Panics for an occupant that holds when `asker` asks (see [`makes_way`]).
 fn send_off(
     world: &mut World,
     occupant: Entity,
-    side: Option<PlayerId>,
+    asker: Asker,
     need: Need,
     given: &[CellRect],
 ) -> Option<CellRect> {
     assert_eq!(
-        makes_way(world, occupant, side),
+        makes_way(world, occupant, asker),
         Yielding::Yields,
         "only a body that yields is asked to make way"
     );
-    let owner = entity_def::owner(world, occupant);
     let footprint = entity_def::standing_rect(world, occupant);
     let lifted: Vec<_> = entity_def::grid_mark(world, occupant).into_iter().collect();
     let lander = Lander {
-        def: entity_def::of(world, occupant),
-        owner,
+        lands: Lands::Existing {
+            entity: occupant,
+            def: entity_def::of(world, occupant),
+        },
         from: ComesFrom::of(world, occupant),
         bound: Bound::Radius,
         around: footprint,
         toward: footprint,
+        posture: Posture::Resting,
     };
     let anchor = footprint.origin;
     let clear = |cell: CellPos, footprint: CellRect| {
@@ -473,7 +484,7 @@ fn gives_way(world: &World, occupant: Entity) -> bool {
         && entity_def::stands_on_grid(world, occupant)
         && !entity_def::dying(world, occupant)
         && operating(world, occupant)
-        && !standing_ground(world, occupant)
+        && !entity_def::stands_ground(world, occupant)
 }
 
 /// Whether `mover`, whoever's side it is on, is walking off on its own:
@@ -488,14 +499,4 @@ fn operating(world: &World, body: Entity) -> bool {
         Operation::Operating => true,
         Operation::Rising | Operation::Disabled(_) | Operation::Stranded => false,
     }
-}
-
-/// Whether `body` stands its ground.
-fn standing_ground(world: &World, body: Entity) -> bool {
-    world.entity(body).get::<StanceComponent>().is_some_and(
-        |StanceComponent(stance)| match stance {
-            Stance::StandGround => true,
-            Stance::Flee | Stance::HoldFire | Stance::Defend => false,
-        },
-    )
 }

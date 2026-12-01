@@ -25,15 +25,20 @@ use ferrets_math::fixed_uvec2::FixedUVec2;
 use crate::{
     entity_def,
     form::Form,
+    grid_mark::{GridMark, Plane},
     map_data::{MapData, MapSlot, Placement},
     movement_model::MovementModel,
-    occupancy::{GridMark, OccupancyClass},
     session::player_id::PlayerId,
     simulation_id::SimulationId,
 };
 use ferrets_content::{
-    entity_stats::EntityStatId, entity_type_def::EntityTypeDef, gateway::Joins, layer::LayerLevel,
-    registry::ContentRegistry, relation::Relation, tunnel::Passage,
+    entity_type_def::EntityTypeDef,
+    gateway::Joins,
+    layer::LayerLevel,
+    location::{Occupancy, Outline},
+    registry::ContentRegistry,
+    relation::Relation,
+    tunnel::Passage,
 };
 
 /// The active game map.
@@ -182,34 +187,35 @@ impl Map {
                 MapSlot::Environment => None,
             })
             .collect();
-        // A continuous game sizes and parts its movers by their radius, so
-        // every mover must declare one; a cell game never reads it.
+        // Contact meets bodies as circles, so on a continuous map a mover and a
+        // solid body that never walks declare a circle outline; a cell game
+        // never reads it.
         match data.movement_model() {
             MovementModel::Cell => {}
             MovementModel::Continuous => {
                 for def in registry.entities() {
-                    if !def.can_move() {
-                        continue;
+                    let location = def.location.expect("validated content stands somewhere");
+                    match location.occupancy() {
+                        // Contact never meets a static entity, and the
+                        // registry refuses a static mover.
+                        Occupancy::Static => {}
+                        Occupancy::Claim(Outline::Circle { .. }) => {}
+                        Occupancy::Claim(Outline::Cells) => {
+                            if def.can_move() {
+                                panic!(
+                                    "entity type '{}' moves but declares a cells outline, \
+                                     which the continuous movement model refuses",
+                                    def.name
+                                );
+                            }
+                            assert!(
+                                !location.solidity().claims_cells(),
+                                "entity type '{}' is a solid body but declares a cells outline, \
+                                 which the continuous movement model refuses",
+                                def.name
+                            );
+                        }
                     }
-                    assert!(
-                        def.location
-                            .is_some_and(|location| location.radius().is_some()),
-                        "entity type '{}' moves but declares no radius, \
-                         which the continuous movement model requires",
-                        def.name
-                    );
-                    // Contact splits a penetration in proportion to what the two
-                    // bodies weigh, so every mover states what it weighs against
-                    // what it meets. Only stating it is required, not stating
-                    // anything in particular: nothing weighs against zero, which
-                    // is how content spells a body that yields to everything and
-                    // shoves nothing.
-                    assert!(
-                        def.base_stat(EntityStatId::WEIGHT).is_some(),
-                        "entity type '{}' moves but defines no weight, \
-                         which the continuous movement model requires",
-                        def.name
-                    );
                 }
             }
         }
@@ -336,6 +342,12 @@ impl Map {
         Location::at(anchor, size, self.size())
     }
 
+    /// The place of a body of `size` anchored at `anchor` on this map, or
+    /// `None` when its footprint would not lie wholly on it.
+    pub fn checked_location_at(&self, anchor: CellPos, size: CellSize) -> Option<Location> {
+        Location::checked_at(anchor, size, self.size())
+    }
+
     /// The place nearest that of a body of `size` anchored at `anchor` which
     /// lies wholly on this map.
     ///
@@ -381,9 +393,9 @@ impl Map {
             let static_lifted = lifted
                 .iter()
                 .filter(|mark| mark.footprint.contains(cell))
-                .fold(LayerMask::EMPTY, |layers, mark| match mark.class {
-                    OccupancyClass::Static => layers | mark.layers,
-                    OccupancyClass::Claim => layers,
+                .fold(LayerMask::EMPTY, |layers, mark| match mark.plane {
+                    Plane::Static => layers | mark.layers,
+                    Plane::Claim => layers,
                 });
             let beyond = to.layers & !static_lifted;
             beyond == LayerMask::EMPTY || !self.nav_grid.is_statically_occupied(beyond, cell)
@@ -414,7 +426,7 @@ impl Map {
     }
 
     /// Puts `mark` on the grid: its holder's claim on every cell it covers, or
-    /// a standing footprint on the static plane, as its class selects.
+    /// a standing footprint on the static plane, as its plane says.
     ///
     /// Under the cell model a claim takes only cells no one claims; debug
     /// builds assert it.
@@ -438,11 +450,9 @@ impl Map {
     /// [`claim`](Self::claim)'s cell-model contract.
     pub fn move_claim(&mut self, from: GridMark, to: GridMark) {
         assert_eq!(from.holder, to.holder, "a mark moves within one holder");
-        match (from.class, to.class) {
-            (OccupancyClass::Static, OccupancyClass::Static)
-            | (OccupancyClass::Claim, OccupancyClass::Claim) => {}
-            (OccupancyClass::Static, OccupancyClass::Claim)
-            | (OccupancyClass::Claim, OccupancyClass::Static) => {
+        match (from.plane, to.plane) {
+            (Plane::Static, Plane::Static) | (Plane::Claim, Plane::Claim) => {}
+            (Plane::Static, Plane::Claim) | (Plane::Claim, Plane::Static) => {
                 self.unclaim(from);
                 self.claim(to);
                 return;
@@ -458,13 +468,13 @@ impl Map {
         for cell in from.footprint.cells() {
             let left = from.layers & !covering(to, cell);
             if left != LayerMask::EMPTY {
-                self.write_cell(from.holder, from.class, left, cell, false);
+                self.write_cell(from.holder, from.plane, left, cell, false);
             }
         }
         for cell in to.footprint.cells() {
             let entered = to.layers & !covering(from, cell);
             if entered != LayerMask::EMPTY {
-                self.write_cell(to.holder, to.class, entered, cell, true);
+                self.write_cell(to.holder, to.plane, entered, cell, true);
             }
         }
     }
@@ -531,26 +541,26 @@ impl Map {
     /// Marks or clears every cell `mark` covers, as `occupied` says.
     fn set_mark(&mut self, mark: GridMark, occupied: bool) {
         for cell in mark.footprint.cells() {
-            self.write_cell(mark.holder, mark.class, mark.layers, cell, occupied);
+            self.write_cell(mark.holder, mark.plane, mark.layers, cell, occupied);
         }
     }
 
-    /// Marks or clears one cell on `layers` for `holder`, on the plane `class`
-    /// selects. Static writes dirty the hierarchy; claims never do.
+    /// Marks or clears one cell on `layers` for `holder`, on `plane`.
+    /// Static writes dirty the hierarchy; claims never do.
     fn write_cell(
         &mut self,
         holder: SimulationId,
-        class: OccupancyClass,
+        plane: Plane,
         layers: LayerMask,
         cell: CellPos,
         occupied: bool,
     ) {
-        match class {
+        match plane {
             // Solid footprints exclude each other and placement is validated
             // against terrain, so the flip the static write asserts holds for
             // footprints under both models.
-            OccupancyClass::Static => self.set_static_occupied(layers, cell, occupied),
-            OccupancyClass::Claim => {
+            Plane::Static => self.set_static_occupied(layers, cell, occupied),
+            Plane::Claim => {
                 // One claimant per cell per layer is the cell model's
                 // contract; under the continuous model bodies share cells,
                 // each holding a claim of its own there.

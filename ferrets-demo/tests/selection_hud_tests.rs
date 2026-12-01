@@ -12,7 +12,7 @@ use ferrets_content::{
     entity_modifiers::EntityModifiers,
     entity_stats::EntityStatId,
     entity_type_def::EntityTypeDef,
-    location::Solidity,
+    location::{Occupancy, Solidity},
     morph::{
         MorphCancel, MorphCourse, MorphInterrupted, MorphPlacement, MorphReason, MorphTransition,
         PoolCarry,
@@ -1590,7 +1590,13 @@ fn register_totem(app: &mut App) {
         .expect("the demo content defines the frenzy ritual");
     registry.register(
         EntityTypeDef::new("totem")
-            .with_location(land, CellSize::ONE, None, Solidity::Solid, ground)
+            .with_location(
+                land,
+                CellSize::ONE,
+                Solidity::Solid,
+                Occupancy::Static,
+                ground,
+            )
             .with_pool(Pool::health(100))
             .with_pool(Pool::energy(40))
             .with_stat(EntityStatId::SIGHT_RANGE, FixedU64::from_num(5))
@@ -1658,7 +1664,13 @@ fn register_diver(app: &mut App) {
     let mut registry = app.world_mut().resource_mut::<ContentRegistry>();
     registry.register(
         EntityTypeDef::new("diver")
-            .with_location(ground_domain, CellSize::ONE, None, Solidity::Solid, ground)
+            .with_location(
+                ground_domain,
+                CellSize::ONE,
+                Solidity::Solid,
+                Occupancy::Static,
+                ground,
+            )
             .with_pool(Pool::health(100))
             .with_morphs([MorphTransition::new(
                 "watch_tower",
@@ -1713,7 +1725,13 @@ fn register_diver(app: &mut App) {
     );
     registry.register(
         EntityTypeDef::new("dipper")
-            .with_location(ground_domain, CellSize::ONE, None, Solidity::Solid, ground)
+            .with_location(
+                ground_domain,
+                CellSize::ONE,
+                Solidity::Solid,
+                Occupancy::Static,
+                ground,
+            )
             .with_pool(Pool::health(100))
             .with_skills([dip]),
     );

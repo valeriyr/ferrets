@@ -28,7 +28,9 @@ use ferrets_content::{
     holder::Holder,
     kinds::{Kind, Kinds},
     layer::LayerLevel,
+    location::{Occupancy, Outline},
     morph::{MorphCourse, MorphInterrupted, MorphReason, MorphTransition, ViaInterrupted},
+    movement::{MovementDef, Precedence},
     network::NetworkDef,
     player_buffs::PlayerBuffDef,
     pool::{Pool, PoolInitial},
@@ -343,16 +345,16 @@ fn build_entity(
         None => LayerMask::from(registry.domain_def(domain).layer()),
         Some(layers) => LayerMask::from(layers),
     };
-    let radius = optional::<Value>(&location, "radius")?
-        .map(|radius| fixed_value("radius", &radius))
-        .transpose()?;
     def = def.with_location(
         domain,
         cell_size(&location)?,
-        radius,
         content::solidity(&solidity)?,
+        parse_occupancy(&required::<Value>(&location, "occupancy")?)?,
         occupies,
     );
+    def.movement = optional::<Table>(table, "movement")?
+        .map(|movement| parse_movement(&movement, registry))
+        .transpose()?;
 
     if let Some(stats) = optional::<Table>(table, "stats")? {
         for (stat, value) in parse_stats(&stats, registry)? {
@@ -1615,6 +1617,78 @@ fn parse_costs(cost: &Table) -> crate::Result<Vec<Cost>> {
         ));
     }
     Ok(costs)
+}
+
+/// Reads which plane an entity occupies: `"static"`, or `{ claim = ... }`
+/// with how the body is met there (see [`parse_outline`]).
+fn parse_occupancy(value: &Value) -> crate::Result<Occupancy> {
+    let expected = ["'static'", "a { claim = ... } table"];
+    match value {
+        Value::String(word) => match word.to_string_lossy().as_str() {
+            "static" => Ok(Occupancy::Static),
+            other => Err(content::unexpected(
+                "occupancy",
+                &expected,
+                &content::quoted(other),
+            )),
+        },
+        Value::Table(occupancy) => Ok(Occupancy::Claim(parse_outline(&required::<Value>(
+            occupancy, "claim",
+        )?)?)),
+        other => Err(content::unexpected("occupancy", &expected, &found(other))),
+    }
+}
+
+/// Reads how a body on the claim plane is met: `"cells"`, or
+/// `{ radius = ... }` for a circle, the radius a decimal string or a whole
+/// number of cells.
+fn parse_outline(value: &Value) -> crate::Result<Outline> {
+    let expected = ["'cells'", "a { radius = ... } table"];
+    match value {
+        Value::String(word) => match word.to_string_lossy().as_str() {
+            "cells" => Ok(Outline::Cells),
+            other => Err(content::unexpected(
+                "claim",
+                &expected,
+                &content::quoted(other),
+            )),
+        },
+        Value::Table(circle) => Ok(Outline::Circle {
+            radius: fixed_value("radius", &required::<Value>(circle, "radius")?)?,
+        }),
+        other => Err(content::unexpected("claim", &expected, &found(other))),
+    }
+}
+
+/// Reads a mover's `{ precedence, jostles }`: how high its body ranks —
+/// `"absolute"`, or a number as [`parse_quantity`] reads one — and whose
+/// bodies it may move at all.
+fn parse_movement(table: &Table, registry: &ContentRegistry) -> crate::Result<MovementDef> {
+    let forms = [
+        "'absolute'",
+        "a precedence count",
+        "a decimal string",
+        "a { stat = ... } table",
+    ];
+    let value = required::<Value>(table, "precedence")?;
+    let precedence = match &value {
+        Value::String(keyword) if keyword == "absolute" => Precedence::Absolute,
+        Value::String(decimal) => match content::fixed(&decimal.to_string_lossy()) {
+            Ok(level) => Precedence::Level(Quantity::Constant(level)),
+            Err(_) => return Err(content::unexpected("precedence", &forms, &found(&value))),
+        },
+        Value::Integer(_) | Value::Table(_) => Precedence::Level(parse_quantity(
+            "precedence",
+            "precedence",
+            &value,
+            registry,
+        )?),
+        other => return Err(content::unexpected("precedence", &forms, &found(other))),
+    };
+    Ok(MovementDef::new(
+        precedence,
+        required_relations(table, "jostles")?,
+    ))
 }
 
 /// Reads a number declared as a count of `unit`s — a non-negative integer,

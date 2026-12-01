@@ -9,9 +9,9 @@ use ferrets_simulation::{
     components::location::LocationComponent,
     entity_def,
     game_loop::claim_plane,
+    grid_mark::GridMark,
     map::Map,
     movement_model::{self, MovementModel},
-    occupancy::GridMark,
     simulation_id::SimulationId,
     spawn,
 };

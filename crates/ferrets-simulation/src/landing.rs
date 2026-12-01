@@ -21,9 +21,9 @@ use crate::{
     entity_def,
     entity_index::EntityIndex,
     fields,
-    ground::{self, GroundHolder},
+    grid_mark::{GridMark, Plane},
+    ground::{self, GroundHolder, Lands, Newcomer, Posture},
     map::Map,
-    occupancy::{GridMark, OccupancyClass},
     overbuild::{self, Cover},
     regions::{self, Relation},
     session::{GameSession, ai_vision::AiVision, player_id::PlayerId, player_slot::PlayerSlot},
@@ -255,9 +255,7 @@ pub(crate) enum Bound {
 #[derive(Clone, Copy)]
 pub(crate) struct Lander<'a> {
     /// What it is.
-    pub(crate) def: &'a EntityTypeDef,
-    /// Whose it is, if anyone's.
-    pub(crate) owner: Option<PlayerId>,
+    pub(crate) lands: Lands<'a>,
     /// Where it comes from.
     pub(crate) from: ComesFrom,
     /// How far it may be set down.
@@ -266,6 +264,8 @@ pub(crate) struct Lander<'a> {
     pub(crate) around: CellRect,
     /// The rectangle whose nearest cells each ring tries first.
     pub(crate) toward: CellRect,
+    /// How it holds itself once it stands.
+    pub(crate) posture: Posture,
 }
 
 /// The anchor `lander` lands on among `landings`, as [`set_down`] finds it,
@@ -276,15 +276,15 @@ pub(crate) struct Lander<'a> {
 ///
 /// Panics for a type that stands nowhere.
 pub(crate) fn land(world: &World, landings: &mut Landings, lander: Lander) -> Option<CellPos> {
-    let class = entity_def::form(world, lander.def).occupancy();
+    let plane = entity_def::form(world, lander.lands.def()).plane();
     // The ground holders are read once for every body set down together, and
     // lent back to `landings` after this one.
-    let holders: Vec<GroundHolder> = match class {
-        OccupancyClass::Static => match std::mem::replace(&mut landings.holders, Holders::Unread) {
+    let holders: Vec<GroundHolder> = match plane {
+        Plane::Static => match std::mem::replace(&mut landings.holders, Holders::Unread) {
             Holders::Read(holders) => holders,
             Holders::Unread => ground::ground_holders(world, landings.ignored),
         },
-        OccupancyClass::Claim => Vec::new(),
+        Plane::Claim => Vec::new(),
     };
     let lifted = landings.lifted;
     let cell = land_on(
@@ -296,9 +296,9 @@ pub(crate) fn land(world: &World, landings: &mut Landings, lander: Lander) -> Op
             holders: &holders,
         },
     );
-    match class {
-        OccupancyClass::Static => landings.holders = Holders::Read(holders),
-        OccupancyClass::Claim => {}
+    match plane {
+        Plane::Static => landings.holders = Holders::Read(holders),
+        Plane::Claim => {}
     }
     cell
 }
@@ -326,7 +326,7 @@ pub(crate) fn land_over(
             ignored,
         },
     )?;
-    let footprint = entity_def::form(world, lander.def).rect_at(cell);
+    let footprint = entity_def::form(world, lander.lands.def()).rect_at(cell);
     let source = overbuild::source_under(world, over, footprint)
         .expect("a cell is landed over only where a source stands");
     Some((cell, source))
@@ -359,9 +359,9 @@ pub(crate) fn set_down(
     ignored: &[Entity],
     also: impl Fn(CellPos, CellRect) -> bool,
 ) -> Option<CellPos> {
-    let holders = match OccupancyClass::of(lander.def) {
-        OccupancyClass::Static => ground::ground_holders(world, ignored),
-        OccupancyClass::Claim => Vec::new(),
+    let holders = match Plane::of(lander.lands.def()) {
+        Plane::Static => ground::ground_holders(world, ignored),
+        Plane::Claim => Vec::new(),
     };
     search(
         world,
@@ -440,7 +440,7 @@ fn land_on(
 ) -> Option<CellPos> {
     fields::debug_assert_spreads_on(
         world.resource::<ContentRegistry>(),
-        lander.def,
+        lander.lands.def(),
         landings.within.iter().map(FieldPlacement::field),
     );
     let taken = &landings.taken;
@@ -449,7 +449,7 @@ fn land_on(
             && sees(world, landings.player, landings.landing, footprint)
             && fields::rules_allow(world, Some(landings.player), landings.within, footprint)
     })?;
-    let footprint = entity_def::form(world, lander.def).rect_at(cell);
+    let footprint = entity_def::form(world, lander.lands.def()).rect_at(cell);
     landings.taken.push(footprint);
     Some(cell)
 }
@@ -465,30 +465,38 @@ fn search(
     coming: Coming,
     also: impl Fn(CellPos, CellRect) -> bool,
 ) -> Option<CellPos> {
-    let form = entity_def::form(world, lander.def);
+    let newcomer = Newcomer::new(world, lander.lands, lander.posture);
+    let form = newcomer.form();
     let size = form.extent();
     let map = world.resource::<Map>();
     let projection = map.projection();
     let shape = entity_def::mover_shape(world.resource::<ContentRegistry>(), form);
-    let reachability = Reachability::of(map, lander.def, shape, lander.from);
-    let takes = |cell: CellPos, footprint: CellRect| match ground {
-        Ground::Open { lifted, holders } => {
-            ground::can_place_clear_of(world, cell, form, lifted, holders)
-        }
-        Ground::Over {
-            over,
-            lifted,
-            ignored,
-        } => match overbuild::source_under(world, over, footprint) {
-            Some(source) => {
-                let (mut lifted_over, mut ignored_over) =
-                    overbuild::set_aside(world, Cover::Source(source));
-                lifted_over.extend_from_slice(lifted);
-                ignored_over.extend_from_slice(ignored);
-                ground::can_place(world, cell, form, &lifted_over, &ignored_over)
+    let reachability = Reachability::of(map, lander.lands.def(), shape, lander.from);
+    // A footprint past the map's edge has no place to judge: the ground
+    // refuses it.
+    let takes = |cell: CellPos, footprint: CellRect| {
+        let Some(at) = map.checked_location_at(cell, size) else {
+            return false;
+        };
+        match ground {
+            Ground::Open { lifted, holders } => {
+                ground::can_place_clear_of(world, at, newcomer, lifted, holders)
             }
-            None => false,
-        },
+            Ground::Over {
+                over,
+                lifted,
+                ignored,
+            } => match overbuild::source_under(world, over, footprint) {
+                Some(source) => {
+                    let (mut lifted_over, mut ignored_over) =
+                        overbuild::set_aside(world, Cover::Source(source));
+                    lifted_over.extend_from_slice(lifted);
+                    ignored_over.extend_from_slice(ignored);
+                    ground::can_place(world, at, newcomer, &lifted_over, &ignored_over)
+                }
+                None => false,
+            },
+        }
     };
     let lands = |cell: CellPos, first: Levels| {
         let footprint = form.rect_at(cell);
@@ -511,7 +519,12 @@ fn search(
             && reachability.lands_on(map, cell)
             && takes(cell, footprint)
             && match coming {
-                Coming::Appears => fields::allows_placement(world, lander.owner, lander.def, cell),
+                Coming::Appears => fields::allows_placement(
+                    world,
+                    lander.lands.owner(world),
+                    lander.lands.def(),
+                    cell,
+                ),
                 Coming::Walks => true,
             }
             && also(cell, footprint)

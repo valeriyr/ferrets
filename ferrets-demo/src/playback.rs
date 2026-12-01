@@ -78,7 +78,7 @@ pub fn resolve(header: &ReplayHeader, registry: &ContentRegistry) -> Result<Reso
             let rules = mission.rules;
             (
                 {
-                    let (vision, detection) = ai::environment_senses(registry);
+                    let (vision, detection) = ai::environment_senses(registry, model);
                     player_slot::scenario_slots(&mission, vision, detection)
                 },
                 mission.map.name().to_string(),

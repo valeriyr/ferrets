@@ -39,7 +39,7 @@ use ferrets_simulation::{
 #[test]
 fn ai_scripts_load() {
     let registry = content::load(&LuaEngine, CONTENT).expect("demo content");
-    let content = ContentView::from_registry(&registry);
+    let content = ContentView::from_registry(&registry, MovementModel::Continuous);
 
     for script in [
         human_ai(),
@@ -65,13 +65,13 @@ fn demo_seats_carry_what_their_brains_declare() {
         "human", "orc", "swarm", "conclave", "elves", "terran", "undead",
     ] {
         assert_eq!(
-            ai::race_senses(race, &registry),
+            ai::race_senses(race, &registry, MovementModel::Continuous),
             (AiVision::Filtered, AiDetection::Detectors),
             "{race}"
         );
     }
     assert_eq!(
-        ai::environment_senses(&registry),
+        ai::environment_senses(&registry, MovementModel::Continuous),
         (AiVision::Filtered, AiDetection::Detectors)
     );
 }
@@ -122,7 +122,8 @@ fn field_races_ai_build_economy_and_army() {
         *world.resource_mut::<ContentRegistry>() =
             content::load(&LuaEngine, CONTENT).expect("demo content");
         setup::spawn_demo_scene(world);
-        install_demo_ai(world);
+        let model = world.resource::<Map>().movement_model();
+        install_demo_ai(world, model);
     }
 
     for _ in 0..7000 {
@@ -195,7 +196,8 @@ fn elves_ai_builds_economy_and_army() {
         *world.resource_mut::<ContentRegistry>() =
             content::load(&LuaEngine, CONTENT).expect("demo content");
         setup::spawn_demo_scene(world);
-        install_demo_ai(world);
+        let model = world.resource::<Map>().movement_model();
+        install_demo_ai(world, model);
     }
 
     for _ in 0..7000 {
@@ -253,7 +255,8 @@ fn terran_ai_builds_economy_and_army() {
         *world.resource_mut::<ContentRegistry>() =
             content::load(&LuaEngine, CONTENT).expect("demo content");
         setup::spawn_demo_scene(world);
-        install_demo_ai(world);
+        let model = world.resource::<Map>().movement_model();
+        install_demo_ai(world, model);
     }
 
     for _ in 0..7000 {
@@ -317,7 +320,8 @@ fn undead_ai_builds_economy_and_army() {
         *world.resource_mut::<ContentRegistry>() =
             content::load(&LuaEngine, CONTENT).expect("demo content");
         setup::spawn_demo_scene(world);
-        install_demo_ai(world);
+        let model = world.resource::<Map>().movement_model();
+        install_demo_ai(world, model);
     }
 
     for _ in 0..7000 {
@@ -400,7 +404,8 @@ fn ai_builds_economy_and_army() {
         *world.resource_mut::<ContentRegistry>() =
             content::load(&LuaEngine, CONTENT).expect("demo content");
         setup::spawn_demo_scene(world);
-        install_demo_ai(world);
+        let model = world.resource::<Map>().movement_model();
+        install_demo_ai(world, model);
     }
 
     // 350 seconds of game time — the 96×96 map's longer walks stretch the
@@ -491,7 +496,8 @@ fn boss_mans_its_fleet_and_defends_lake() {
         *world.resource_mut::<ContentRegistry>() =
             content::load(&LuaEngine, CONTENT).expect("demo content");
         setup::spawn_demo_scene(world);
-        install_demo_ai(world);
+        let model = world.resource::<Map>().movement_model();
+        install_demo_ai(world, model);
     }
 
     // A lone archer strays to the lake shore, within a ship's aggro range.
@@ -585,7 +591,8 @@ fn ai_economy_runs_under_continuous_movement() {
         *world.resource_mut::<ContentRegistry>() =
             content::load(&LuaEngine, CONTENT).expect("demo content");
         setup::spawn_demo_scene(world);
-        install_demo_ai(world);
+        let model = world.resource::<Map>().movement_model();
+        install_demo_ai(world, model);
     }
 
     for _ in 0..5000 {

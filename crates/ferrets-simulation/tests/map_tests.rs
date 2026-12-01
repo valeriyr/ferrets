@@ -13,7 +13,7 @@ use ferrets_content::{
     gateway::{Doors, Joins},
     kinds::Kinds,
     layer::LayerLevel,
-    location::Solidity,
+    location::{Occupancy, Outline, Solidity},
     pool::{Pool, PoolInitial},
     quantity::Quantity,
     registry::ContentRegistry,
@@ -40,11 +40,11 @@ use ferrets_nav_grid::{
 use ferrets_simulation::{
     entity_def,
     form::Form,
+    grid_mark::{GridMark, Plane},
     ground,
     map::Map,
     map_data::{MapData, Placement},
     movement_model::MovementModel,
-    occupancy::{GridMark, OccupancyClass},
     simulation_id::SimulationId,
 };
 
@@ -115,11 +115,14 @@ fn map_serves_each_mover_shape_once() {
             .with_location(
                 WALKER_DOMAIN,
                 CellSize::ONE,
-                Some(utils::fixed("0.5")),
                 Solidity::Solid,
+                Occupancy::Claim(Outline::Circle {
+                    radius: utils::fixed("0.5"),
+                }),
                 GROUND_LAYER,
             )
             .with_movement(
+                utils::movement(),
                 utils::fixed("0.5"),
                 FixedU64::ONE,
                 FixedU64::from_num(360),
@@ -131,11 +134,14 @@ fn map_serves_each_mover_shape_once() {
             .with_location(
                 WALKER_DOMAIN,
                 CellSize::new(2, 2),
-                Some(utils::fixed("0.5")),
                 Solidity::Solid,
+                Occupancy::Claim(Outline::Circle {
+                    radius: utils::fixed("0.5"),
+                }),
                 GROUND_LAYER,
             )
             .with_movement(
+                utils::movement(),
                 utils::fixed("0.5"),
                 FixedU64::ONE,
                 FixedU64::from_num(360),
@@ -145,8 +151,8 @@ fn map_serves_each_mover_shape_once() {
     registry.register(EntityTypeDef::new("hut").with_location(
         WALKER_DOMAIN,
         CellSize::new(3, 3),
-        None,
         Solidity::Solid,
+        Occupancy::Static,
         GROUND_LAYER,
     ));
 
@@ -189,11 +195,14 @@ fn map_serves_mover_shape_per_terrains_and_occupied_layers() {
                 .with_location(
                     domain,
                     CellSize::ONE,
-                    Some(utils::fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: utils::fixed("0.5"),
+                    }),
                     occupies,
                 )
                 .with_movement(
+                    utils::movement(),
                     utils::fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -243,7 +252,7 @@ fn placed_footprint_reaches_hierarchy_after_refresh() {
     let wall = shape(CellSize::new(3, 2));
     let anchor = CellPos::new(3, 0);
 
-    map.claim(mark(FIRST, anchor, wall, OccupancyClass::Static));
+    map.claim(mark(FIRST, anchor, wall, Plane::Static));
     assert!(
         map.hierarchy()
             .same_region(CellPos::new(0, 0), ground_shape(), CellPos::new(7, 0)),
@@ -256,7 +265,7 @@ fn placed_footprint_reaches_hierarchy_after_refresh() {
             .same_region(CellPos::new(0, 0), ground_shape(), CellPos::new(7, 0))
     );
 
-    map.unclaim(mark(FIRST, anchor, wall, OccupancyClass::Static));
+    map.unclaim(mark(FIRST, anchor, wall, Plane::Static));
     map.refresh_hierarchy();
     assert!(
         map.hierarchy()
@@ -279,21 +288,16 @@ fn footprint_step_only_writes_cells_that_change_hands() {
         FIRST,
         anchor,
         shape(CellSize::new(2, 2)),
-        OccupancyClass::Claim,
+        Plane::Claim,
     ));
 
     map.move_claim(
-        mark(
-            FIRST,
-            anchor,
-            shape(CellSize::new(2, 2)),
-            OccupancyClass::Claim,
-        ),
+        mark(FIRST, anchor, shape(CellSize::new(2, 2)), Plane::Claim),
         mark(
             FIRST,
             CellPos::new(3, 0),
             shape(CellSize::new(2, 2)),
-            OccupancyClass::Claim,
+            Plane::Claim,
         ),
     );
 
@@ -318,7 +322,7 @@ fn footprint_step_is_blocked_by_all_but_its_own_claim() {
     let mut map = wall_test_map();
     let unit = shape(CellSize::new(2, 2));
     let anchor = CellPos::new(2, 0);
-    map.claim(mark(FIRST, anchor, unit, OccupancyClass::Claim));
+    map.claim(mark(FIRST, anchor, unit, Plane::Claim));
 
     // Its own claim must not read as a blockage, or a wide mover could never
     // take a step that keeps most of its footprint where it was.
@@ -331,7 +335,7 @@ fn footprint_step_is_blocked_by_all_but_its_own_claim() {
         FIRST,
         CellPos::new(4, 0),
         shape(CellSize::new(1, 2)),
-        OccupancyClass::Static,
+        Plane::Static,
     ));
     assert!(!map.can_step_footprint(unit, FIRST, CellPos::new(2, 0), CellPos::new(3, 0)));
 }
@@ -355,7 +359,7 @@ fn claimed_footprint_never_reaches_hierarchy() {
     let unit = shape(CellSize::new(3, 2));
     let anchor = CellPos::new(3, 0);
 
-    map.claim(mark(FIRST, anchor, unit, OccupancyClass::Claim));
+    map.claim(mark(FIRST, anchor, unit, Plane::Claim));
     map.refresh_hierarchy();
 
     assert!(
@@ -370,25 +374,65 @@ fn claimed_footprint_never_reaches_hierarchy() {
 //
 
 #[test]
-#[should_panic(expected = "entity type 'runner' moves but declares no radius")]
-fn continuous_map_rejects_mover_without_radius() {
+#[should_panic(
+    expected = "entity type 'runner' moves but declares a cells outline, which the continuous movement model refuses"
+)]
+fn continuous_map_rejects_mover_declaring_cells_outline() {
     let mut registry = lake_registry();
-    registry.register(
+    registry.register(moving(
         EntityTypeDef::new("runner")
             .with_location(
                 WALKER_DOMAIN,
                 CellSize::ONE,
-                None,
                 Solidity::Solid,
+                Occupancy::Claim(Outline::Cells),
                 GROUND_LAYER,
             )
             .with_stat(EntityStatId::SPEED, utils::fixed("0.5"))
+            .with_stat(EntityStatId::WEIGHT, FixedU64::ONE)
             .with_stat(EntityStatId::TURN_RATE, FixedU64::from_num(360))
             .with_stat(EntityStatId::PIVOT_RATE, FixedU64::from_num(360)),
-    );
+    ));
 
     let mut data = MapData::new("pond", Projection::Isometric, 4, 4, "land");
     data.set_movement_model(MovementModel::Continuous);
+
+    Map::from_data(&data, &registry);
+}
+
+#[test]
+#[should_panic(
+    expected = "entity type 'sieged' is a solid body but declares a cells outline, which the continuous movement model refuses"
+)]
+fn continuous_map_rejects_solid_body_that_never_walks_declaring_cells_outline() {
+    let mut registry = lake_registry();
+    registry.register(unmoving("sieged", Solidity::Solid));
+
+    let mut data = MapData::new("pond", Projection::Isometric, 4, 4, "land");
+    data.set_movement_model(MovementModel::Continuous);
+
+    Map::from_data(&data, &registry);
+}
+
+/// A body that keeps no one out is never met in contact, so it needs no
+/// circle.
+#[test]
+fn continuous_map_accepts_underfoot_body_without_radius() {
+    let mut registry = lake_registry();
+    registry.register(unmoving("burrowed", Solidity::Underfoot));
+
+    let mut data = MapData::new("pond", Projection::Isometric, 4, 4, "land");
+    data.set_movement_model(MovementModel::Continuous);
+
+    Map::from_data(&data, &registry);
+}
+
+#[test]
+fn cell_map_accepts_solid_body_without_radius() {
+    let mut registry = lake_registry();
+    registry.register(unmoving("sieged", Solidity::Solid));
+
+    let data = MapData::new("pond", Projection::Isometric, 4, 4, "land");
 
     Map::from_data(&data, &registry);
 }
@@ -401,11 +445,14 @@ fn continuous_map_plans_radius_beyond_footprint_as_its_square() {
             .with_location(
                 WALKER_DOMAIN,
                 CellSize::ONE,
-                Some(utils::fixed("0.75")),
                 Solidity::Solid,
+                Occupancy::Claim(Outline::Circle {
+                    radius: utils::fixed("0.75"),
+                }),
                 GROUND_LAYER,
             )
             .with_movement(
+                utils::movement(),
                 utils::fixed("0.5"),
                 FixedU64::ONE,
                 FixedU64::from_num(360),
@@ -429,97 +476,22 @@ fn continuous_map_plans_radius_beyond_footprint_as_its_square() {
 }
 
 #[test]
-#[should_panic(expected = "entity type 'runner' moves but defines no weight")]
-fn continuous_map_rejects_mover_without_weight() {
-    let mut registry = lake_registry();
-    // Stated stat by stat, as scripted content states them — the movement
-    // builder cannot express a mover missing one of the three.
-    registry.register(
-        EntityTypeDef::new("runner")
-            .with_location(
-                WALKER_DOMAIN,
-                CellSize::ONE,
-                Some(utils::fixed("0.5")),
-                Solidity::Solid,
-                GROUND_LAYER,
-            )
-            .with_stat(EntityStatId::SPEED, utils::fixed("0.5"))
-            .with_stat(EntityStatId::TURN_RATE, FixedU64::from_num(360))
-            .with_stat(EntityStatId::PIVOT_RATE, FixedU64::from_num(360)),
-    );
-
-    let mut data = MapData::new("pond", Projection::Isometric, 4, 4, "land");
-    data.set_movement_model(MovementModel::Continuous);
-
-    Map::from_data(&data, &registry);
-}
-
-/// Nothing weighs against zero, so a weightless mover is a body that yields to
-/// everything and shoves nothing — an authored choice, not a missing one.
-#[test]
-fn continuous_map_accepts_weightless_mover() {
-    let mut registry = lake_registry();
-    registry.register(
-        EntityTypeDef::new("runner")
-            .with_location(
-                WALKER_DOMAIN,
-                CellSize::ONE,
-                Some(utils::fixed("0.5")),
-                Solidity::Solid,
-                GROUND_LAYER,
-            )
-            .with_movement(
-                utils::fixed("0.5"),
-                FixedU64::ZERO,
-                FixedU64::from_num(360),
-                FixedU64::from_num(360),
-            ),
-    );
-
-    let mut data = MapData::new("pond", Projection::Isometric, 4, 4, "land");
-    data.set_movement_model(MovementModel::Continuous);
-
-    Map::from_data(&data, &registry);
-}
-
-#[test]
-fn cell_map_accepts_mover_without_weight() {
-    let mut registry = lake_registry();
-    registry.register(
-        EntityTypeDef::new("runner")
-            .with_location(
-                WALKER_DOMAIN,
-                CellSize::ONE,
-                None,
-                Solidity::Solid,
-                GROUND_LAYER,
-            )
-            .with_stat(EntityStatId::SPEED, utils::fixed("0.5"))
-            .with_stat(EntityStatId::TURN_RATE, FixedU64::from_num(360))
-            .with_stat(EntityStatId::PIVOT_RATE, FixedU64::from_num(360)),
-    );
-
-    let data = MapData::new("pond", Projection::Isometric, 4, 4, "land");
-
-    Map::from_data(&data, &registry);
-}
-
-#[test]
 fn cell_map_accepts_mover_without_radius() {
     let mut registry = lake_registry();
-    registry.register(
+    registry.register(moving(
         EntityTypeDef::new("runner")
             .with_location(
                 WALKER_DOMAIN,
                 CellSize::ONE,
-                None,
                 Solidity::Solid,
+                Occupancy::Claim(Outline::Cells),
                 GROUND_LAYER,
             )
             .with_stat(EntityStatId::SPEED, utils::fixed("0.5"))
+            .with_stat(EntityStatId::WEIGHT, FixedU64::ONE)
             .with_stat(EntityStatId::TURN_RATE, FixedU64::from_num(360))
             .with_stat(EntityStatId::PIVOT_RATE, FixedU64::from_num(360)),
-    );
+    ));
 
     let data = MapData::new("pond", Projection::Isometric, 4, 4, "land");
 
@@ -595,8 +567,8 @@ fn placement_of_remains_panics() {
             .with_location(
                 WALKER_DOMAIN,
                 CellSize::ONE,
-                None,
                 Solidity::Solid,
+                Occupancy::Static,
                 GROUND_LAYER,
             )
             .with_tags(["remains"])
@@ -995,13 +967,13 @@ fn ground_takes_only_footprint_holding_together() {
         &live,
         CellPos::new(3, 0),
         wide(CliffCrossing::Ramp),
-        OccupancyClass::Claim
+        Plane::Claim
     ));
     assert!(ground::takes(
         &live,
         CellPos::new(3, 0),
         wide(CliffCrossing::Cross),
-        OccupancyClass::Claim
+        Plane::Claim
     ));
 }
 
@@ -1067,7 +1039,7 @@ fn claim_lists_its_holder_on_each_cell() {
         SECOND,
         anchor,
         shape(CellSize::new(2, 1)),
-        OccupancyClass::Claim,
+        Plane::Claim,
     ));
 
     for cell in [CellPos::new(2, 0), CellPos::new(3, 0)] {
@@ -1080,19 +1052,9 @@ fn claim_lists_its_holder_on_each_cell() {
 fn unclaiming_another_holders_claim_panics() {
     let mut map = continuous_test_map();
     let anchor = CellPos::new(2, 0);
-    map.claim(mark(
-        FIRST,
-        anchor,
-        shape(CellSize::ONE),
-        OccupancyClass::Claim,
-    ));
+    map.claim(mark(FIRST, anchor, shape(CellSize::ONE), Plane::Claim));
 
-    map.unclaim(mark(
-        SECOND,
-        anchor,
-        shape(CellSize::ONE),
-        OccupancyClass::Claim,
-    ));
+    map.unclaim(mark(SECOND, anchor, shape(CellSize::ONE), Plane::Claim));
 }
 
 #[test]
@@ -1100,16 +1062,11 @@ fn unclaiming_another_holders_claim_panics() {
 fn moving_mark_between_holders_panics() {
     let mut map = wall_test_map();
     let anchor = CellPos::new(2, 0);
-    map.claim(mark(
-        FIRST,
-        anchor,
-        shape(CellSize::ONE),
-        OccupancyClass::Claim,
-    ));
+    map.claim(mark(FIRST, anchor, shape(CellSize::ONE), Plane::Claim));
 
     map.move_claim(
-        mark(FIRST, anchor, shape(CellSize::ONE), OccupancyClass::Claim),
-        mark(SECOND, anchor, shape(CellSize::ONE), OccupancyClass::Claim),
+        mark(FIRST, anchor, shape(CellSize::ONE), Plane::Claim),
+        mark(SECOND, anchor, shape(CellSize::ONE), Plane::Claim),
     );
 }
 
@@ -1119,17 +1076,12 @@ fn mark_moved_onto_another_plane_leaves_one_and_takes_other() {
     // is let go and the static plane takes both cells.
     let mut map = wall_test_map();
     let anchor = CellPos::new(2, 0);
-    let claim = mark(FIRST, anchor, shape(CellSize::ONE), OccupancyClass::Claim);
+    let claim = mark(FIRST, anchor, shape(CellSize::ONE), Plane::Claim);
     map.claim(claim);
 
     map.move_claim(
         claim,
-        mark(
-            FIRST,
-            anchor,
-            shape(CellSize::new(2, 1)),
-            OccupancyClass::Static,
-        ),
+        mark(FIRST, anchor, shape(CellSize::new(2, 1)), Plane::Static),
     );
 
     assert!(!map.nav_grid().is_claimed(GROUND_LAYER, CellPos::new(2, 0)));
@@ -1144,19 +1096,9 @@ fn mark_moved_onto_another_plane_leaves_one_and_takes_other() {
 fn cell_model_claim_over_claimed_cell_panics() {
     let mut map = wall_test_map();
     let anchor = CellPos::new(2, 0);
-    map.claim(mark(
-        FIRST,
-        anchor,
-        shape(CellSize::ONE),
-        OccupancyClass::Claim,
-    ));
+    map.claim(mark(FIRST, anchor, shape(CellSize::ONE), Plane::Claim));
 
-    map.claim(mark(
-        SECOND,
-        anchor,
-        shape(CellSize::ONE),
-        OccupancyClass::Claim,
-    ));
+    map.claim(mark(SECOND, anchor, shape(CellSize::ONE), Plane::Claim));
 }
 
 //
@@ -1171,21 +1113,11 @@ fn statically_free_ground_ignores_claims_and_what_is_lifted() {
     let placed = CellPos::new(2, 0);
     let body = shape(CellSize::new(2, 1));
     let claimer = CellPos::new(2, 0);
-    map.claim(mark(
-        FIRST,
-        claimer,
-        shape(CellSize::ONE),
-        OccupancyClass::Claim,
-    ));
+    map.claim(mark(FIRST, claimer, shape(CellSize::ONE), Plane::Claim));
     assert!(map.is_statically_free_over_lifted(placed, body, &[]));
 
     let standing = CellPos::new(3, 0);
-    let wall = mark(
-        FIRST,
-        standing,
-        shape(CellSize::ONE),
-        OccupancyClass::Static,
-    );
+    let wall = mark(FIRST, standing, shape(CellSize::ONE), Plane::Static);
     map.claim(wall);
     assert!(!map.is_statically_free_over_lifted(placed, body, &[]));
     assert!(map.is_statically_free_over_lifted(placed, body, &[wall]));
@@ -1202,15 +1134,12 @@ fn shared_cell_stays_claimed_until_its_last_body_leaves() {
     let mut map = continuous_test_map();
     let unit = shape(CellSize::ONE);
     let anchor = CellPos::new(3, 0);
-    let first = mark(FIRST, anchor, unit, OccupancyClass::Claim);
-    let second = mark(SECOND, anchor, unit, OccupancyClass::Claim);
+    let first = mark(FIRST, anchor, unit, Plane::Claim);
+    let second = mark(SECOND, anchor, unit, Plane::Claim);
     map.claim(first);
     map.claim(second);
 
-    map.move_claim(
-        first,
-        mark(FIRST, CellPos::new(4, 0), unit, OccupancyClass::Claim),
-    );
+    map.move_claim(first, mark(FIRST, CellPos::new(4, 0), unit, Plane::Claim));
 
     assert_eq!(
         map.nav_grid()
@@ -1252,7 +1181,7 @@ fn static_write_lands_under_mover_claim() {
     let mut map = wall_test_map();
     let unit = shape(CellSize::ONE);
     let anchor = CellPos::new(3, 1);
-    map.claim(mark(FIRST, anchor, unit, OccupancyClass::Claim));
+    map.claim(mark(FIRST, anchor, unit, Plane::Claim));
 
     let cell = CellPos::new(3, 1);
     map.set_static_occupied(GROUND_LAYER, cell, true);
@@ -1307,19 +1236,14 @@ const FIRST: SimulationId = SimulationId(1);
 /// A second holder, for a cell two bodies share or a claim another holds.
 const SECOND: SimulationId = SimulationId(2);
 
-/// What `holder`'s solid body of `shape` anchored at `anchor` marks on the
-/// plane `class` selects.
-fn mark(
-    holder: SimulationId,
-    anchor: CellPos,
-    shape: MoverShape,
-    class: OccupancyClass,
-) -> GridMark {
+/// What `holder`'s solid body of `shape` anchored at `anchor` marks on
+/// `plane`.
+fn mark(holder: SimulationId, anchor: CellPos, shape: MoverShape, plane: Plane) -> GridMark {
     GridMark {
         holder,
         footprint: CellRect::new(anchor, shape.size),
         layers: shape.layers,
-        class,
+        plane,
     }
 }
 
@@ -1413,8 +1337,8 @@ fn stationary(name: &str) -> EntityTypeDef {
     EntityTypeDef::new(name).with_location(
         WALKER_DOMAIN,
         CellSize::ONE,
-        None,
         Solidity::Solid,
+        Occupancy::Static,
         GROUND_LAYER,
     )
 }
@@ -1438,11 +1362,14 @@ fn walker_registry() -> ContentRegistry {
             .with_location(
                 WALKER_DOMAIN,
                 CellSize::ONE,
-                Some(utils::fixed("0.5")),
                 Solidity::Solid,
+                Occupancy::Claim(Outline::Circle {
+                    radius: utils::fixed("0.5"),
+                }),
                 GROUND_LAYER,
             )
             .with_movement(
+                utils::movement(),
                 utils::fixed("0.5"),
                 FixedU64::ONE,
                 FixedU64::from_num(360),
@@ -1504,8 +1431,8 @@ fn place_post_with(pools: Vec<(String, PoolInitial)>) -> Map {
             .with_location(
                 WALKER_DOMAIN,
                 CellSize::ONE,
-                None,
                 Solidity::Solid,
+                Occupancy::Static,
                 GROUND_LAYER,
             )
             .with_pool(Pool::health(100)),
@@ -1662,4 +1589,23 @@ fn corner_data(low_corner: LowCorner) -> MapData {
         LowCorner::Missing => {}
     }
     data
+}
+
+/// `def` made a mover meeting others as the test utils' movement says, its
+/// movement stats stated one by one.
+fn moving(mut def: EntityTypeDef) -> EntityTypeDef {
+    def.movement = Some(utils::movement());
+    def
+}
+
+/// A one-cell body `name` of `solidity` that never walks, measured by its
+/// cells.
+fn unmoving(name: &str, solidity: Solidity) -> EntityTypeDef {
+    EntityTypeDef::new(name).with_location(
+        WALKER_DOMAIN,
+        CellSize::ONE,
+        solidity,
+        Occupancy::Claim(Outline::Cells),
+        GROUND_LAYER,
+    )
 }

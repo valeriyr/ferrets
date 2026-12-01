@@ -36,7 +36,6 @@ pub fn process_pending_reveals(world: &mut World) {
             // off one is asked aside.
             SetDown::NoCell => match make_way::clear_landing(
                 world,
-                entity_def::owner(world, entity),
                 |world| spawn::beside_lander(world, entity, beside, lean),
                 &[],
                 &[entity],

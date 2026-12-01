@@ -2,7 +2,7 @@
 
 use std::cmp::Ordering;
 
-use ferrets_math::{FixedI64, fixed_vec2::FixedVec2};
+use ferrets_math::{FixedI64, FixedU64, fixed_vec2::FixedVec2};
 
 use crate::{
     body::{Bearing, Body, Heading, Rank},
@@ -30,70 +30,138 @@ const ASIDE_SINE: FixedI64 = FixedI64::lit("0.5");
 /// one walking into it; past it the walker is the one carried off.
 const PRESS_STIFFENING: FixedI64 = FixedI64::const_from_int(3);
 
-/// How two bodies in contact treat each other.
+/// Which of two bodies in contact may displace the other, seen from the
+/// first of the pair, as it reads between two bodies that stand alike (see
+/// [`standing`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Meeting {
-    /// They shove each other by weight, and two idle ones keep the idle
-    /// spacing.
-    Yielding,
-    /// Neither shoves the other by weight: an idle or inert body is a wall to
-    /// a walker, which takes the whole separation; two walkers, two idle or
+    /// Each may displace the other: they shove each other by weight, and two
+    /// idle ones keep the idle spacing.
+    Both,
+    /// Neither may displace the other: an idle or inert body is a wall to a
+    /// walker, which takes the whole separation; two walkers, two idle or
     /// inert bodies, or two of one rank above them halve it. No spacing.
-    Unyielding,
+    Neither,
+    /// The first may displace the second, which takes the whole separation
+    /// whatever the weights; the second is a wall to the first. No spacing.
+    Jostles,
+    /// The second may displace the first, as [`Meeting::Jostles`] the other
+    /// way around.
+    JostledBy,
+}
+
+impl Meeting {
+    /// The same meeting seen from the second of the pair.
+    pub fn mirrored(self) -> Self {
+        match self {
+            Meeting::Both => Meeting::Both,
+            Meeting::Neither => Meeting::Neither,
+            Meeting::Jostles => Meeting::JostledBy,
+            Meeting::JostledBy => Meeting::Jostles,
+        }
+    }
+}
+
+/// How one body in contact stands against another, seen from the first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Standing {
+    /// The first displaces the second whatever their weights, and is never
+    /// displaced by it.
+    Above,
+    /// The second displaces the first, as [`Standing::Above`] the other way
+    /// around.
+    Below,
+    /// Neither stands above the other; they meet as the meeting says.
+    Alike(Meeting),
+}
+
+/// How a body of bearing `first` stands against one of bearing `second` it
+/// meets as `meeting` says: a fixed body, or a planted one against one not
+/// planted, by rank whatever the precedences; two bodies both planted, or
+/// neither planted nor fixed, by precedence — the higher above the lower
+/// where the meeting lets it displace the lower, else neither displacing the
+/// other — then by rank, a working body above a free one.
+pub fn standing(first: Bearing, second: Bearing, meeting: Meeting) -> Standing {
+    let by_rank = |meeting: Meeting| match first.rank().cmp(&second.rank()) {
+        Ordering::Greater => Standing::Above,
+        Ordering::Less => Standing::Below,
+        Ordering::Equal => Standing::Alike(meeting),
+    };
+    match (first, second) {
+        (
+            Bearing::Movable {
+                precedence: ours, ..
+            },
+            Bearing::Movable {
+                precedence: theirs, ..
+            },
+        ) => match (first.rank(), second.rank()) {
+            (Rank::Free | Rank::Working, Rank::Free | Rank::Working)
+            | (Rank::Planted, Rank::Planted) => match (ours.cmp(&theirs), meeting) {
+                (
+                    Ordering::Equal,
+                    Meeting::Both | Meeting::Neither | Meeting::Jostles | Meeting::JostledBy,
+                ) => by_rank(meeting),
+                (Ordering::Greater, Meeting::Both | Meeting::Jostles) => Standing::Above,
+                (Ordering::Less, Meeting::Both | Meeting::JostledBy) => Standing::Below,
+                (Ordering::Greater, Meeting::Neither | Meeting::JostledBy)
+                | (Ordering::Less, Meeting::Neither | Meeting::Jostles) => {
+                    by_rank(Meeting::Neither)
+                }
+            },
+            (Rank::Planted, Rank::Free | Rank::Working)
+            | (Rank::Free | Rank::Working, Rank::Planted) => by_rank(meeting),
+            (Rank::Fixed, Rank::Free | Rank::Working | Rank::Planted | Rank::Fixed)
+            | (Rank::Free | Rank::Working | Rank::Planted, Rank::Fixed) => {
+                unreachable!("a movable body is never fixed")
+            }
+        },
+        (Bearing::Fixed, Bearing::Fixed | Bearing::Movable { .. })
+        | (Bearing::Movable { .. }, Bearing::Fixed) => by_rank(meeting),
+    }
 }
 
 /// Whether a body of bearing `body` gives way to one of bearing `to` they
-/// meet as `meeting` says: its rank is below; or the ranks are equal, below
-/// fixed, and it walks or the meeting is yielding.
+/// meet as `meeting` says, seen from `body`: it stands below (see
+/// [`standing`]); or they stand alike below fixed and `to` may displace it,
+/// or neither may displace the other and it walks.
 pub fn gives_way(body: Bearing, to: Bearing, meeting: Meeting) -> bool {
-    match body.rank().cmp(&to.rank()) {
-        Ordering::Less => true,
-        Ordering::Greater => false,
-        Ordering::Equal => match body {
-            Bearing::Fixed => false,
-            Bearing::Walking(_) => true,
-            Bearing::Working | Bearing::Planted | Bearing::Inert | Bearing::Idle => match meeting {
-                Meeting::Yielding => true,
-                Meeting::Unyielding => false,
-            },
+    match standing(body, to, meeting) {
+        Standing::Below => true,
+        Standing::Above => false,
+        Standing::Alike(meeting) => match (body.rank(), meeting) {
+            (
+                Rank::Fixed,
+                Meeting::Both | Meeting::Neither | Meeting::Jostles | Meeting::JostledBy,
+            ) => false,
+            (Rank::Free | Rank::Working | Rank::Planted, Meeting::Both | Meeting::JostledBy) => {
+                true
+            }
+            (Rank::Free | Rank::Working | Rank::Planted, Meeting::Jostles) => false,
+            (Rank::Free | Rank::Working | Rank::Planted, Meeting::Neither) => body.walks(),
         },
     }
 }
 
 /// The gap `first` and `second` keep between their circles: the idle
-/// spacing between two idle bodies that meet yielding, none otherwise.
+/// spacing between two idle bodies that may displace each other, none
+/// otherwise.
 pub(crate) fn spacing(meeting: Meeting, first: &Body, second: &Body) -> FixedI64 {
-    match (meeting, first.bearing, second.bearing) {
-        (Meeting::Yielding, Bearing::Idle, Bearing::Idle) => IDLE_SPACING,
-        (
-            Meeting::Yielding,
-            Bearing::Walking(_)
-            | Bearing::Working
-            | Bearing::Planted
-            | Bearing::Fixed
-            | Bearing::Inert,
-            _,
-        )
-        | (
-            Meeting::Yielding,
-            Bearing::Idle,
-            Bearing::Walking(_)
-            | Bearing::Working
-            | Bearing::Planted
-            | Bearing::Fixed
-            | Bearing::Inert,
-        )
-        | (Meeting::Unyielding, _, _) => FixedI64::ZERO,
+    match (meeting, first.bearing.idle(), second.bearing.idle()) {
+        (Meeting::Both, true, true) => IDLE_SPACING,
+        (Meeting::Both, _, _)
+        | (Meeting::Neither | Meeting::Jostles | Meeting::JostledBy, _, _) => FixedI64::ZERO,
     }
 }
 
 /// The shares of `total` that `first` and `second` take, `(dx, dy)` the
-/// offset from `first` to `second`: the lower rank takes the whole; two fixed
-/// bodies take nothing; two of another rank part as `meeting` says — by
-/// weight when yielding, a body pressing into the contact resisting
-/// [`PRESS_STIFFENING`] times as hard; when unyielding a walker against an
-/// idle or inert body takes the whole, and two walkers, two idle or inert
-/// bodies, or two of one rank above them halve it.
+/// offset from `first` to `second`: the body standing below takes the whole
+/// (see [`standing`]); two fixed bodies take nothing; two standing alike
+/// part as their meeting says, seen from `first` — the one displaced takes the
+/// whole when only one may be; when both may, by weight, a body pressing into
+/// the contact resisting [`PRESS_STIFFENING`] times as hard; when neither
+/// may, a walker against a body not walking takes the whole, and two walkers
+/// or two bodies not walking halve it.
 pub(crate) fn shares(
     meeting: Meeting,
     total: FixedI64,
@@ -102,47 +170,37 @@ pub(crate) fn shares(
     dx: FixedI64,
     dy: FixedI64,
 ) -> (FixedI64, FixedI64) {
-    match first.bearing.rank().cmp(&second.bearing.rank()) {
-        Ordering::Greater => (FixedI64::ZERO, total),
-        Ordering::Less => (total, FixedI64::ZERO),
-        Ordering::Equal => match (first.bearing.rank(), meeting) {
-            (Rank::Fixed, Meeting::Yielding | Meeting::Unyielding) => {
-                (FixedI64::ZERO, FixedI64::ZERO)
+    let half = || {
+        let half = total / FixedI64::from_num(2);
+        (half, half)
+    };
+    match standing(first.bearing, second.bearing, meeting) {
+        Standing::Above => (FixedI64::ZERO, total),
+        Standing::Below => (total, FixedI64::ZERO),
+        Standing::Alike(meeting) => match (first.bearing.rank(), meeting) {
+            (
+                Rank::Fixed,
+                Meeting::Both | Meeting::Neither | Meeting::Jostles | Meeting::JostledBy,
+            ) => (FixedI64::ZERO, FixedI64::ZERO),
+            (Rank::Free | Rank::Working | Rank::Planted, Meeting::Jostles) => {
+                (FixedI64::ZERO, total)
             }
-            (Rank::Planted | Rank::Working | Rank::Free, Meeting::Yielding) => contest(
+            (Rank::Free | Rank::Working | Rank::Planted, Meeting::JostledBy) => {
+                (total, FixedI64::ZERO)
+            }
+            (Rank::Free | Rank::Working | Rank::Planted, Meeting::Both) => contest(
                 total,
-                stiffness(first, presses_toward(first, dx, dy)),
-                stiffness(second, presses_toward(second, -dx, -dy)),
+                stiffness(first.bearing.weight(), first.bearing.presses_toward(dx, dy)),
+                stiffness(
+                    second.bearing.weight(),
+                    second.bearing.presses_toward(-dx, -dy),
+                ),
             ),
-            (Rank::Planted | Rank::Working | Rank::Free, Meeting::Unyielding) => {
-                match (first.bearing, second.bearing) {
-                    (Bearing::Walking(_), Bearing::Inert | Bearing::Idle) => {
-                        (total, FixedI64::ZERO)
-                    }
-                    (Bearing::Inert | Bearing::Idle, Bearing::Walking(_)) => {
-                        (FixedI64::ZERO, total)
-                    }
-                    (Bearing::Walking(_), Bearing::Walking(_))
-                    | (Bearing::Inert | Bearing::Idle, Bearing::Inert | Bearing::Idle)
-                    | (Bearing::Working, Bearing::Working)
-                    | (Bearing::Planted, Bearing::Planted) => {
-                        let half = total / FixedI64::from_num(2);
-                        (half, half)
-                    }
-                    (Bearing::Fixed, _)
-                    | (_, Bearing::Fixed)
-                    | (
-                        Bearing::Walking(_) | Bearing::Inert | Bearing::Idle,
-                        Bearing::Working | Bearing::Planted,
-                    )
-                    | (
-                        Bearing::Working | Bearing::Planted,
-                        Bearing::Walking(_) | Bearing::Inert | Bearing::Idle,
-                    )
-                    | (Bearing::Working, Bearing::Planted)
-                    | (Bearing::Planted, Bearing::Working) => unreachable!(
-                        "unyielding shares are asked of two bodies of one rank below fixed"
-                    ),
+            (Rank::Free | Rank::Working | Rank::Planted, Meeting::Neither) => {
+                match (first.bearing.walks(), second.bearing.walks()) {
+                    (true, false) => (total, FixedI64::ZERO),
+                    (false, true) => (FixedI64::ZERO, total),
+                    (true, true) | (false, false) => half(),
                 }
             }
         },
@@ -155,30 +213,18 @@ pub(crate) fn shares(
 /// apart by any walker among them.
 pub(crate) fn swerves(first: &Body, second: &Body, dx: FixedI64, dy: FixedI64) -> bool {
     let coincident = dx == FixedI64::ZERO && dy == FixedI64::ZERO;
-    match (first.bearing, second.bearing) {
-        (
-            Bearing::Walking(Heading::Toward(first_heading)),
-            Bearing::Walking(Heading::Toward(second_heading)),
-        ) => {
+    match (first.bearing.heading(), second.bearing.heading()) {
+        (Some(Heading::Toward(first_heading)), Some(Heading::Toward(second_heading))) => {
             let squared = dx * dx + dy * dy;
             coincident
                 || first_heading.x * dx + first_heading.y * dy > squared
                     && -(second_heading.x * dx + second_heading.y * dy) > squared
         }
-        (Bearing::Walking(Heading::Unaimed), Bearing::Walking(_))
-        | (Bearing::Walking(_), Bearing::Walking(Heading::Unaimed))
-        | (
-            Bearing::Walking(_),
-            Bearing::Working | Bearing::Planted | Bearing::Fixed | Bearing::Inert | Bearing::Idle,
-        )
-        | (
-            Bearing::Working | Bearing::Planted | Bearing::Fixed | Bearing::Inert | Bearing::Idle,
-            Bearing::Walking(_),
-        ) => coincident,
-        (
-            Bearing::Working | Bearing::Planted | Bearing::Fixed | Bearing::Inert | Bearing::Idle,
-            Bearing::Working | Bearing::Planted | Bearing::Fixed | Bearing::Inert | Bearing::Idle,
-        ) => false,
+        (Some(Heading::Unaimed), Some(Heading::Toward(_) | Heading::Unaimed))
+        | (Some(Heading::Toward(_)), Some(Heading::Unaimed))
+        | (Some(Heading::Toward(_) | Heading::Unaimed), None)
+        | (None, Some(Heading::Toward(_) | Heading::Unaimed)) => coincident,
+        (None, None) => false,
     }
 }
 
@@ -195,8 +241,8 @@ pub(crate) fn lean(
     dy: FixedI64,
     distance: FixedI64,
 ) -> FixedI64 {
-    match body.bearing {
-        Bearing::Walking(Heading::Toward(heading)) => {
+    match body.bearing.heading() {
+        Some(Heading::Toward(heading)) => {
             // The way out from the other body is (−dx, −dy); its clockwise
             // perpendicular is (−dy, dx).
             let across = heading.y * dx - heading.x * dy;
@@ -208,12 +254,7 @@ pub(crate) fn lean(
                 Ordering::Equal | Ordering::Greater => sideways,
             }
         }
-        Bearing::Walking(Heading::Unaimed)
-        | Bearing::Working
-        | Bearing::Planted
-        | Bearing::Fixed
-        | Bearing::Inert
-        | Bearing::Idle => FixedI64::ZERO,
+        Some(Heading::Unaimed) | None => FixedI64::ZERO,
     }
 }
 
@@ -231,20 +272,10 @@ pub(crate) fn aside(
     dy: FixedI64,
     distance: FixedI64,
 ) -> FixedI64 {
-    let heading = match (body.bearing, walker.bearing) {
-        (Bearing::Idle | Bearing::Inert, Bearing::Walking(Heading::Toward(heading))) => heading,
-        (
-            Bearing::Idle | Bearing::Inert,
-            Bearing::Walking(Heading::Unaimed)
-            | Bearing::Working
-            | Bearing::Planted
-            | Bearing::Fixed
-            | Bearing::Inert
-            | Bearing::Idle,
-        )
-        | (Bearing::Walking(_) | Bearing::Working | Bearing::Planted | Bearing::Fixed, _) => {
-            return FixedI64::ZERO;
-        }
+    let heading = match (body.bearing.rests(), walker.bearing.heading()) {
+        (true, Some(Heading::Toward(heading))) => heading,
+        (true, Some(Heading::Unaimed) | None)
+        | (false, Some(Heading::Toward(_) | Heading::Unaimed) | None) => return FixedI64::ZERO,
     };
     // From the walker to this body is (−dx, −dy), this body's way out; the
     // heading pressing toward it has a positive part along that way.
@@ -266,26 +297,10 @@ pub(crate) fn aside(
     }
 }
 
-/// Whether `body`'s heading has a component along the offset `(dx, dy)` —
-/// it is pressing toward whatever stands there.
-fn presses_toward(body: &Body, dx: FixedI64, dy: FixedI64) -> bool {
-    match body.bearing {
-        Bearing::Walking(Heading::Toward(heading)) => {
-            heading.x * dx + heading.y * dy > FixedI64::ZERO
-        }
-        Bearing::Walking(Heading::Unaimed)
-        | Bearing::Working
-        | Bearing::Planted
-        | Bearing::Fixed
-        | Bearing::Inert
-        | Bearing::Idle => false,
-    }
-}
-
-/// How strongly `body` resists this contact: what it weighs, stiffened while it
-/// presses into the contact, saturating at the type's bound.
-fn stiffness(body: &Body, presses: bool) -> FixedI64 {
-    let weight = body.weight.saturating_to_num::<FixedI64>();
+/// How strongly a body weighing `weight` resists this contact, stiffened
+/// while it presses into the contact, saturating at the type's bound.
+fn stiffness(weight: FixedU64, presses: bool) -> FixedI64 {
+    let weight = weight.saturating_to_num::<FixedI64>();
     if presses {
         weight.saturating_mul(PRESS_STIFFENING)
     } else {

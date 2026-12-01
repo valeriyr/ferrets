@@ -13,7 +13,7 @@ use ferrets_content::{
     entity_stats::EntityStatId,
     entity_type_def::EntityTypeDef,
     field::{Emission, FieldAction, FieldDecay, FieldDef, FieldGrowth, FieldId, FieldSourceDef},
-    location::Solidity,
+    location::{Occupancy, Solidity},
     morph::{
         MorphCancel, MorphCourse, MorphInterrupted, MorphPlacement, MorphReason, MorphTransition,
         PoolCarry,
@@ -211,8 +211,8 @@ fn building(name: &str, side: u32, rise_time: u32) -> EntityTypeDef {
         .with_location(
             utils::GROUND_DOMAIN,
             CellSize::new(side, side),
-            None,
             Solidity::Solid,
+            Occupancy::Static,
             utils::GROUND,
         )
         .with_pool(Pool::health(100))

@@ -15,7 +15,7 @@ use ferrets_content::{
     entity_type_def::EntityTypeDef,
     field::{Emission, FieldDecay, FieldDef, FieldGrowth, FieldSourceDef, FieldWatch},
     layer::LayerLevel,
-    location::Solidity,
+    location::{Occupancy, Outline, Solidity},
     pool::Pool,
     quantity::Quantity,
     registry::ContentRegistry,
@@ -1213,8 +1213,8 @@ fn fog_app(slots: Vec<PlayerSlot>) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::new(3, 3),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(200))
@@ -1226,8 +1226,8 @@ fn fog_app(slots: Vec<PlayerSlot>) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(20))
@@ -1241,8 +1241,8 @@ fn fog_app(slots: Vec<PlayerSlot>) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(50))
@@ -1276,8 +1276,8 @@ fn fog_app(slots: Vec<PlayerSlot>) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(50))
@@ -1308,8 +1308,8 @@ fn fog_app(slots: Vec<PlayerSlot>) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::new(4, 4),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(50))
@@ -1344,8 +1344,8 @@ fn fog_app(slots: Vec<PlayerSlot>) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(50))
@@ -1400,7 +1400,13 @@ fn relief_app(ground_relief_blocks: &[&str]) -> App {
     ] {
         registry.register(
             EntityTypeDef::new(name)
-                .with_location(domain, CellSize::ONE, None, Solidity::Solid, layer)
+                .with_location(
+                    domain,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    layer,
+                )
                 .with_pool(Pool::health(20))
                 .with_sight_range(8)
                 .with_stat(EntityStatId::SEES_UP, sees_up),
@@ -1411,11 +1417,14 @@ fn relief_app(ground_relief_blocks: &[&str]) -> App {
             .with_location(
                 striding,
                 CellSize::new(2, 2),
-                Some(FixedU64::from_num(1)),
                 Solidity::Solid,
+                Occupancy::Claim(Outline::Circle {
+                    radius: FixedU64::from_num(1),
+                }),
                 ground,
             )
             .with_movement(
+                utils::movement(),
                 utils::fixed("0.5"),
                 FixedU64::ONE,
                 FixedU64::from_num(360),
@@ -1426,7 +1435,13 @@ fn relief_app(ground_relief_blocks: &[&str]) -> App {
     );
     registry.register(
         EntityTypeDef::new("rock")
-            .with_location(walking, CellSize::ONE, None, Solidity::Solid, ground)
+            .with_location(
+                walking,
+                CellSize::ONE,
+                Solidity::Solid,
+                Occupancy::Static,
+                ground,
+            )
             .with_pool(Pool::health(20))
             .with_blocks_sight(SightBlock::new(1, Relations::EVERY)),
     );
@@ -1443,7 +1458,13 @@ fn relief_app(ground_relief_blocks: &[&str]) -> App {
     );
     registry.register(
         EntityTypeDef::new("smoke_pot")
-            .with_location(walking, CellSize::ONE, None, Solidity::Solid, ground)
+            .with_location(
+                walking,
+                CellSize::ONE,
+                Solidity::Solid,
+                Occupancy::Static,
+                ground,
+            )
             .with_pool(Pool::health(20))
             .with_field_sources([FieldSourceDef::new(
                 smoke,
@@ -1515,8 +1536,8 @@ fn shadow_app() -> App {
                 .with_location(
                     domain,
                     CellSize::new(side, side),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     layer,
                 )
                 .with_pool(Pool::health(50))
@@ -1537,8 +1558,8 @@ fn shadow_app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::new(1, 4),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(50))

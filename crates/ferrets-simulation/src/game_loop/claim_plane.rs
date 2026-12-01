@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use bevy_ecs::world::World;
+use bevy_ecs::{entity::Entity, world::World};
 use ferrets_geometry::cell_pos::CellPos;
 use ferrets_nav_grid::{layer_id::LayerId, layer_mask::LayerMask, nav_grid::NavGrid};
 
@@ -14,9 +14,9 @@ use crate::{
     },
     entity_def,
     entity_index::EntityIndex,
+    grid_mark::{GridMark, Plane},
     map::Map,
     movement_model::{self, MovementModel},
-    occupancy::OccupancyClass,
     simulation_id::SimulationId,
 };
 
@@ -24,7 +24,8 @@ use crate::{
 /// is not hidden, that every body standing on the grid keeps to the cell
 /// lattice where its model asks it to, that the claim plane holds exactly the
 /// claims of the bodies standing on the grid and the reservations of changes
-/// under way, each under its holder, and under the cell model at most one
+/// under way, each under its holder, that a body holding a reservation marks
+/// what it marked when it reserved, and under the cell model at most one
 /// claim per cell and layer.
 pub fn check(world: &mut World) {
     debug_assert!(
@@ -42,12 +43,35 @@ pub fn check(world: &mut World) {
          and the reservations of changes under way, each under its holder"
     );
     debug_assert!(
+        reservers_stay_put(world),
+        "a body holding a reservation marks what it marked when it reserved"
+    );
+    debug_assert!(
         match world.resource::<Map>().movement_model() {
             MovementModel::Cell => claims_at_most_one(world.resource::<Map>().nav_grid()),
             MovementModel::Continuous => true,
         },
         "a cell holds one claim per layer under the cell model"
     );
+}
+
+/// Whether every body holding a reservation marks the grid as it did when it
+/// reserved.
+fn reservers_stay_put(world: &mut World) -> bool {
+    // A raw query is fine here: every reserver is judged on its own.
+    let reservers: Vec<(Entity, Option<GridMark>)> = world
+        .query::<(Entity, &MorphComponent)>()
+        .iter(world)
+        .filter_map(|(entity, morph)| {
+            morph
+                .as_under_way()
+                .and_then(|under_way| under_way.reservation.as_ref())
+                .map(|reservation| (entity, reservation.standing()))
+        })
+        .collect();
+    reservers
+        .into_iter()
+        .all(|(entity, standing)| entity_def::grid_mark(world, entity) == standing)
 }
 
 /// Whether every entity carries exactly one of a location and the hidden
@@ -64,7 +88,7 @@ fn locations_pair_with_hiding(world: &World) -> bool {
 }
 
 /// Whether every body standing on the grid that the lattice holds — under the
-/// cell model every one, under the continuous model one that cannot move — is
+/// cell model every one, under the continuous model one on the static plane — is
 /// lined up on its cells, or under the cell model on the crossing from the
 /// anchor its walk left toward the one it steps to. A body whose dying phase
 /// has ended is let off: it may stand unseated at its seat until it is
@@ -80,14 +104,14 @@ fn bodies_keep_to_lattice(world: &World) -> bool {
         })
         .all(|(_, entity)| {
             let standing = entity_def::location(world, entity);
-            let lined_up = !standing.is_mid_crossing();
-            match (
-                map.movement_model(),
-                entity_def::of(world, entity).can_move(),
-            ) {
-                (MovementModel::Cell, _) => {
-                    lined_up
-                        || world
+            let model = map.movement_model();
+            if !movement_model::on_lattice(model, Plane::of(entity_def::of(world, entity))) {
+                return true;
+            }
+            !standing.is_mid_crossing()
+                || match model {
+                    MovementModel::Cell => {
+                        world
                             .entity(entity)
                             .get::<MoveComponent>()
                             .is_some_and(|movement| {
@@ -100,10 +124,9 @@ fn bodies_keep_to_lattice(world: &World) -> bool {
                                     )
                                 })
                             })
+                    }
+                    MovementModel::Continuous => false,
                 }
-                (MovementModel::Continuous, false) => lined_up,
-                (MovementModel::Continuous, true) => true,
-            }
         })
 }
 
@@ -126,13 +149,13 @@ fn claims_match_bodies(world: &mut World) -> bool {
         let Some(mark) = entity_def::grid_mark(world, entity) else {
             continue;
         };
-        match mark.class {
-            OccupancyClass::Claim => {
+        match mark.plane {
+            Plane::Claim => {
                 for cell in mark.footprint.cells() {
                     hold(mark.holder, mark.layers, cell);
                 }
             }
-            OccupancyClass::Static => {}
+            Plane::Static => {}
         }
     }
     // A raw query is fine here: each holder list is sorted below, whatever
@@ -146,8 +169,13 @@ fn claims_match_bodies(world: &mut World) -> bool {
             .and_then(|under_way| under_way.reservation.as_ref())
         {
             for mark in reservation.marks() {
-                for cell in mark.footprint.cells() {
-                    hold(info.id(), mark.layers, cell);
+                match mark.plane {
+                    Plane::Claim => {
+                        for cell in mark.footprint.cells() {
+                            hold(info.id(), mark.layers, cell);
+                        }
+                    }
+                    Plane::Static => {}
                 }
             }
         }

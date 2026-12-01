@@ -6,9 +6,12 @@ use ferrets_content::{
     dying::{Bequest, LeftBy},
     entity_type_def::EntityTypeDef,
     layer::LayerLevel,
-    location::Solidity,
+    location::{Occupancy, Outline, Solidity},
+    movement::{MovementDef, Precedence},
     pool_def::PoolId,
+    quantity::Quantity,
     registry::ContentRegistry,
+    relation::{Relation, Relations},
     rise::RisePool,
     terrains::Terrains,
 };
@@ -54,28 +57,29 @@ pub fn leaves(entity_type: &str) -> Vec<Bequest> {
     vec![Bequest::new(entity_type, 1, LeftBy::Ordinary)]
 }
 
-/// A solid entity in `domain`, occupying its layer, whose footprint spans
-/// `size`.
+/// A solid static entity in `domain`, occupying its layer, spanning `size`.
 pub fn sized(name: &str, domain: DomainId, size: CellSize) -> EntityTypeDef {
-    EntityTypeDef::new(name).with_location(
-        domain,
-        size,
-        None,
-        Solidity::Solid,
-        domain_layer(domain),
-    )
+    located(name, domain, size, Occupancy::Static)
 }
 
-/// The layer of a domain these tests declare.
-///
-/// Panics for any other domain.
-fn domain_layer(domain: DomainId) -> LayerId {
-    match domain {
-        GROUND_DOMAIN => GROUND,
-        WATER_DOMAIN => WATER,
-        AIR_DOMAIN => AIR,
-        other => panic!("the helpers declare no domain {other:?}"),
-    }
+/// A one-cell solid body in `domain`, occupying its layer, measured by its
+/// cells, its movement left to declare.
+pub fn walking(name: &str, domain: DomainId) -> EntityTypeDef {
+    sized_walking(name, domain, CellSize::ONE)
+}
+
+/// A solid body in `domain`, occupying its layer, whose footprint spans
+/// `size`, measured by its cells, its movement left to declare.
+pub fn sized_walking(name: &str, domain: DomainId, size: CellSize) -> EntityTypeDef {
+    located(name, domain, size, Occupancy::Claim(Outline::Cells))
+}
+
+/// Movement at precedence 0, jostling own, allied and nobody's bodies.
+pub fn movement() -> MovementDef {
+    MovementDef::new(
+        Precedence::Level(Quantity::from(0)),
+        Relations::FRIENDLY | Relation::Neutral,
+    )
 }
 
 /// A weapon reaching `targets` that lands its hit where it stands, aimed from the
@@ -107,4 +111,28 @@ pub fn rise_initial_pools(pools: &[PoolId]) -> Vec<(PoolId, RisePool)> {
         .iter()
         .map(|pool| (*pool, RisePool::Initial))
         .collect()
+}
+
+/// A solid entity in `domain`, occupying its layer, whose footprint spans
+/// `size`, as `occupancy` says.
+fn located(name: &str, domain: DomainId, size: CellSize, occupancy: Occupancy) -> EntityTypeDef {
+    EntityTypeDef::new(name).with_location(
+        domain,
+        size,
+        Solidity::Solid,
+        occupancy,
+        domain_layer(domain),
+    )
+}
+
+/// The layer of a domain these tests declare.
+///
+/// Panics for any other domain.
+fn domain_layer(domain: DomainId) -> LayerId {
+    match domain {
+        GROUND_DOMAIN => GROUND,
+        WATER_DOMAIN => WATER,
+        AIR_DOMAIN => AIR,
+        other => panic!("the helpers declare no domain {other:?}"),
+    }
 }

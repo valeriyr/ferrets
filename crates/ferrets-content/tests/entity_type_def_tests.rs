@@ -12,7 +12,7 @@ use ferrets_content::{
     entity_type_def::EntityTypeDef,
     kinds::Kinds,
     landing::Landing,
-    location::Solidity,
+    location::{Occupancy, Outline, Solidity},
     pool::Pool,
     pool_def::PoolId,
     quantity::Quantity,
@@ -30,8 +30,9 @@ use ferrets_nav_grid::layer_mask::LayerMask;
 
 #[test]
 fn fully_loaded_definition_is_valid() {
-    let def = utils::standing("factotum", utils::GROUND_DOMAIN)
+    let def = utils::walking("factotum", utils::GROUND_DOMAIN)
         .with_movement(
+            utils::movement(),
             utils::fixed("0.5"),
             FixedU64::ONE,
             FixedU64::from_num(360),
@@ -132,8 +133,8 @@ fn empty_occupies_panics() {
     EntityTypeDef::new("footman").with_location(
         utils::GROUND_DOMAIN,
         CellSize::ONE,
-        None,
         Solidity::Solid,
+        Occupancy::Static,
         LayerMask::EMPTY,
     );
 }
@@ -144,8 +145,8 @@ fn zero_footprint_panics() {
     EntityTypeDef::new("footman").with_location(
         utils::GROUND_DOMAIN,
         CellSize::new(0, 2),
-        None,
         Solidity::Solid,
+        Occupancy::Static,
         utils::GROUND,
     );
 }
@@ -156,8 +157,10 @@ fn zero_radius_panics() {
     EntityTypeDef::new("footman").with_location(
         utils::GROUND_DOMAIN,
         CellSize::ONE,
-        Some(FixedU64::ZERO),
         Solidity::Solid,
+        Occupancy::Claim(Outline::Circle {
+            radius: FixedU64::ZERO,
+        }),
         utils::GROUND,
     );
 }
@@ -167,8 +170,10 @@ fn radius_at_bound_is_accepted() {
     let def = EntityTypeDef::new("footman").with_location(
         utils::GROUND_DOMAIN,
         CellSize::ONE,
-        Some(FixedU64::from_num(1024)),
         Solidity::Solid,
+        Occupancy::Claim(Outline::Circle {
+            radius: FixedU64::from_num(1024),
+        }),
         utils::GROUND,
     );
 
@@ -184,8 +189,10 @@ fn radius_above_bound_panics() {
     EntityTypeDef::new("footman").with_location(
         utils::GROUND_DOMAIN,
         CellSize::ONE,
-        Some(FixedU64::from_num(1025)),
         Solidity::Solid,
+        Occupancy::Claim(Outline::Circle {
+            radius: FixedU64::from_num(1025),
+        }),
         utils::GROUND,
     );
 }
@@ -591,8 +598,8 @@ fn rising_blade() -> EntityTypeDef {
         .with_location(
             utils::GROUND_DOMAIN,
             CellSize::ONE,
-            None,
             Solidity::Solid,
+            Occupancy::Static,
             utils::GROUND,
         )
         .with_pool(Pool::health(20))

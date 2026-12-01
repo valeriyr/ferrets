@@ -7,7 +7,10 @@ mod utils;
 
 use bevy::prelude::{App, Entity};
 use ferrets_content::{
-    entity_type_def::EntityTypeDef, location::Solidity, pool::Pool, registry::ContentRegistry,
+    entity_type_def::EntityTypeDef,
+    location::{Occupancy, Solidity},
+    pool::Pool,
+    registry::ContentRegistry,
 };
 use ferrets_geometry::cell_size::CellSize;
 use ferrets_simulation::{
@@ -531,8 +534,8 @@ fn register_bases_content(app: &mut App) {
             .with_location(
                 utils::GROUND_DOMAIN,
                 CellSize::ONE,
-                None,
                 Solidity::Solid,
+                Occupancy::Static,
                 utils::GROUND,
             )
             .with_pool(Pool::health(30))
@@ -544,8 +547,8 @@ fn register_bases_content(app: &mut App) {
             .with_location(
                 utils::GROUND_DOMAIN,
                 CellSize::ONE,
-                None,
                 Solidity::Solid,
+                Occupancy::Static,
                 utils::GROUND,
             )
             .with_pool(Pool::health(30))

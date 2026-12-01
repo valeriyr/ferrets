@@ -16,7 +16,7 @@ use ferrets_content::{
     entity_stats::EntityStatId,
     entity_type_def::EntityTypeDef,
     kinds::Kinds,
-    location::Solidity,
+    location::{Occupancy, Solidity},
     pool::Pool,
     pool_def::PoolId,
     quantity::Quantity,
@@ -1137,8 +1137,8 @@ fn enemy_skill_app() -> (App, ferrets_content::skills::SkillId) {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(50))
@@ -1152,8 +1152,8 @@ fn enemy_skill_app() -> (App, ferrets_content::skills::SkillId) {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(50)),
@@ -1202,8 +1202,8 @@ fn ground_skill_app() -> (App, ferrets_content::skills::SkillId) {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(50))
@@ -1236,8 +1236,8 @@ fn repair_app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::new(2, 2),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(100))

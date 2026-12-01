@@ -15,27 +15,31 @@ use ferrets_content::{
     entity_effect::EntityEffect,
     entity_type_def::EntityTypeDef,
     kinds::Kinds,
-    location::Solidity,
+    location::{Occupancy, Outline, Solidity},
+    movement::{MovementDef, Precedence},
     pool::Pool,
     quantity::Quantity,
     registry::ContentRegistry,
-    relation::Relation,
+    relation::{Relation, Relations},
     skills::{Casting, EntityCastEffect, Reach, Recipient, SkillCaster, SkillDef, Whom},
     stack_rule::StackRule,
+    stats::ModifierOp,
 };
 use ferrets_geometry::{
     cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize, projection::Projection,
     shape::Shape,
 };
 use ferrets_math::{FixedU64, fixed_uvec2::FixedUVec2};
+use ferrets_physics::body::{self, Bearing, Rank, State};
 use ferrets_simulation::{
-    command::PlayerCommand,
+    command::{PlayerCommand, SelectMode},
     components::{movement::MoveComponent, order_queue::OrderQueueComponent, stance::Stance},
     entity_def,
+    ground::{self, Lands, Newcomer, Posture},
     map::Map,
     movement_model::MovementModel,
     order::{AttackTarget, MoveGoal, Order},
-    session::{player_slot::PlayerSlot, player_type::PlayerType},
+    session::{GameSession, player_slot::PlayerSlot, player_type::PlayerType},
     simulation_id::SimulationId,
 };
 
@@ -890,6 +894,22 @@ fn walk_behind_pinned_allies_ends_once_spot_taken() {
     );
 }
 
+/// A walker that may move none of the idle allies pinned ahead of it finds
+/// no settled peer among them, as one that may move them does: its walk ends
+/// only once its stalls have widened its acceptance to the cell it stands
+/// on, on the fifty-second tick after the order lands, anchored at (6, 10).
+#[test]
+fn walk_behind_allies_it_may_not_move_finds_no_peer_among_them() {
+    let (mut app, loner, _) = walk_behind_oxen(contact_app(), 0, "loner");
+
+    utils::run_ticks(&mut app, utils::APPLY + 51);
+    assert!(!utils::order_queue_is_empty(app.world_mut(), loner));
+    utils::run_ticks(&mut app, 1);
+    let world = app.world_mut();
+    assert!(utils::order_queue_is_empty(world, loner));
+    assert_eq!(utils::anchor_of(world, loner), CellPos::new(6, 10));
+}
+
 /// The same behind resting enemies: they block the corridor and do not give
 /// way, and no resting ally lies within the widened acceptance, so the walk
 /// presses on past its stall.
@@ -991,6 +1011,86 @@ fn slow_walk_to_spot_off_cell_middle_ends_on_it() {
 //
 // ─── Bearing ──────────────────────────────────────────────────────────────────
 //
+
+/// The bearing contact reads each body by: an idle soldier free, one
+/// standing its ground planted, the idle boss free at its precedence of 5 and
+/// its weight of 1, the idle colossus at the absolute precedence, a depot
+/// that never walks fixed.
+#[test]
+fn bearing_reads_state_precedence_and_weight() {
+    let mut app = contact_app();
+    let (idle, _) = utils::create_owned(&mut app, "soldier", 5, 5, 0);
+    let (planted, planted_id) = utils::create_owned(&mut app, "soldier", 9, 5, 0);
+    let (boss, _) = utils::create_owned(&mut app, "boss", 13, 5, 0);
+    let (depot, _) = utils::create_owned(&mut app, "depot", 17, 5, 0);
+    let (colossus, _) = utils::create_owned(&mut app, "colossus", 21, 5, 0);
+    utils::select(&mut app, planted_id);
+    utils::push_command(
+        &mut app,
+        PlayerCommand::SetStance {
+            stance: Stance::StandGround,
+        },
+    );
+    utils::run_ticks(&mut app, utils::APPLY);
+
+    let world = app.world();
+    assert_eq!(entity_def::bearing(world, idle).rank(), Rank::Free);
+    assert_eq!(entity_def::bearing(world, planted).rank(), Rank::Planted);
+    assert_eq!(
+        entity_def::bearing(world, boss),
+        Bearing::Movable {
+            state: State::Idle,
+            weight: FixedU64::ONE,
+            precedence: body::Precedence::Level(FixedU64::from_num(5)),
+        }
+    );
+    assert_eq!(entity_def::bearing(world, depot).rank(), Rank::Fixed);
+    assert_eq!(
+        entity_def::bearing(world, colossus),
+        Bearing::Movable {
+            state: State::Idle,
+            weight: FixedU64::ONE,
+            precedence: body::Precedence::Absolute,
+        }
+    );
+}
+
+/// A precedence read from a stat follows the stat: the climber's
+/// `mass_rank`, 0 as authored, buffed by 5 for three ticks, reads 0 + 5 = 5
+/// while the buff lasts and 0 again once it has run out.
+#[test]
+fn bearing_reads_precedence_from_its_stat_as_buffs_move_it() {
+    let mut app = placement_app(MovementModel::Continuous);
+    let (climber, _) = utils::create_owned(&mut app, "climber", 5, 5, 0);
+    let mass_rank = app
+        .world()
+        .resource::<ContentRegistry>()
+        .entity_stat("mass_rank")
+        .expect("the placement app registers mass_rank");
+    let risen = utils::register_entity_buff(
+        &mut app,
+        "risen",
+        mass_rank,
+        ModifierOp::FlatAdd,
+        "5",
+        Some(3),
+    );
+    let precedence = |app: &App| match entity_def::bearing(app.world(), climber) {
+        Bearing::Movable { precedence, .. } => precedence,
+        Bearing::Fixed => panic!("an idle climber is movable"),
+    };
+    assert_eq!(precedence(&app), body::Precedence::Level(FixedU64::ZERO));
+
+    utils::apply_buff(app.world_mut(), climber, risen);
+    utils::run_ticks(&mut app, 1);
+    assert_eq!(
+        precedence(&app),
+        body::Precedence::Level(FixedU64::from_num(5))
+    );
+
+    utils::run_ticks(&mut app, 5);
+    assert_eq!(precedence(&app), body::Precedence::Level(FixedU64::ZERO));
+}
 
 /// Two touching bodies standing their ground take no idle spacing: both keep
 /// the middles they were placed on, 1 apart, where an idle pair drifts to
@@ -1616,8 +1716,8 @@ fn walker_disabled_mid_tick_is_inert_to_contact() {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(100))
@@ -1968,9 +2068,11 @@ fn walk_blocked_for_good_by_standing_body_gives_up() {
         }
     }
 
-    // On the fifty-sixth tick after its command lands; counting each dropped
-    // waypoint as reached, the walk would wait behind the ox for good.
-    assert_eq!(ended, Some(56));
+    // On the seventy-first tick after its command lands: the planted ox is no
+    // peer — the walker may not move it — so the walk runs its escalations to
+    // the give-up budget rather than arriving beside it; counting each
+    // dropped waypoint as reached, it would wait behind the ox for good.
+    assert_eq!(ended, Some(71));
     assert_eq!(
         utils::position_of(app.world_mut(), walker),
         utils::point("7.5", "5.5")
@@ -2051,6 +2153,100 @@ fn idle_enemies_touching_keep_their_places() {
     let world = app.world_mut();
     assert_eq!(utils::position_of(world, own), utils::point("5.5", "5.5"));
     assert_eq!(utils::position_of(world, enemy), utils::point("6.5", "5.5"));
+}
+
+//
+// ─── Whom a body jostles, and how hard it is pushed ───────────────────────────
+//
+
+/// A juggernaut that jostles every body walks down the corridor through an
+/// idle enemy, which only gives way to it, and carries it ahead.
+#[test]
+fn juggernaut_pushes_idle_enemy_out_of_its_way() {
+    let mut app = contact_app();
+    walled_row(&mut app);
+    let (enemy, _) = utils::create_owned(&mut app, "ox", 6, 5, 1);
+    let (juggernaut, juggernaut_id) = utils::create_owned(&mut app, "juggernaut", 2, 5, 0);
+
+    utils::select(&mut app, juggernaut_id);
+    utils::push_command(
+        &mut app,
+        PlayerCommand::Move {
+            target: utils::pos(11, 5),
+            flush: true,
+        },
+    );
+    utils::run_ticks(&mut app, 400);
+
+    // The enemy is carried onto the juggernaut's own goal cell, and the walk
+    // ends touching the body that holds its spot: 11.5 − (0.5 + 0.5) = 10.5.
+    let world = app.world_mut();
+    assert_eq!(
+        utils::position_of(world, enemy),
+        utils::point("11.5", "5.5")
+    );
+    assert_eq!(
+        utils::position_of(world, juggernaut),
+        utils::point("10.5", "5.5")
+    );
+}
+
+/// A light boss of higher precedence walks down the corridor through an idle
+/// ally ten times its weight and carries it ahead; weight alone would leave
+/// the boss carried off instead.
+#[test]
+fn boss_of_higher_precedence_pushes_heavier_ally_out_of_its_way() {
+    let mut app = contact_app();
+    walled_row(&mut app);
+    let (anvil, _) = utils::create_owned(&mut app, "anvil", 6, 5, 0);
+    let (boss, boss_id) = utils::create_owned(&mut app, "boss", 2, 5, 0);
+
+    utils::select(&mut app, boss_id);
+    utils::push_command(
+        &mut app,
+        PlayerCommand::Move {
+            target: utils::pos(11, 5),
+            flush: true,
+        },
+    );
+    utils::run_ticks(&mut app, 400);
+
+    // The anvil is carried onto the boss's goal cell and the walk ends
+    // touching it, at 10.5; both idle allies, the anvil, outranked by the
+    // boss's precedence, takes the whole idle spacing: 10.5 + 1 + 0.25 =
+    // 11.75.
+    let world = app.world_mut();
+    assert_eq!(utils::position_of(world, boss), utils::point("10.5", "5.5"));
+    assert_eq!(
+        utils::position_of(world, anvil),
+        utils::point("11.75", "5.5")
+    );
+}
+
+/// A boss of higher precedence cannot shove an idle enemy it does not
+/// jostle down the corridor: it stalls against it, the enemy keeping its
+/// middle.
+#[test]
+fn boss_of_higher_precedence_stalls_against_idle_enemy_it_does_not_jostle() {
+    let mut app = contact_app();
+    walled_row(&mut app);
+    let (anvil, _) = utils::create_owned(&mut app, "anvil", 6, 5, 1);
+    let (boss, boss_id) = utils::create_owned(&mut app, "boss", 2, 5, 0);
+
+    utils::select(&mut app, boss_id);
+    utils::push_command(
+        &mut app,
+        PlayerCommand::Move {
+            target: utils::pos(11, 5),
+            flush: true,
+        },
+    );
+    utils::run_ticks(&mut app, 400);
+
+    let world = app.world_mut();
+    assert_eq!(utils::position_of(world, anvil), utils::point("6.5", "5.5"));
+    // The boss stalls touching it: middles 0.5 + 0.5 = 1 apart.
+    assert_eq!(utils::position_of(world, boss), utils::point("5.5", "5.5"));
 }
 
 //
@@ -2166,6 +2362,628 @@ fn narrow_circle_on_wide_footprint_passes_one_cell_gap() {
 }
 
 //
+// ─── Bodies that never walk ───────────────────────────────────────────────────
+//
+
+/// A body that never walks holds its cells on the claim plane, as a unit
+/// does, and leaves the static plane — the one long-range planning reads —
+/// untouched.
+#[test]
+fn unmoving_body_claims_its_cells_off_static_plane() {
+    for model in [MovementModel::Cell, MovementModel::Continuous] {
+        let mut app = unmoving_app(model);
+        let (_, sieged_id) = utils::create_owned(&mut app, "sieged", 6, 5, 0);
+
+        let grid = app.world().resource::<Map>().nav_grid();
+        assert_eq!(
+            grid.claim_holders(utils::GROUND, utils::cell(6, 5)),
+            &[sieged_id.0]
+        );
+        assert!(!grid.is_statically_occupied(utils::GROUND, utils::cell(6, 5)));
+    }
+}
+
+/// Under the continuous model a body that never walks settles where it is,
+/// as a mover does; a static one snaps onto its cells.
+#[test]
+fn unmoving_body_settles_where_it_stands_static_one_snaps() {
+    let app = unmoving_app(MovementModel::Continuous);
+    let world = app.world();
+    let registry = world.resource::<ContentRegistry>();
+    let at = utils::point("5.3", "5.7");
+
+    let sieged = registry.entity("sieged").expect("registered");
+    assert_eq!(
+        entity_def::settled(world, sieged, at, utils::cell(5, 5)).middle(),
+        at
+    );
+    // A one-cell body snapped onto (5, 5) has its middle at 5 + 1/2.
+    let wall = registry.entity("wall").expect("registered");
+    assert_eq!(
+        entity_def::settled(world, wall, at, utils::cell(5, 5)).middle(),
+        utils::point("5.5", "5.5")
+    );
+}
+
+/// A walker whose way runs through an idle body of its own side that never
+/// walks slides around its rim: every tick the two middles lie at least
+/// 0.5 + 0.5 = 1 apart, and that body never moves.
+#[test]
+fn walker_slides_around_own_unmoving_body_never_moving_it() {
+    let mut app = unmoving_app(MovementModel::Continuous);
+    let (sieged, _) = utils::create_owned(&mut app, "sieged", 6, 5, 0);
+    let (walker, walker_id) = utils::create_owned(&mut app, "soldier", 2, 5, 0);
+
+    utils::select(&mut app, walker_id);
+    utils::push_command(
+        &mut app,
+        PlayerCommand::Move {
+            target: utils::pos(10, 6),
+            flush: true,
+        },
+    );
+    for _ in 0..60 {
+        utils::run_ticks(&mut app, 1);
+        let world = app.world_mut();
+        let apart = utils::position_of(world, walker).distance(utils::position_of(world, sieged));
+        assert!(
+            apart >= FixedU64::ONE,
+            "the walker stepped into it: {apart}"
+        );
+        assert_eq!(
+            utils::position_of(world, sieged),
+            utils::point("6.5", "5.5")
+        );
+    }
+
+    let world = app.world_mut();
+    assert!(utils::order_queue_is_empty(world, walker));
+    assert_eq!(
+        utils::position_of(world, walker),
+        utils::point("10.5", "6.5")
+    );
+}
+
+/// An idle body set overlapping one that never walks takes the whole
+/// separation, that body unmoved: middles 0.5 + 0.5 = 1 apart, so
+/// 8.5 − 1 = 7.5.
+#[test]
+fn idle_body_overlapping_unmoving_body_takes_whole_separation() {
+    let mut app = unmoving_app(MovementModel::Continuous);
+    walled_row(&mut app);
+    let (sieged, _) = utils::create_owned(&mut app, "sieged", 8, 5, 0);
+    let (soldier, _) = utils::create_owned(&mut app, "soldier", 4, 5, 0);
+    utils::move_body(&mut app, soldier, utils::point("8", "5.5"));
+
+    utils::run_ticks(&mut app, 10);
+
+    let world = app.world_mut();
+    assert_eq!(
+        utils::position_of(world, sieged),
+        utils::point("8.5", "5.5")
+    );
+    assert_eq!(
+        utils::position_of(world, soldier),
+        utils::point("7.5", "5.5")
+    );
+}
+
+/// A walker ordered onto the spot of a body that never walks pushes into it
+/// and stands at its rim, that body unmoved: middles 0.5 + 0.5 = 1 apart.
+#[test]
+fn walker_stalls_against_own_unmoving_body_never_moving_it() {
+    let mut app = unmoving_app(MovementModel::Continuous);
+    walled_row(&mut app);
+    let (sieged, _) = utils::create_owned(&mut app, "sieged", 6, 5, 0);
+    let (walker, walker_id) = utils::create_owned(&mut app, "soldier", 2, 5, 0);
+
+    utils::select(&mut app, walker_id);
+    utils::push_command(
+        &mut app,
+        PlayerCommand::Move {
+            target: utils::pos(11, 5),
+            flush: true,
+        },
+    );
+    utils::run_ticks(&mut app, 400);
+
+    let world = app.world_mut();
+    assert_eq!(
+        utils::position_of(world, sieged),
+        utils::point("6.5", "5.5")
+    );
+    assert_eq!(
+        utils::position_of(world, walker),
+        utils::point("5.5", "5.5")
+    );
+}
+
+/// A body that never walks claims, under the continuous model, the cells
+/// its circle covers, as a mover does: the menhir declares one cell, but its
+/// circle of radius 2 spans ⌈2 × 2⌉ = 4 cells a side, (6..9, 5..8) from its
+/// anchor (6, 5); under the cell model it claims its one cell.
+#[test]
+fn unmoving_body_claims_cells_its_circle_covers() {
+    let mut app = unmoving_app(MovementModel::Continuous);
+    let (_, menhir_id) = utils::create_owned(&mut app, "menhir", 6, 5, 0);
+    let grid = app.world().resource::<Map>().nav_grid();
+    for (x, y) in [(6, 5), (9, 5), (6, 8), (9, 8)] {
+        assert_eq!(
+            grid.claim_holders(utils::GROUND, utils::cell(x, y)),
+            &[menhir_id.0]
+        );
+    }
+    for (x, y) in [(10, 5), (5, 8), (6, 9)] {
+        assert!(
+            grid.claim_holders(utils::GROUND, utils::cell(x, y))
+                .is_empty()
+        );
+    }
+
+    let mut app = unmoving_app(MovementModel::Cell);
+    let (_, menhir_id) = utils::create_owned(&mut app, "menhir", 6, 5, 0);
+    let grid = app.world().resource::<Map>().nav_grid();
+    assert_eq!(
+        grid.claim_holders(utils::GROUND, utils::cell(6, 5)),
+        &[menhir_id.0]
+    );
+    assert!(
+        grid.claim_holders(utils::GROUND, utils::cell(7, 5))
+            .is_empty()
+    );
+}
+
+/// A walker passing a body that never walks keeps out of its circle however
+/// far the circle reaches past the one cell the body declares: every tick
+/// the two middles lie at least 2 + 0.5 = 2.5 apart, and that body never
+/// moves from (6 + 4/2, 5 + 4/2) = (8, 7).
+#[test]
+fn walker_keeps_out_of_wide_circle_of_unmoving_body() {
+    let mut app = unmoving_app(MovementModel::Continuous);
+    let (menhir, _) = utils::create_owned(&mut app, "menhir", 6, 5, 0);
+    let (walker, walker_id) = utils::create_owned(&mut app, "soldier", 2, 7, 0);
+
+    utils::select(&mut app, walker_id);
+    utils::push_command(
+        &mut app,
+        PlayerCommand::Move {
+            target: utils::pos(13, 7),
+            flush: true,
+        },
+    );
+    let mut walked = Vec::new();
+    for _ in 0..60 {
+        utils::run_ticks(&mut app, 1);
+        let world = app.world_mut();
+        let apart = utils::position_of(world, walker).distance(utils::position_of(world, menhir));
+        assert!(
+            apart >= utils::fixed("2.5"),
+            "the walker stepped into it: {apart}"
+        );
+        assert_eq!(utils::position_of(world, menhir), utils::point("8", "7"));
+        walked.push(utils::position_of(world, walker));
+    }
+
+    // On the ninth tick, its closest pass, its step from (5.5, 7.5) meets the
+    // menhir's circle and slides along its tangent, ≈ 2.5025 from (8, 7).
+    assert_eq!(walked[8], utils::point("5.572984744", "7.6101020512"));
+    let world = app.world_mut();
+    assert!(utils::order_queue_is_empty(world, walker));
+    assert_eq!(
+        utils::position_of(world, walker),
+        utils::point("13.5", "7.5")
+    );
+}
+
+/// A placement keeps off the circle of a body that never walks however far
+/// it reaches past the one cell the body declares: the menhir's circle
+/// around (8, 7) covers (7, 7), and a soldier is refused there and taken on
+/// (10, 7), past it.
+#[test]
+fn placement_is_refused_inside_wide_circle_of_unmoving_body() {
+    let mut app = unmoving_app(MovementModel::Continuous);
+    utils::create_owned(&mut app, "menhir", 6, 5, 0);
+
+    let world = app.world();
+    let newcomer = utils::newcomer(world, "soldier", Some(0), Posture::Resting);
+    let placed_at = |x, y| {
+        ground::can_place(
+            world,
+            utils::anchored(world, newcomer, utils::cell(x, y)),
+            newcomer,
+            &[],
+            &[],
+        )
+    };
+
+    // Inside, on (7, 7); just past its cells and its circle, on (10, 7),
+    // √(2.5² + 0.5²) ≈ 2.55 > 2 + 0.5 from its middle (8, 7).
+    assert!(!placed_at(7, 7));
+    assert!(placed_at(10, 7));
+}
+
+//
+// ─── Placement beside bodies ──────────────────────────────────────────────────
+//
+
+#[test]
+fn placement_measures_enemy_of_higher_precedence_jostling_it_by_its_claim() {
+    // Player 1's warlord, at precedence 5 and jostling every body, rests with
+    // its middle at x 9.8: its circle lies from 9.3 to 10.3, over (9, 10) and
+    // (10, 10), though it claims only (9, 10). A resting walker of player 0's
+    // at precedence 0 gives way to it, so contact parts the two and the
+    // placement measures it by its claim: the walker takes (10, 10).
+    let mut app = placement_app(MovementModel::Continuous);
+    let (enemy, _) = utils::create_owned(&mut app, "warlord", 9, 10, 1);
+    utils::walk_onto(&mut app, enemy, utils::point("9.8", "10.5"), 10);
+    let world = app.world();
+    let newcomer = utils::newcomer(world, "walker", Some(0), Posture::Resting);
+
+    assert!(ground::can_place(
+        world,
+        utils::anchored(world, newcomer, utils::cell(10, 10)),
+        newcomer,
+        &[],
+        &[]
+    ));
+}
+
+#[test]
+fn placement_measures_enemy_it_does_not_jostle_by_true_shape() {
+    // Player 1's walker rests with its middle at x 9.8: its half-cell circle
+    // lies from 9.3 to 10.3, over (9, 10) and (10, 10), though it claims
+    // only its own cell. Player 0's walker jostles no enemy and the enemy
+    // jostles no one of player 0's, so contact would only halve an overlap:
+    // a resting walker of player 0's is refused (10, 10) and takes
+    // (11, 10).
+    let mut app = placement_app(MovementModel::Continuous);
+    let (enemy, _) = utils::create_owned(&mut app, "walker", 9, 10, 1);
+    utils::walk_onto(&mut app, enemy, utils::point("9.8", "10.5"), 10);
+    let world = app.world();
+    let newcomer = utils::newcomer(world, "walker", Some(0), Posture::Resting);
+    let placed_at = |x| {
+        ground::can_place(
+            world,
+            utils::anchored(world, newcomer, utils::cell(x, 10)),
+            newcomer,
+            &[],
+            &[],
+        )
+    };
+
+    assert!(!placed_at(10));
+    assert!(placed_at(11));
+}
+
+#[test]
+fn placement_takes_cell_where_enemy_circle_misses_its_circle() {
+    // Player 1's walker rests with its middle at (9.6, 9.6): its half-cell
+    // circle's cells run from 9 to 10 on both axes, touching (10, 10) at a
+    // corner, but a walker of player 0's on (10, 10), its middle at
+    // (10.5, 10.5), lies √(0.9² + 0.9²) ≈ 1.27 > 0.5 + 0.5 from it: the
+    // circles miss, and (10, 10) takes it.
+    let mut app = placement_app(MovementModel::Continuous);
+    let (enemy, _) = utils::create_owned(&mut app, "walker", 9, 9, 1);
+    utils::walk_onto(&mut app, enemy, utils::point("9.6", "9.6"), 10);
+    let world = app.world();
+    let newcomer = utils::newcomer(world, "walker", Some(0), Posture::Resting);
+
+    assert!(ground::can_place(
+        world,
+        utils::anchored(world, newcomer, utils::cell(10, 10)),
+        newcomer,
+        &[],
+        &[]
+    ));
+}
+
+#[test]
+fn placement_measures_own_body_by_its_claim() {
+    // The same circle over (10, 10), but player 0's own walker: contact
+    // pushes it off a walker of player 0's set down there, so it is measured
+    // by its claim alone and (10, 10) takes the placement.
+    let mut app = placement_app(MovementModel::Continuous);
+    let (own, _) = utils::create_owned(&mut app, "walker", 9, 10, 0);
+    utils::walk_onto(&mut app, own, utils::point("9.8", "10.5"), 10);
+    let world = app.world();
+    let newcomer = utils::newcomer(world, "walker", Some(0), Posture::Resting);
+
+    assert!(ground::can_place(
+        world,
+        utils::anchored(world, newcomer, utils::cell(10, 10)),
+        newcomer,
+        &[],
+        &[]
+    ));
+}
+
+#[test]
+fn placement_of_body_jostling_enemies_measures_them_by_true_shape() {
+    // The enemy walker's circle over (10, 10) again, but the body set down is
+    // a juggernaut of player 0's, jostling every body: contact would push the
+    // enemy off it, but a placement may not clear an enemy, so (10, 10) is
+    // refused and (11, 10) taken.
+    let mut app = placement_app(MovementModel::Continuous);
+    let (enemy, _) = utils::create_owned(&mut app, "walker", 9, 10, 1);
+    utils::walk_onto(&mut app, enemy, utils::point("9.8", "10.5"), 10);
+    let world = app.world();
+    let newcomer = utils::newcomer(world, "juggernaut", Some(0), Posture::Resting);
+    let placed_at = |x| {
+        ground::can_place(
+            world,
+            utils::anchored(world, newcomer, utils::cell(x, 10)),
+            newcomer,
+            &[],
+            &[],
+        )
+    };
+
+    assert!(!placed_at(10));
+    assert!(placed_at(11));
+}
+
+#[test]
+fn fixed_placement_measures_enemy_by_true_shape() {
+    // The enemy walker's circle over (10, 10) again; the body set down is
+    // fixed, as one rising: contact would push the enemy off it, but a
+    // placement may not clear an enemy, so (10, 10) is refused and (11, 10)
+    // taken.
+    let mut app = placement_app(MovementModel::Continuous);
+    let (enemy, _) = utils::create_owned(&mut app, "walker", 9, 10, 1);
+    utils::walk_onto(&mut app, enemy, utils::point("9.8", "10.5"), 10);
+    let world = app.world();
+    let newcomer = utils::newcomer(world, "walker", Some(0), Posture::Fixed);
+    let placed_at = |x| {
+        ground::can_place(
+            world,
+            utils::anchored(world, newcomer, utils::cell(x, 10)),
+            newcomer,
+            &[],
+            &[],
+        )
+    };
+
+    assert!(!placed_at(10));
+    assert!(placed_at(11));
+}
+
+#[test]
+fn fixed_placement_measures_own_idle_body_by_its_claim() {
+    // Player 0's own idle walker with its circle over (10, 10): a fixed body
+    // of player 0's set down there may clear it, and contact pushes it off,
+    // so it is measured by its claim alone and (10, 10) takes the placement.
+    let mut app = placement_app(MovementModel::Continuous);
+    let (own, _) = utils::create_owned(&mut app, "walker", 9, 10, 0);
+    utils::walk_onto(&mut app, own, utils::point("9.8", "10.5"), 10);
+    let world = app.world();
+    let newcomer = utils::newcomer(world, "walker", Some(0), Posture::Fixed);
+
+    assert!(ground::can_place(
+        world,
+        utils::anchored(world, newcomer, utils::cell(10, 10)),
+        newcomer,
+        &[],
+        &[]
+    ));
+}
+
+#[test]
+fn placement_measures_landing_body_by_its_stance() {
+    // Player 1's soldier stands its ground with its middle at x 9.8, its
+    // half-cell circle over (10, 10). Player 0's soldier, standing its ground
+    // too, is set down again: it lands planted, and two planted bodies of one
+    // precedence that jostle neither each other only halve an overlap, so
+    // (10, 10) is refused and (11, 10) taken. Read as its type is authored,
+    // resting, it would give way to the planted enemy and take (10, 10).
+    let mut app = placement_app(MovementModel::Continuous);
+    let (enemy, enemy_id) = utils::create_owned(&mut app, "soldier", 9, 10, 1);
+    utils::walk_onto(&mut app, enemy, utils::point("9.8", "10.5"), 10);
+    let (own, own_id) = utils::create_owned(&mut app, "soldier", 3, 3, 0);
+    utils::select(&mut app, own_id);
+    utils::push_command(
+        &mut app,
+        PlayerCommand::SetStance {
+            stance: Stance::StandGround,
+        },
+    );
+    utils::run_ticks(&mut app, utils::APPLY);
+    // Player 1's stance, carried on this tick's frame.
+    let at = app.world().resource::<GameSession>().tick();
+    utils::run_ticks_commanding(
+        &mut app,
+        utils::APPLY,
+        1,
+        at,
+        vec![
+            PlayerCommand::SelectById {
+                id: enemy_id,
+                mode: SelectMode::Replace,
+            },
+            PlayerCommand::SetStance {
+                stance: Stance::StandGround,
+            },
+        ],
+    );
+    let world = app.world();
+    let def = entity_def::of(world, own);
+    let existing = Newcomer::new(
+        world,
+        Lands::Existing { entity: own, def },
+        Posture::Resting,
+    );
+    let authored = Newcomer::new(
+        world,
+        Lands::New {
+            def,
+            owner: Some(0),
+        },
+        Posture::Resting,
+    );
+    let placed_at = |newcomer, x| {
+        ground::can_place(
+            world,
+            utils::anchored(world, newcomer, utils::cell(x, 10)),
+            newcomer,
+            &[],
+            &[],
+        )
+    };
+
+    assert_eq!(entity_def::bearing(world, enemy).rank(), Rank::Planted);
+    assert_eq!(existing.bearing().rank(), Rank::Planted);
+    assert!(!placed_at(existing, 10));
+    assert!(placed_at(existing, 11));
+    assert!(placed_at(authored, 10));
+}
+
+#[test]
+fn placement_measures_disabled_landing_body_as_inert() {
+    // The two soldiers standing their ground as above, but player 0's is
+    // switched off: a disabled body is inert whatever its stance, so it lands
+    // inert, gives way to the planted enemy, and is measured against it by
+    // its claim alone — (10, 10) takes it.
+    let mut app = placement_app(MovementModel::Continuous);
+    let (enemy, enemy_id) = utils::create_owned(&mut app, "soldier", 9, 10, 1);
+    utils::walk_onto(&mut app, enemy, utils::point("9.8", "10.5"), 10);
+    let (own, own_id) = utils::create_owned(&mut app, "soldier", 3, 3, 0);
+    utils::select(&mut app, own_id);
+    utils::push_command(
+        &mut app,
+        PlayerCommand::SetStance {
+            stance: Stance::StandGround,
+        },
+    );
+    utils::run_ticks(&mut app, utils::APPLY);
+    // Player 1's stance, carried on this tick's frame.
+    let at = app.world().resource::<GameSession>().tick();
+    utils::run_ticks_commanding(
+        &mut app,
+        utils::APPLY,
+        1,
+        at,
+        vec![
+            PlayerCommand::SelectById {
+                id: enemy_id,
+                mode: SelectMode::Replace,
+            },
+            PlayerCommand::SetStance {
+                stance: Stance::StandGround,
+            },
+        ],
+    );
+    utils::disable_for(&mut app, own, 100);
+    let world = app.world();
+    let def = entity_def::of(world, own);
+    let existing = Newcomer::new(
+        world,
+        Lands::Existing { entity: own, def },
+        Posture::Resting,
+    );
+
+    assert_eq!(entity_def::bearing(world, enemy).rank(), Rank::Planted);
+    assert_eq!(existing.bearing().rank(), Rank::Free);
+    assert!(ground::can_place(
+        world,
+        utils::anchored(world, existing, utils::cell(10, 10)),
+        existing,
+        &[],
+        &[]
+    ));
+}
+
+#[test]
+fn placement_measures_landing_body_by_its_live_precedence() {
+    // Player 1's juggernaut, jostling every body at precedence 0, rests with
+    // its circle over (10, 10). Player 0's climber jostles no body and reads
+    // its precedence from `mass_rank`, buffed 0 + 1 = 1: the juggernaut, the
+    // lower, cannot move it, nor it the juggernaut, so (10, 10) is refused
+    // and (11, 10) taken. Read at its authored precedence 0 it would give
+    // way to the juggernaut and take (10, 10).
+    let mut app = placement_app(MovementModel::Continuous);
+    let (enemy, _) = utils::create_owned(&mut app, "juggernaut", 9, 10, 1);
+    utils::walk_onto(&mut app, enemy, utils::point("9.8", "10.5"), 10);
+    let (climber, _) = utils::create_owned(&mut app, "climber", 3, 3, 0);
+    let mass_rank = app
+        .world()
+        .resource::<ContentRegistry>()
+        .entity_stat("mass_rank")
+        .expect("the placement app registers mass_rank");
+    let risen =
+        utils::register_entity_buff(&mut app, "risen", mass_rank, ModifierOp::FlatAdd, "1", None);
+    utils::apply_buff(app.world_mut(), climber, risen);
+    utils::run_ticks(&mut app, 1);
+    let world = app.world();
+    let def = entity_def::of(world, climber);
+    let existing = Newcomer::new(
+        world,
+        Lands::Existing {
+            entity: climber,
+            def,
+        },
+        Posture::Resting,
+    );
+    let authored = Newcomer::new(
+        world,
+        Lands::New {
+            def,
+            owner: Some(0),
+        },
+        Posture::Resting,
+    );
+    let placed_at = |newcomer, x| {
+        ground::can_place(
+            world,
+            utils::anchored(world, newcomer, utils::cell(x, 10)),
+            newcomer,
+            &[],
+            &[],
+        )
+    };
+
+    assert_eq!(
+        existing.bearing(),
+        Bearing::Movable {
+            state: State::Idle,
+            weight: FixedU64::ONE,
+            precedence: body::Precedence::Level(FixedU64::ONE),
+        }
+    );
+    assert!(!placed_at(existing, 10));
+    assert!(placed_at(existing, 11));
+    assert!(placed_at(authored, 10));
+}
+
+#[test]
+fn cell_model_placement_measures_crossing_body_by_both_cells() {
+    // On the cell model a walker of player 0's stepping from (9, 10) toward
+    // (12, 10) claims the cell it steps to while its box still lies over
+    // the cell it leaves. Contact parts nothing on the cell model, so even
+    // its own side's walker is refused the cell it is leaving.
+    let mut app = placement_app(MovementModel::Cell);
+    let (crossing, _) = utils::create_owned(&mut app, "walker", 9, 10, 0);
+    utils::order_move_onto(&mut app, crossing, utils::point("12.5", "10.5"));
+    let start = utils::position_of(app.world(), crossing);
+    while utils::position_of(app.world(), crossing) == start {
+        utils::run_ticks(&mut app, 1);
+    }
+    let world = app.world();
+    // Mid-crossing after its first half-cell step: 9.5 + 0.5 = 10.
+    assert_eq!(
+        utils::position_of(world, crossing),
+        utils::point("10", "10.5")
+    );
+    let newcomer = utils::newcomer(world, "walker", Some(0), Posture::Resting);
+
+    assert!(!ground::can_place(
+        world,
+        utils::anchored(world, newcomer, utils::cell(9, 10)),
+        newcomer,
+        &[],
+        &[]
+    ));
+}
+
+//
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 //
 
@@ -2192,11 +3010,14 @@ fn slim_wagon_app() -> App {
             .with_location(
                 utils::GROUND_DOMAIN,
                 CellSize::new(2, 2),
-                Some(utils::fixed("0.9")),
                 Solidity::Solid,
+                Occupancy::Claim(Outline::Circle {
+                    radius: utils::fixed("0.9"),
+                }),
                 utils::GROUND,
             )
             .with_movement(
+                utils::movement(),
                 utils::fixed("0.5"),
                 FixedU64::ONE,
                 FixedU64::from_num(360),
@@ -2215,7 +3036,11 @@ fn slim_wagon_app() -> App {
 /// (10, 10), with oxen of `owner` idle at (7, 10), (8, 10) and (9, 10), and a
 /// soldier of player 0 at (3, 10) ordered to the middle of (9, 10).
 fn oxen_in_corridor(owner: u8) -> (App, Entity, Vec<Entity>) {
-    let mut app = utils::continuous_orders_app();
+    walk_behind_oxen(utils::continuous_orders_app(), owner, "soldier")
+}
+
+/// [`oxen_in_corridor`] in `app`, the walker player 0's `walker`.
+fn walk_behind_oxen(mut app: App, owner: u8, walker: &str) -> (App, Entity, Vec<Entity>) {
     {
         let mut map = app.world_mut().resource_mut::<Map>();
         for x in 2..=11 {
@@ -2227,7 +3052,7 @@ fn oxen_in_corridor(owner: u8) -> (App, Entity, Vec<Entity>) {
     let oxen = (7..=9)
         .map(|x| utils::create_owned(&mut app, "ox", x, 10, owner).0)
         .collect();
-    let (soldier, soldier_id) = utils::create_owned(&mut app, "soldier", 3, 10, 0);
+    let (soldier, soldier_id) = utils::create_owned(&mut app, walker, 3, 10, 0);
     utils::select(&mut app, soldier_id);
     utils::push_command(
         &mut app,
@@ -2337,11 +3162,14 @@ fn paced_app(footprint: CellSize, radius: &str, speed: &str) -> App {
             .with_location(
                 utils::GROUND_DOMAIN,
                 footprint,
-                Some(utils::fixed(radius)),
                 Solidity::Solid,
+                Occupancy::Claim(Outline::Circle {
+                    radius: utils::fixed(radius),
+                }),
                 utils::GROUND,
             )
             .with_movement(
+                utils::movement(),
                 utils::fixed(speed),
                 FixedU64::ONE,
                 FixedU64::from_num(360),
@@ -2402,4 +3230,148 @@ fn empty_ticks_walking_to_far_corner(
         }
     }
     empty
+}
+
+/// The orders roster on a map of `model`, with a one-cell solid body
+/// `sieged` that never walks, its circle of radius half a cell, and a
+/// one-cell solid static `wall`.
+fn unmoving_app(model: MovementModel) -> App {
+    let mut app = utils::make_app(vec![
+        PlayerSlot::occupied(0, PlayerType::Human, None, None),
+        PlayerSlot::occupied(1, PlayerType::Human, None, None),
+    ]);
+    {
+        let mut registry = app.world_mut().resource_mut::<ContentRegistry>();
+        for (name, occupancy) in [
+            (
+                "sieged",
+                Occupancy::Claim(Outline::Circle {
+                    radius: utils::fixed("0.5"),
+                }),
+            ),
+            // A circle far wider than the one cell it declares.
+            (
+                "menhir",
+                Occupancy::Claim(Outline::Circle {
+                    radius: utils::fixed("2"),
+                }),
+            ),
+            ("wall", Occupancy::Static),
+        ] {
+            registry.register(
+                EntityTypeDef::new(name)
+                    .with_location(
+                        utils::GROUND_DOMAIN,
+                        CellSize::ONE,
+                        Solidity::Solid,
+                        occupancy,
+                        utils::GROUND,
+                    )
+                    .with_pool(Pool::health(60)),
+            );
+        }
+    }
+    utils::register_orders_content(&mut app);
+    utils::start_game(&mut app);
+    utils::install_map(&mut app, Projection::Isometric, model);
+    app
+}
+
+/// The orders roster on a continuous-model map with five one-cell movers of
+/// radius 0.5 walking half a cell a tick: a `juggernaut` of weight 1 that
+/// jostles every body, a `boss` of weight 1 at precedence 5, a `colossus` of
+/// weight 1 at the absolute precedence jostling every body, a `loner` of
+/// weight 1 jostling no body, and an `anvil` of weight 10 that jostles as the
+/// orders movers do, the juggernaut, the loner and the anvil at precedence
+/// 0.
+fn contact_app() -> App {
+    let mut app = utils::make_app(vec![
+        PlayerSlot::occupied(0, PlayerType::Human, None, None),
+        PlayerSlot::occupied(1, PlayerType::Human, None, None),
+    ]);
+    {
+        let mut registry = app.world_mut().resource_mut::<ContentRegistry>();
+        for (name, movement, weight) in [
+            (
+                "juggernaut",
+                MovementDef::new(Precedence::Level(Quantity::from(0)), Relations::EVERY),
+                FixedU64::ONE,
+            ),
+            (
+                "boss",
+                MovementDef::new(
+                    Precedence::Level(Quantity::from(5)),
+                    utils::movement().jostles(),
+                ),
+                FixedU64::ONE,
+            ),
+            (
+                "colossus",
+                MovementDef::new(Precedence::Absolute, Relations::EVERY),
+                FixedU64::ONE,
+            ),
+            (
+                "loner",
+                MovementDef::new(Precedence::Level(Quantity::from(0)), Relations::NONE),
+                FixedU64::ONE,
+            ),
+            ("anvil", utils::movement(), FixedU64::from_num(10)),
+        ] {
+            registry.register(
+                EntityTypeDef::new(name)
+                    .with_location(
+                        utils::GROUND_DOMAIN,
+                        CellSize::ONE,
+                        Solidity::Solid,
+                        Occupancy::Claim(Outline::Circle {
+                            radius: utils::fixed("0.5"),
+                        }),
+                        utils::GROUND,
+                    )
+                    .with_movement(
+                        movement,
+                        utils::fixed("0.5"),
+                        weight,
+                        FixedU64::from_num(360),
+                        FixedU64::from_num(360),
+                    ),
+            );
+        }
+    }
+    utils::register_orders_content(&mut app);
+    utils::start_game(&mut app);
+    utils::install_map(&mut app, Projection::Isometric, MovementModel::Continuous);
+    app
+}
+
+/// An app on `model` with player 0's and player 1's sides enemies, a
+/// half-cell `walker` jostling its own, allied and nobody's bodies, a
+/// half-cell `juggernaut` jostling every body, a half-cell `warlord` jostling
+/// every body at precedence 5, and a half-cell `climber` jostling no body at
+/// the precedence its `mass_rank` stat reads, 0 as authored; the others at
+/// precedence 0.
+fn placement_app(model: MovementModel) -> App {
+    utils::dry_orders_app(model, &[], |registry, _| {
+        registry.register(utils::walker("walker", utils::GROUND_DOMAIN));
+        let mut juggernaut = utils::walker("juggernaut", utils::GROUND_DOMAIN);
+        juggernaut.movement = Some(MovementDef::new(
+            Precedence::Level(Quantity::from(0)),
+            Relations::EVERY,
+        ));
+        registry.register(juggernaut);
+        let mut warlord = utils::walker("warlord", utils::GROUND_DOMAIN);
+        warlord.movement = Some(MovementDef::new(
+            Precedence::Level(Quantity::from(5)),
+            Relations::EVERY,
+        ));
+        registry.register(warlord);
+        let mass_rank = registry.register_entity_stat("mass_rank", FixedU64::ZERO);
+        let mut climber =
+            utils::walker("climber", utils::GROUND_DOMAIN).with_stat(mass_rank, FixedU64::ZERO);
+        climber.movement = Some(MovementDef::new(
+            Precedence::Level(Quantity::Stat(mass_rank)),
+            Relations::NONE,
+        ));
+        registry.register(climber);
+    })
 }

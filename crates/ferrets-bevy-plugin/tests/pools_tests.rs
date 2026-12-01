@@ -10,7 +10,7 @@ use ferrets_content::{
     entity_modifiers::EntityModifiers,
     entity_stats::EntityStatId,
     entity_type_def::EntityTypeDef,
-    location::Solidity,
+    location::{Occupancy, Solidity},
     morph::{
         MorphCancel, MorphCourse, MorphInterrupted, MorphPlacement, MorphReason, MorphTransition,
         PoolCarry, RevertCarry, ViaInterrupted,
@@ -446,8 +446,8 @@ fn kept_pool_carried_as_initial_starts_at_new_forms_initial() {
             .with_location(
                 utils::GROUND_DOMAIN,
                 CellSize::ONE,
-                None,
                 Solidity::Solid,
+                Occupancy::Static,
                 utils::GROUND,
             )
             .with_pool(Pool::health(50))
@@ -577,8 +577,8 @@ fn amount_initial_held_under_maximum_its_passives_lower() {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::builtin(
@@ -1493,8 +1493,8 @@ fn app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(100))
@@ -1519,8 +1519,8 @@ fn app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(50))
@@ -1549,8 +1549,8 @@ fn app() -> App {
                     .with_location(
                         utils::GROUND_DOMAIN,
                         CellSize::ONE,
-                        None,
                         Solidity::Solid,
+                        Occupancy::Static,
                         utils::GROUND,
                     )
                     .with_pool(Pool::health(80))
@@ -1575,8 +1575,8 @@ fn app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(health))
@@ -1731,8 +1731,8 @@ fn app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::builtin(
@@ -1751,8 +1751,8 @@ fn app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::builtin(
@@ -1774,8 +1774,8 @@ fn app() -> App {
                     .with_location(
                         utils::GROUND_DOMAIN,
                         CellSize::ONE,
-                        None,
                         Solidity::Solid,
+                        Occupancy::Static,
                         utils::GROUND,
                     )
                     .with_pool(Pool::health(50))
@@ -1959,8 +1959,8 @@ fn carry_initial_app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(50))

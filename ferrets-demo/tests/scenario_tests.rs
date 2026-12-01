@@ -69,7 +69,7 @@ fn mission_is_lost_when_everything_is_gone() {
 /// proving script and content agree.
 fn load_mission() -> Box<dyn ferrets_script::scenario::ScenarioRuntime> {
     let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
-    let view = ContentView::from_registry(&registry);
+    let view = ContentView::from_registry(&registry, MovementModel::Continuous);
     LuaEngine
         .load_scenario(
             &builtin_mission(Projection::Isometric, MovementModel::Cell).script,

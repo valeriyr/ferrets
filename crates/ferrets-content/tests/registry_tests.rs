@@ -33,11 +33,12 @@ use ferrets_content::{
     kinds::{Kind, Kinds},
     landing::Landing,
     layer::LayerLevel,
-    location::Solidity,
+    location::{Occupancy, Outline, Solidity},
     morph::{
         MorphCancel, MorphCourse, MorphInterrupted, MorphPlacement, MorphReason, MorphTransition,
         PoolCarry, RevertCarry, ViaInterrupted,
     },
+    movement::{MovementDef, Precedence},
     network::NetworkDef,
     player_buffs::{PlayerBuffDef, PlayerBuffId},
     player_stats::PlayerStatId,
@@ -103,7 +104,8 @@ fn register_rejects_missing_location() {
 fn register_accepts_square_multi_cell_mover() {
     let mut registry = utils::ground_registry();
     registry.register(
-        utils::sized("gryphon", utils::GROUND_DOMAIN, CellSize::new(2, 2)).with_movement(
+        utils::sized_walking("gryphon", utils::GROUND_DOMAIN, CellSize::new(2, 2)).with_movement(
+            utils::movement(),
             FixedU64::ONE,
             FixedU64::ONE,
             FixedU64::from_num(360),
@@ -119,7 +121,8 @@ fn register_rejects_oblong_mover() {
     // clearance and a rule for whether the footprint turns with the mover.
     let mut registry = utils::ground_registry();
     registry.register(
-        utils::sized("wagon", utils::GROUND_DOMAIN, CellSize::new(2, 3)).with_movement(
+        utils::sized_walking("wagon", utils::GROUND_DOMAIN, CellSize::new(2, 3)).with_movement(
+            utils::movement(),
             FixedU64::ONE,
             FixedU64::ONE,
             FixedU64::from_num(360),
@@ -511,6 +514,31 @@ fn validate_rejects_overbuilding_source_of_another_size() {
 
 #[test]
 #[should_panic(
+    expected = "entity type 'shaft_house' overbuilds 'mine' on a footprint of another size"
+)]
+fn validate_rejects_overbuilding_source_whose_circle_spans_other_cells() {
+    // Both declare 2×2, but the shaft house's circle of 0.4 spans ⌈0.8⌉ = 1
+    // cell a side, where the mine spans its 2×2.
+    let mut registry = utils::ground_registry();
+    registry.register_resource("gold");
+    registry.register(
+        utils::sized("mine", utils::GROUND_DOMAIN, CellSize::new(2, 2))
+            .with_resource_source("gold", DepletionPolicy::Destroy),
+    );
+    registry.register(
+        circled(
+            utils::sized("shaft_house", utils::GROUND_DOMAIN, CellSize::new(2, 2)),
+            "0.4",
+        )
+        .with_rise(6, [])
+        .with_resource_source("gold", DepletionPolicy::Destroy)
+        .with_overbuilds("mine"),
+    );
+    registry.validate();
+}
+
+#[test]
+#[should_panic(
     expected = "entity type 'shaft_house' overbuilds 'mine' but is not a resource source itself"
 )]
 fn validate_rejects_overbuilding_by_type_that_is_not_source_itself() {
@@ -595,7 +623,13 @@ fn validate_rejects_overbuilding_source_on_other_layers() {
     );
     registry.register(
         EntityTypeDef::new("shaft_house")
-            .with_location(aloft, CellSize::ONE, None, Solidity::Solid, air)
+            .with_location(
+                aloft,
+                CellSize::ONE,
+                Solidity::Solid,
+                Occupancy::Static,
+                air,
+            )
             .with_rise(6, [])
             .with_resource_source("gold", DepletionPolicy::Destroy)
             .with_overbuilds("mine"),
@@ -623,7 +657,13 @@ fn validate_rejects_overbuilding_source_on_terrain_overbuilder_refuses() {
     );
     registry.register(
         EntityTypeDef::new("shaft_house")
-            .with_location(dry, CellSize::ONE, None, Solidity::Solid, utils::GROUND)
+            .with_location(
+                dry,
+                CellSize::ONE,
+                Solidity::Solid,
+                Occupancy::Static,
+                utils::GROUND,
+            )
             .with_rise(6, [])
             .with_resource_source("gold", DepletionPolicy::Destroy)
             .with_overbuilds("mine"),
@@ -644,7 +684,13 @@ fn validate_accepts_overbuilding_source_on_fewer_terrains() {
     );
     registry.register(
         EntityTypeDef::new("mine")
-            .with_location(dry, CellSize::ONE, None, Solidity::Solid, utils::GROUND)
+            .with_location(
+                dry,
+                CellSize::ONE,
+                Solidity::Solid,
+                Occupancy::Static,
+                utils::GROUND,
+            )
             .with_resource_source("gold", DepletionPolicy::Destroy),
     );
     registry.register(
@@ -666,8 +712,8 @@ fn validate_rejects_overbuilding_source_standing_underfoot() {
             .with_location(
                 utils::GROUND_DOMAIN,
                 CellSize::ONE,
-                None,
                 Solidity::Underfoot,
+                Occupancy::Static,
                 utils::GROUND,
             )
             .with_resource_source("gold", DepletionPolicy::Destroy),
@@ -1016,8 +1062,8 @@ fn validate_rejects_untrainable_trained_type() {
     registry.register(EntityTypeDef::new("statue").with_location(
         utils::GROUND_DOMAIN,
         CellSize::ONE,
-        None,
         Solidity::Solid,
+        Occupancy::Static,
         utils::GROUND,
     ));
     registry.register(
@@ -1053,8 +1099,8 @@ fn validate_rejects_built_type_that_never_rises() {
     registry.register(EntityTypeDef::new("statue").with_location(
         utils::GROUND_DOMAIN,
         CellSize::ONE,
-        None,
         Solidity::Solid,
+        Occupancy::Static,
         utils::GROUND,
     ));
     registry.register(
@@ -1464,8 +1510,8 @@ fn register_rejects_occupied_mask_mixing_in_unregistered_layer() {
     registry.register(EntityTypeDef::new("griffon_rider").with_location(
         utils::GROUND_DOMAIN,
         CellSize::ONE,
-        None,
         Solidity::Solid,
+        Occupancy::Static,
         utils::GROUND | LayerId::new(2),
     ));
 }
@@ -1480,8 +1526,8 @@ fn register_rejects_occupied_mask_leaving_out_domain_layer() {
     registry.register(EntityTypeDef::new("gryphon").with_location(
         utils::GROUND_DOMAIN,
         CellSize::ONE,
-        None,
         Solidity::Solid,
+        Occupancy::Static,
         air,
     ));
 }
@@ -1623,7 +1669,8 @@ fn register_domain_rejects_unregistered_terrain() {
 fn register_rejects_non_positive_speed() {
     let mut registry = utils::ground_registry();
     registry.register(
-        utils::standing("worker", utils::GROUND_DOMAIN).with_movement(
+        utils::walking("worker", utils::GROUND_DOMAIN).with_movement(
+            utils::movement(),
             FixedU64::ZERO,
             FixedU64::ONE,
             FixedU64::from_num(360),
@@ -1676,16 +1723,127 @@ fn register_rejects_attack_arc_without_weapon() {
 }
 
 #[test]
-#[should_panic(expected = "entity type 'keep' declares radius but cannot move")]
-fn register_rejects_radius_without_movement() {
+fn register_accepts_body_that_never_walks() {
     let mut registry = utils::ground_registry();
-    registry.register(EntityTypeDef::new("keep").with_location(
+    let occupancy = Occupancy::Claim(Outline::Circle {
+        radius: utils::fixed("0.5"),
+    });
+    registry.register(EntityTypeDef::new("sieged").with_location(
         utils::GROUND_DOMAIN,
         CellSize::ONE,
-        Some(FixedU64::ONE),
         Solidity::Solid,
+        occupancy,
         utils::GROUND,
     ));
+    registry.validate();
+
+    let sieged = registry.entity("sieged").expect("registered");
+    assert_eq!(
+        sieged.location.map(|location| location.occupancy()),
+        Some(occupancy)
+    );
+    assert!(!sieged.can_move());
+}
+
+#[test]
+#[should_panic(expected = "entity type 'walker' moves but is static")]
+fn register_rejects_static_mover() {
+    let mut registry = utils::ground_registry();
+    registry.register(
+        utils::standing("walker", utils::GROUND_DOMAIN).with_movement(
+            utils::movement(),
+            FixedU64::ONE,
+            FixedU64::ONE,
+            FixedU64::from_num(360),
+            FixedU64::from_num(360),
+        ),
+    );
+}
+
+#[test]
+#[should_panic(expected = "entity type 'walker' moves but is missing speed")]
+fn register_rejects_mover_without_speed() {
+    let mut registry = utils::ground_registry();
+    let mut walker = utils::walking("walker", utils::GROUND_DOMAIN)
+        .with_stat(EntityStatId::WEIGHT, FixedU64::ONE)
+        .with_stat(EntityStatId::TURN_RATE, FixedU64::from_num(360))
+        .with_stat(EntityStatId::PIVOT_RATE, FixedU64::from_num(360));
+    walker.movement = Some(utils::movement());
+    registry.register(walker);
+}
+
+#[test]
+#[should_panic(expected = "entity type 'walker' moves but is missing weight")]
+fn register_rejects_mover_without_weight() {
+    let mut registry = utils::ground_registry();
+    let mut walker = utils::walking("walker", utils::GROUND_DOMAIN)
+        .with_stat(EntityStatId::SPEED, FixedU64::ONE)
+        .with_stat(EntityStatId::TURN_RATE, FixedU64::from_num(360))
+        .with_stat(EntityStatId::PIVOT_RATE, FixedU64::from_num(360));
+    walker.movement = Some(utils::movement());
+    registry.register(walker);
+}
+
+#[test]
+#[should_panic(expected = "entity type 'keep' declares speed but cannot move")]
+fn register_rejects_speed_without_movement() {
+    let mut registry = utils::ground_registry();
+    registry.register(
+        utils::standing("keep", utils::GROUND_DOMAIN).with_stat(EntityStatId::SPEED, FixedU64::ONE),
+    );
+}
+
+#[test]
+#[should_panic(expected = "entity type 'keep' declares weight but cannot move")]
+fn register_rejects_weight_without_movement() {
+    let mut registry = utils::ground_registry();
+    registry.register(
+        utils::standing("keep", utils::GROUND_DOMAIN)
+            .with_stat(EntityStatId::WEIGHT, FixedU64::ONE),
+    );
+}
+
+#[test]
+#[should_panic(
+    expected = "entity type 'boss' ranks by a precedence read from a stat it does not declare"
+)]
+fn register_rejects_precedence_read_from_undeclared_stat() {
+    let mut registry = utils::ground_registry();
+    let rank = registry.register_entity_stat("rank", FixedU64::ONE);
+    registry.register(utils::walking("boss", utils::GROUND_DOMAIN).with_movement(
+        MovementDef::new(
+            Precedence::Level(Quantity::Stat(rank)),
+            Relation::Own.into(),
+        ),
+        FixedU64::ONE,
+        FixedU64::ONE,
+        FixedU64::from_num(360),
+        FixedU64::from_num(360),
+    ));
+}
+
+#[test]
+fn register_accepts_precedence_read_from_declared_stat() {
+    let mut registry = utils::ground_registry();
+    let rank = registry.register_entity_stat("rank", FixedU64::ONE);
+    let movement = MovementDef::new(Precedence::Level(Quantity::Stat(rank)), Relations::NONE);
+    registry.register(
+        utils::walking("boss", utils::GROUND_DOMAIN)
+            .with_movement(
+                movement,
+                FixedU64::ONE,
+                FixedU64::ONE,
+                FixedU64::from_num(360),
+                FixedU64::from_num(360),
+            )
+            .with_stat(rank, FixedU64::from_num(3)),
+    );
+    registry.validate();
+
+    assert_eq!(
+        registry.entity("boss").and_then(|def| def.movement),
+        Some(movement)
+    );
 }
 
 #[test]
@@ -3369,8 +3527,8 @@ fn validate_rejects_primary_that_goes_inside_its_annex_site() {
             .with_location(
                 utils::GROUND_DOMAIN,
                 CellSize::new(2, 2),
-                None,
                 Solidity::Solid,
+                Occupancy::Static,
                 utils::GROUND,
             )
             .with_pool(Pool::health(100))
@@ -3388,8 +3546,8 @@ fn validate_rejects_primary_that_goes_inside_its_annex_site() {
             .with_location(
                 utils::GROUND_DOMAIN,
                 CellSize::ONE,
-                None,
                 Solidity::Solid,
+                Occupancy::Static,
                 utils::GROUND,
             )
             .with_pool(Pool::health(10))
@@ -3415,8 +3573,8 @@ fn validate_rejects_fading_annex_without_health_pool() {
             .with_location(
                 utils::GROUND_DOMAIN,
                 CellSize::new(2, 2),
-                None,
                 Solidity::Solid,
+                Occupancy::Static,
                 utils::GROUND,
             )
             .with_pool(Pool::health(100))
@@ -3434,8 +3592,8 @@ fn validate_rejects_fading_annex_without_health_pool() {
             .with_location(
                 utils::GROUND_DOMAIN,
                 CellSize::ONE,
-                None,
                 Solidity::Solid,
+                Occupancy::Static,
                 utils::GROUND,
             )
             .with_rise(4, [])
@@ -3535,16 +3693,19 @@ fn validate_rejects_dock_taking_unregistered_type() {
 }
 
 #[test]
-#[should_panic(expected = "annex 'lookout' carries the speed stat")]
+#[should_panic(expected = "annex 'lookout' moves")]
 fn validate_rejects_annex_that_moves() {
     let mut registry = utils::ground_registry();
     registry.register(primary(["lookout"]));
-    registry.register(annex("lookout", CellSize::ONE).with_movement(
-        utils::fixed("0.5"),
-        FixedU64::ONE,
-        FixedU64::from_num(360),
-        FixedU64::from_num(360),
-    ));
+    registry.register(
+        annexed(utils::walking("lookout", utils::GROUND_DOMAIN)).with_movement(
+            utils::movement(),
+            utils::fixed("0.5"),
+            FixedU64::ONE,
+            FixedU64::from_num(360),
+            FixedU64::from_num(360),
+        ),
+    );
     registry.validate();
 }
 
@@ -3686,6 +3847,28 @@ fn validate_rejects_dock_inside_its_primarys_own_footprint() {
 }
 
 #[test]
+#[should_panic(expected = "entity type 'keep' offers a dock at (1, 0), inside its own footprint")]
+fn validate_rejects_dock_inside_cells_its_primarys_circle_spans() {
+    // The keep declares one cell, but its circle of 1 spans 2×2 where the
+    // continuous model resolves contact: a dock on (1, 0) lies inside it.
+    let mut registry = utils::ground_registry();
+    registry.register(
+        circled(utils::standing("keep", utils::GROUND_DOMAIN), "1")
+            .with_pool(Pool::health(100))
+            .with_stat(EntityStatId::BUILD_RANGE, FixedU64::ONE)
+            .with_builder(
+                ["lookout"],
+                BuilderAttendance::Crew(WorkPresence::Present {
+                    crew: CrewLimit::ONE,
+                }),
+            )
+            .with_docks([(CellPos::new(1, 0), Kinds::types(["lookout"]))]),
+    );
+    registry.register(annex("lookout", CellSize::ONE));
+    registry.validate();
+}
+
+#[test]
 #[should_panic(expected = "entity type 'keep' docks 'lookout' but cannot raise it")]
 fn validate_rejects_dock_whose_primary_cannot_raise_what_it_takes() {
     let mut registry = utils::ground_registry();
@@ -3759,8 +3942,8 @@ fn validate_rejects_annex_that_does_not_claim_its_cells() {
             .with_location(
                 utils::GROUND_DOMAIN,
                 CellSize::ONE,
-                None,
                 Solidity::Passable,
+                Occupancy::Static,
                 utils::GROUND,
             )
             .with_pool(Pool::health(10))
@@ -3807,7 +3990,7 @@ fn validate_rejects_annex_no_dock_takes() {
 }
 
 #[test]
-#[should_panic(expected = "entity type 'walking_keep' offers docks but carries the speed stat")]
+#[should_panic(expected = "entity type 'walking_keep' offers docks but moves")]
 fn validate_rejects_docks_on_type_that_moves() {
     let mut registry = utils::ground_registry();
     registry.register(
@@ -3815,11 +3998,14 @@ fn validate_rejects_docks_on_type_that_moves() {
             .with_location(
                 utils::GROUND_DOMAIN,
                 CellSize::new(2, 2),
-                Some(utils::fixed("0.5")),
                 Solidity::Solid,
+                Occupancy::Claim(Outline::Circle {
+                    radius: utils::fixed("0.5"),
+                }),
                 utils::GROUND,
             )
             .with_movement(
+                utils::movement(),
                 utils::fixed("0.5"),
                 FixedU64::ONE,
                 FixedU64::from_num(360),
@@ -3840,8 +4026,8 @@ fn validate_rejects_docks_on_type_that_moves() {
             .with_location(
                 utils::GROUND_DOMAIN,
                 CellSize::ONE,
-                None,
                 Solidity::Solid,
+                Occupancy::Static,
                 utils::GROUND,
             )
             .with_pool(Pool::health(10))
@@ -3917,8 +4103,8 @@ fn validate_rejects_ambiguous_requirement() {
     registry.register(EntityTypeDef::new("forge").with_location(
         utils::GROUND_DOMAIN,
         CellSize::ONE,
-        None,
         Solidity::Solid,
+        Occupancy::Static,
         utils::GROUND,
     ));
     registry.register(
@@ -5502,8 +5688,8 @@ fn validate_rejects_annex_requirement_that_can_never_be_unlocked() {
             .with_location(
                 utils::GROUND_DOMAIN,
                 CellSize::new(2, 2),
-                None,
                 Solidity::Solid,
+                Occupancy::Static,
                 utils::GROUND,
             )
             .with_pool(Pool::health(100))
@@ -5522,8 +5708,8 @@ fn validate_rejects_annex_requirement_that_can_never_be_unlocked() {
             .with_location(
                 utils::GROUND_DOMAIN,
                 CellSize::ONE,
-                None,
                 Solidity::Solid,
+                Occupancy::Static,
                 utils::GROUND,
             )
             .with_pool(Pool::health(10))
@@ -5619,8 +5805,9 @@ fn validate_rejects_bonus_against_unknown_name() {
 fn validate_accepts_transitions_naming_each_other() {
     let mut registry = utils::ground_registry();
     registry.register(
-        utils::sized("walker", utils::GROUND_DOMAIN, CellSize::new(2, 2))
+        utils::sized_walking("walker", utils::GROUND_DOMAIN, CellSize::new(2, 2))
             .with_movement(
+                utils::movement(),
                 FixedU64::ONE,
                 FixedU64::ONE,
                 FixedU64::from_num(360),
@@ -5629,8 +5816,9 @@ fn validate_accepts_transitions_naming_each_other() {
             .with_morphs([morph_into("flier")]),
     );
     registry.register(
-        utils::sized("flier", utils::GROUND_DOMAIN, CellSize::new(2, 2))
+        utils::sized_walking("flier", utils::GROUND_DOMAIN, CellSize::new(2, 2))
             .with_movement(
+                utils::movement(),
                 FixedU64::ONE,
                 FixedU64::ONE,
                 FixedU64::from_num(360),
@@ -5646,8 +5834,9 @@ fn validate_accepts_transitions_naming_each_other() {
 fn validate_accepts_one_way_transition() {
     let mut registry = utils::ground_registry();
     registry.register(
-        utils::standing("walker", utils::GROUND_DOMAIN)
+        utils::walking("walker", utils::GROUND_DOMAIN)
             .with_movement(
+                utils::movement(),
                 FixedU64::ONE,
                 FixedU64::ONE,
                 FixedU64::from_num(360),
@@ -5655,14 +5844,13 @@ fn validate_accepts_one_way_transition() {
             )
             .with_morphs([morph_into("flier")]),
     );
-    registry.register(
-        utils::standing("flier", utils::GROUND_DOMAIN).with_movement(
-            FixedU64::ONE,
-            FixedU64::ONE,
-            FixedU64::from_num(360),
-            FixedU64::from_num(360),
-        ),
-    );
+    registry.register(utils::walking("flier", utils::GROUND_DOMAIN).with_movement(
+        utils::movement(),
+        FixedU64::ONE,
+        FixedU64::ONE,
+        FixedU64::from_num(360),
+        FixedU64::from_num(360),
+    ));
 
     registry.validate();
 }
@@ -5793,8 +5981,9 @@ fn validate_accepts_landing_carry_of_pool_interim_lacks() {
 fn validate_rejects_transition_into_unregistered_type() {
     let mut registry = utils::ground_registry();
     registry.register(
-        utils::standing("walker", utils::GROUND_DOMAIN)
+        utils::walking("walker", utils::GROUND_DOMAIN)
             .with_movement(
+                utils::movement(),
                 FixedU64::ONE,
                 FixedU64::ONE,
                 FixedU64::from_num(360),
@@ -5814,8 +6003,9 @@ fn validate_rejects_nearby_landing_into_form_that_cannot_move() {
     let mut registry = utils::ground_registry();
     registry.register(utils::standing("keep", utils::GROUND_DOMAIN));
     registry.register(
-        utils::standing("walker", utils::GROUND_DOMAIN)
+        utils::walking("walker", utils::GROUND_DOMAIN)
             .with_movement(
+                utils::movement(),
                 FixedU64::ONE,
                 FixedU64::ONE,
                 FixedU64::from_num(360),
@@ -5838,13 +6028,65 @@ fn validate_rejects_nearby_landing_into_form_that_cannot_move() {
 }
 
 #[test]
+#[should_panic(
+    expected = "entity type 'weaver' morphing into 'mat' reserves its ground, which a form claiming no cells cannot hold"
+)]
+fn validate_rejects_reserving_change_into_form_claiming_no_cells() {
+    let mut registry = utils::ground_registry();
+    registry.register(EntityTypeDef::new("mat").with_location(
+        utils::GROUND_DOMAIN,
+        CellSize::ONE,
+        Solidity::Underfoot,
+        Occupancy::Static,
+        utils::GROUND,
+    ));
+    registry.register(
+        utils::standing("weaver", utils::GROUND_DOMAIN).with_morphs([MorphTransition::new(
+            "mat",
+            MorphCourse::direct(MorphInterrupted::Reverts),
+            Quantity::from(20),
+            MorphPlacement::Reserve,
+            MorphCancel::Committed,
+            MorphReason::Change,
+            Vec::new(),
+            Vec::new(),
+            [],
+        )]),
+    );
+
+    registry.validate();
+}
+
+#[test]
+fn validate_accepts_reserving_change_into_solid_form() {
+    let mut registry = utils::ground_registry();
+    registry.register(utils::standing("keep", utils::GROUND_DOMAIN));
+    registry.register(
+        utils::standing("weaver", utils::GROUND_DOMAIN).with_morphs([MorphTransition::new(
+            "keep",
+            MorphCourse::direct(MorphInterrupted::Reverts),
+            Quantity::from(20),
+            MorphPlacement::Reserve,
+            MorphCancel::Committed,
+            MorphReason::Change,
+            Vec::new(),
+            Vec::new(),
+            [],
+        )]),
+    );
+
+    registry.validate();
+}
+
+#[test]
 fn validate_accepts_transition_with_odd_footprint_difference() {
     // 1x1 -> 2x2 recenters by half a cell; the landing settles the anchor
     // onto the lattice where the model needs it, so nothing is refused here.
     let mut registry = utils::ground_registry();
     registry.register(
-        utils::standing("walker", utils::GROUND_DOMAIN)
+        utils::walking("walker", utils::GROUND_DOMAIN)
             .with_movement(
+                utils::movement(),
                 FixedU64::ONE,
                 FixedU64::ONE,
                 FixedU64::from_num(360),
@@ -5853,7 +6095,8 @@ fn validate_accepts_transition_with_odd_footprint_difference() {
             .with_morphs([morph_into("giant")]),
     );
     registry.register(
-        utils::sized("giant", utils::GROUND_DOMAIN, CellSize::new(2, 2)).with_movement(
+        utils::sized_walking("giant", utils::GROUND_DOMAIN, CellSize::new(2, 2)).with_movement(
+            utils::movement(),
             FixedU64::ONE,
             FixedU64::ONE,
             FixedU64::from_num(360),
@@ -5869,8 +6112,9 @@ fn validate_accepts_transition_with_even_footprint_difference() {
     // 1x1 -> 3x3 recenters by a whole cell per axis, which stays on lattice.
     let mut registry = utils::ground_registry();
     registry.register(
-        utils::standing("walker", utils::GROUND_DOMAIN)
+        utils::walking("walker", utils::GROUND_DOMAIN)
             .with_movement(
+                utils::movement(),
                 FixedU64::ONE,
                 FixedU64::ONE,
                 FixedU64::from_num(360),
@@ -5879,7 +6123,8 @@ fn validate_accepts_transition_with_even_footprint_difference() {
             .with_morphs([morph_into("giant")]),
     );
     registry.register(
-        utils::sized("giant", utils::GROUND_DOMAIN, CellSize::new(3, 3)).with_movement(
+        utils::sized_walking("giant", utils::GROUND_DOMAIN, CellSize::new(3, 3)).with_movement(
+            utils::movement(),
             FixedU64::ONE,
             FixedU64::ONE,
             FixedU64::from_num(360),
@@ -5898,8 +6143,9 @@ fn validate_accepts_transition_with_even_footprint_difference() {
 fn validate_rejects_transition_with_unresolved_requirement() {
     let mut registry = utils::ground_registry();
     registry.register(
-        utils::standing("walker", utils::GROUND_DOMAIN)
+        utils::walking("walker", utils::GROUND_DOMAIN)
             .with_movement(
+                utils::movement(),
                 FixedU64::ONE,
                 FixedU64::ONE,
                 FixedU64::from_num(360),
@@ -5917,14 +6163,13 @@ fn validate_rejects_transition_with_unresolved_requirement() {
                 [],
             )]),
     );
-    registry.register(
-        utils::standing("flier", utils::GROUND_DOMAIN).with_movement(
-            FixedU64::ONE,
-            FixedU64::ONE,
-            FixedU64::from_num(360),
-            FixedU64::from_num(360),
-        ),
-    );
+    registry.register(utils::walking("flier", utils::GROUND_DOMAIN).with_movement(
+        utils::movement(),
+        FixedU64::ONE,
+        FixedU64::ONE,
+        FixedU64::from_num(360),
+        FixedU64::from_num(360),
+    ));
 
     registry.validate();
 }
@@ -5938,8 +6183,9 @@ fn validate_rejects_transition_timed_by_undeclared_stat() {
     let mut registry = utils::ground_registry();
     let stat = registry.register_entity_stat("change_time", FixedU64::ONE);
     registry.register(
-        utils::standing("walker", utils::GROUND_DOMAIN)
+        utils::walking("walker", utils::GROUND_DOMAIN)
             .with_movement(
+                utils::movement(),
                 FixedU64::ONE,
                 FixedU64::ONE,
                 FixedU64::from_num(360),
@@ -5957,14 +6203,13 @@ fn validate_rejects_transition_timed_by_undeclared_stat() {
                 [],
             )]),
     );
-    registry.register(
-        utils::standing("flier", utils::GROUND_DOMAIN).with_movement(
-            FixedU64::ONE,
-            FixedU64::ONE,
-            FixedU64::from_num(360),
-            FixedU64::from_num(360),
-        ),
-    );
+    registry.register(utils::walking("flier", utils::GROUND_DOMAIN).with_movement(
+        utils::movement(),
+        FixedU64::ONE,
+        FixedU64::ONE,
+        FixedU64::from_num(360),
+        FixedU64::from_num(360),
+    ));
 
     registry.validate();
 }
@@ -5977,8 +6222,9 @@ fn validate_rejects_transition_timed_by_undeclared_stat() {
 fn validate_rejects_transition_with_energy_cost_but_no_energy_pool() {
     let mut registry = utils::ground_registry();
     registry.register(
-        utils::standing("walker", utils::GROUND_DOMAIN)
+        utils::walking("walker", utils::GROUND_DOMAIN)
             .with_movement(
+                utils::movement(),
                 FixedU64::ONE,
                 FixedU64::ONE,
                 FixedU64::from_num(360),
@@ -5996,14 +6242,13 @@ fn validate_rejects_transition_with_energy_cost_but_no_energy_pool() {
                 [],
             )]),
     );
-    registry.register(
-        utils::standing("flier", utils::GROUND_DOMAIN).with_movement(
-            FixedU64::ONE,
-            FixedU64::ONE,
-            FixedU64::from_num(360),
-            FixedU64::from_num(360),
-        ),
-    );
+    registry.register(utils::walking("flier", utils::GROUND_DOMAIN).with_movement(
+        utils::movement(),
+        FixedU64::ONE,
+        FixedU64::ONE,
+        FixedU64::from_num(360),
+        FixedU64::from_num(360),
+    ));
 
     registry.validate();
 }
@@ -6016,8 +6261,9 @@ fn validate_rejects_transition_with_energy_cost_but_no_energy_pool() {
 fn validate_rejects_transition_with_unregistered_resource_cost() {
     let mut registry = utils::ground_registry();
     registry.register(
-        utils::standing("walker", utils::GROUND_DOMAIN)
+        utils::walking("walker", utils::GROUND_DOMAIN)
             .with_movement(
+                utils::movement(),
                 FixedU64::ONE,
                 FixedU64::ONE,
                 FixedU64::from_num(360),
@@ -6035,14 +6281,13 @@ fn validate_rejects_transition_with_unregistered_resource_cost() {
                 [],
             )]),
     );
-    registry.register(
-        utils::standing("flier", utils::GROUND_DOMAIN).with_movement(
-            FixedU64::ONE,
-            FixedU64::ONE,
-            FixedU64::from_num(360),
-            FixedU64::from_num(360),
-        ),
-    );
+    registry.register(utils::walking("flier", utils::GROUND_DOMAIN).with_movement(
+        utils::movement(),
+        FixedU64::ONE,
+        FixedU64::ONE,
+        FixedU64::from_num(360),
+        FixedU64::from_num(360),
+    ));
 
     registry.validate();
 }
@@ -6063,7 +6308,9 @@ fn validate_rejects_transition_through_unregistered_form() {
 }
 
 #[test]
-#[should_panic(expected = "wears a form whose footprint differs from its own")]
+#[should_panic(
+    expected = "entity type 'larva' morphing into 'hatchling' wears a form whose footprint differs from its own"
+)]
 fn validate_rejects_transition_through_form_of_other_footprint() {
     let mut registry = utils::ground_registry();
     registry.register(
@@ -6073,6 +6320,29 @@ fn validate_rejects_transition_through_form_of_other_footprint() {
     );
     registry.register(
         utils::sized("egg", utils::GROUND_DOMAIN, CellSize::new(2, 2)).with_pool(Pool::health(60)),
+    );
+    registry
+        .register(utils::standing("hatchling", utils::GROUND_DOMAIN).with_pool(Pool::health(30)));
+
+    registry.validate();
+}
+
+#[test]
+#[should_panic(
+    expected = "entity type 'larva' morphing into 'hatchling' wears a form whose footprint differs from its own"
+)]
+fn validate_rejects_transition_through_form_of_other_extent_where_circles_resolve_contact() {
+    // Larva and egg both declare one cell, but the egg's circle of 0.9 spans
+    // ⌈1.8⌉ = 2 cells a side where the continuous model resolves contact, the
+    // larva's of 0.4 one: putting the egg on would move cells on that map.
+    let mut registry = utils::ground_registry();
+    registry.register(
+        circled(utils::standing("larva", utils::GROUND_DOMAIN), "0.4")
+            .with_pool(Pool::health(20))
+            .with_morphs([morph_through("egg", "hatchling")]),
+    );
+    registry.register(
+        circled(utils::standing("egg", utils::GROUND_DOMAIN), "0.9").with_pool(Pool::health(60)),
     );
     registry
         .register(utils::standing("hatchling", utils::GROUND_DOMAIN).with_pool(Pool::health(30)));
@@ -6104,7 +6374,13 @@ fn validate_rejects_transition_through_form_on_fewer_terrains() {
     );
     registry.register(
         EntityTypeDef::new("egg")
-            .with_location(dry, CellSize::ONE, None, Solidity::Solid, utils::GROUND)
+            .with_location(
+                dry,
+                CellSize::ONE,
+                Solidity::Solid,
+                Occupancy::Static,
+                utils::GROUND,
+            )
             .with_pool(Pool::health(60)),
     );
     registry
@@ -6130,14 +6406,26 @@ fn validate_accepts_transition_through_form_on_more_terrains() {
     );
     registry.register(
         EntityTypeDef::new("larva")
-            .with_location(dry, CellSize::ONE, None, Solidity::Solid, utils::GROUND)
+            .with_location(
+                dry,
+                CellSize::ONE,
+                Solidity::Solid,
+                Occupancy::Static,
+                utils::GROUND,
+            )
             .with_pool(Pool::health(20))
             .with_morphs([morph_through("egg", "hatchling")]),
     );
     registry.register(utils::standing("egg", utils::GROUND_DOMAIN).with_pool(Pool::health(60)));
     registry.register(
         EntityTypeDef::new("hatchling")
-            .with_location(dry, CellSize::ONE, None, Solidity::Solid, utils::GROUND)
+            .with_location(
+                dry,
+                CellSize::ONE,
+                Solidity::Solid,
+                Occupancy::Static,
+                utils::GROUND,
+            )
             .with_pool(Pool::health(30)),
     );
 
@@ -6164,8 +6452,9 @@ fn validate_accepts_transition_with_payable_costs() {
     let mut registry = utils::ground_registry();
     registry.register_resource("gold");
     registry.register(
-        utils::standing("walker", utils::GROUND_DOMAIN)
+        utils::walking("walker", utils::GROUND_DOMAIN)
             .with_movement(
+                utils::movement(),
                 FixedU64::ONE,
                 FixedU64::ONE,
                 FixedU64::from_num(360),
@@ -6193,14 +6482,13 @@ fn validate_accepts_transition_with_payable_costs() {
                 [],
             )]),
     );
-    registry.register(
-        utils::standing("flier", utils::GROUND_DOMAIN).with_movement(
-            FixedU64::ONE,
-            FixedU64::ONE,
-            FixedU64::from_num(360),
-            FixedU64::from_num(360),
-        ),
-    );
+    registry.register(utils::walking("flier", utils::GROUND_DOMAIN).with_movement(
+        utils::movement(),
+        FixedU64::ONE,
+        FixedU64::ONE,
+        FixedU64::from_num(360),
+        FixedU64::from_num(360),
+    ));
 
     registry.validate();
 }
@@ -6263,6 +6551,34 @@ fn register_rejects_turret_mounted_off_its_footprint() {
     );
 
     registry.validate();
+}
+
+#[test]
+#[should_panic(expected = "entity type 'keep' mounts a turret outside its own footprint")]
+fn register_rejects_turret_mounted_off_cells_its_circle_spans() {
+    // The keep declares 2×2, but its circle of 0.4 spans one cell where the
+    // continuous model resolves contact: a mount on (1, 1) lies off it.
+    let mut registry = utils::ground_registry();
+    let gun = registry.register_turret(
+        "gun",
+        TurretDef::new(
+            Weapon::new(utils::GROUND, Delivery::Instant, None, Slain::Remains),
+            TurretStats::default(),
+            WeaponConduct::Halts,
+        ),
+    );
+    registry.register(
+        circled(
+            utils::sized("keep", utils::GROUND_DOMAIN, CellSize::new(2, 2)),
+            "0.4",
+        )
+        .with_stat(EntityStatId::DAMAGE, FixedU64::from_num(10))
+        .with_stat(EntityStatId::ATTACK_RANGE, FixedU64::from_num(4))
+        .with_stat(EntityStatId::ACQUIRE_RANGE, FixedU64::from_num(4))
+        .with_stat(EntityStatId::ATTACK_PERIOD, FixedU64::from_num(6))
+        .with_stat(EntityStatId::DAMAGE_POINT, FixedU64::from_num(3))
+        .with_turrets([TurretMount::new(gun, CellPos::new(1, 1), CellSize::ONE)]),
+    );
 }
 
 #[test]
@@ -8001,8 +8317,8 @@ fn validate_rejects_breeder_seating_broodling_off_its_layer() {
             .with_location(
                 utils::WATER_DOMAIN,
                 CellSize::ONE,
-                None,
                 Solidity::Passable,
+                Occupancy::Static,
                 utils::WATER,
             )
             .with_pool(Pool::health(25))
@@ -8059,16 +8375,37 @@ fn validate_rejects_berthed_broodling_wider_than_one_cell() {
 }
 
 #[test]
+#[should_panic(
+    expected = "entity type 'hatch' breeding 'grub' seats a type wider than one cell in a berth"
+)]
+fn validate_rejects_berthed_broodling_whose_circle_spans_more_than_one_cell() {
+    // One cell declared, but a circle of 0.6 spans ⌈1.2⌉ = 2 cells a side
+    // where the continuous model resolves contact.
+    let mut registry = utils::ground_registry();
+    registry.register(hatch("hatch", 3, 2));
+    registry.register(bred(
+        "grub",
+        Occupancy::Claim(Outline::Circle {
+            radius: utils::fixed("0.6"),
+        }),
+    ));
+    registry.validate();
+}
+
+#[test]
 #[should_panic(expected = "entity type 'hatch' breeding 'grub' names a type that can move")]
 fn validate_rejects_bred_type_that_can_move() {
     let mut registry = utils::ground_registry();
     registry.register(hatch("hatch", 3, 2));
-    registry.register(grub("grub").with_movement(
-        utils::fixed("0.5"),
-        FixedU64::ONE,
-        FixedU64::from_num(360),
-        FixedU64::from_num(360),
-    ));
+    registry.register(
+        bred("grub", Occupancy::Claim(Outline::Cells)).with_movement(
+            utils::movement(),
+            utils::fixed("0.5"),
+            FixedU64::ONE,
+            FixedU64::from_num(360),
+            FixedU64::from_num(360),
+        ),
+    );
     registry.validate();
 }
 
@@ -8106,8 +8443,8 @@ fn validate_accepts_interim_form_of_other_solidity() {
             .with_location(
                 utils::GROUND_DOMAIN,
                 CellSize::ONE,
-                None,
                 Solidity::Passable,
+                Occupancy::Static,
                 utils::GROUND,
             )
             .with_pool(Pool::health(25))
@@ -8801,8 +9138,12 @@ fn primary(annexes: [&str; 1]) -> EntityTypeDef {
 
 /// An annex of `size` that rises, endures alone and is bound to its owner.
 fn annex(name: &str, size: CellSize) -> EntityTypeDef {
-    utils::sized(name, utils::GROUND_DOMAIN, size)
-        .with_pool(Pool::health(10))
+    annexed(utils::sized(name, utils::GROUND_DOMAIN, size))
+}
+
+/// `def` made an annex as [`annex`] makes one.
+fn annexed(def: EntityTypeDef) -> EntityTypeDef {
+    def.with_pool(Pool::health(10))
         .with_rise(4, utils::rise_initial_pools(&[PoolId::HEALTH]))
         .with_annex(standing_annex(), AnnexClaim::Bound)
 }
@@ -8880,12 +9221,17 @@ fn hatch(name: &str, slots: usize, limit: usize) -> EntityTypeDef {
 
 /// A passable one-cell broodling that sits still in the `brood` group.
 fn grub(name: &str) -> EntityTypeDef {
+    bred(name, Occupancy::Static)
+}
+
+/// A grub as [`grub`] makes one, as `occupancy` says.
+fn bred(name: &str, occupancy: Occupancy) -> EntityTypeDef {
     EntityTypeDef::new(name)
         .with_location(
             utils::GROUND_DOMAIN,
             CellSize::ONE,
-            None,
             Solidity::Passable,
+            occupancy,
             utils::GROUND,
         )
         .with_pool(Pool::health(25))
@@ -9381,8 +9727,8 @@ fn dry_knight(dry: DomainId) -> EntityTypeDef {
     EntityTypeDef::new("knight").with_location(
         dry,
         CellSize::ONE,
-        None,
         Solidity::Solid,
+        Occupancy::Static,
         utils::GROUND,
     )
 }
@@ -9420,4 +9766,19 @@ fn self_buff_skill(buff: EntityBuffId, requires: Vec<Requirement>) -> SkillDef {
         },
         requires,
     }
+}
+
+/// `def` made a body on the claim plane met as a circle of `radius`, its
+/// size, solidity and layers kept.
+fn circled(def: EntityTypeDef, radius: &str) -> EntityTypeDef {
+    let location = def.location.expect("the type stands somewhere");
+    def.with_location(
+        location.domain(),
+        location.size(),
+        location.solidity(),
+        Occupancy::Claim(Outline::Circle {
+            radius: utils::fixed(radius),
+        }),
+        location.occupies(),
+    )
 }

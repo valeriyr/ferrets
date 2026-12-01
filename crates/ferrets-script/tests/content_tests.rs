@@ -30,11 +30,12 @@ use ferrets_content::{
     kinds::{Kind, Kinds},
     landing::Landing,
     layer::LayerLevel,
-    location::Solidity,
+    location::{Occupancy, Outline, Solidity},
     morph::{
         MorphCancel, MorphCourse, MorphInterrupted, MorphPlacement, MorphReason, PoolCarry,
         RevertCarry, ViaInterrupted,
     },
+    movement::{MovementDef, Precedence},
     network::NetworkDef,
     player_stats::PlayerStatId,
     pool::{Pool, PoolInitial},
@@ -96,11 +97,17 @@ fn loads_races_resources_and_entities() {
         .with_location(
             utils::GROUND_DOMAIN,
             CellSize::ONE,
-            Some(FixedU64::from_str("0.5").unwrap()),
             Solidity::Solid,
+            Occupancy::Claim(Outline::Circle {
+                radius: FixedU64::from_str("0.5").unwrap(),
+            }),
             utils::GROUND,
         )
         .with_movement(
+            MovementDef::new(
+                Precedence::Level(Quantity::from(0)),
+                Relations::FRIENDLY | Relation::Neutral,
+            ),
             FixedU64::from_str("0.3").unwrap(),
             FixedU64::from_str("2").unwrap(),
             FixedU64::from_num(30),
@@ -135,7 +142,7 @@ fn declared_acquire_range_overrides_weapon_range_default() {
         define_domain("ground", { layer = GROUND, terrains = "any" })
 
         define_entity("scout", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             stats = {
                 damage = 2, attack_range = 3, acquire_range = 7, attack_period = 4, damage_point = 2,
             },
@@ -149,8 +156,8 @@ fn declared_acquire_range_overrides_weapon_range_default() {
         .with_location(
             utils::GROUND_DOMAIN,
             CellSize::ONE,
-            None,
             Solidity::Solid,
+            Occupancy::Static,
             utils::GROUND,
         )
         .with_pool(Pool::health(20))
@@ -179,7 +186,7 @@ fn custom_stat_is_declared_and_seeded() {
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity_stat("morale", 0)
         define_entity("hero", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             stats = { morale = 7 },
             pools = { health = { maximum = 10 } },
         })
@@ -213,7 +220,7 @@ fn unknown_stat_name_errors() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("gadget", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             stats = { bogus = 1 },
         })
     "#;
@@ -233,7 +240,7 @@ fn pool_written_among_stats_errors() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("gadget", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             stats = { health = { maximum = 20 } },
         })
     "#;
@@ -253,7 +260,7 @@ fn unknown_pool_name_errors() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("gadget", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { mana = { maximum = 20 } },
         })
     "#;
@@ -277,7 +284,7 @@ fn parses_armor_bonus_damage_vs_and_energy() {
         define_tag("dragon")
 
         define_entity("knight", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             stats = {
                 damage = 12, attack_range = 1, attack_period = 4, damage_point = 2,
                 armor = 4,
@@ -293,8 +300,8 @@ fn parses_armor_bonus_damage_vs_and_energy() {
         .with_location(
             utils::GROUND_DOMAIN,
             CellSize::ONE,
-            None,
             Solidity::Solid,
+            Occupancy::Static,
             utils::GROUND,
         )
         .with_pool(Pool::health(100))
@@ -331,14 +338,14 @@ fn pool_reads_initial() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("lamp", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = {
                 health = { maximum = 20, initial = "full" },
                 energy = { maximum = 10, initial = "2.5" },
             },
         })
         define_entity("wick", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = {
                 health = { maximum = 20 },
                 energy = { maximum = 200, initial = { share = "0.25" } },
@@ -371,7 +378,7 @@ fn rise_reads_time_and_how_each_pool_is_held() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("tower", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = {
                 health = { maximum = 400 },
                 energy = { maximum = 200, initial = 50 },
@@ -379,7 +386,7 @@ fn rise_reads_time_and_how_each_pool_is_held() {
             rise = { time = 10, pools = { health = { follows_work_from = { share = "0.1" } }, energy = "gained_on_risen" } },
         })
         define_entity("hut", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 100 } },
             rise = { time = 4, pools = { health = "initial" } },
         })
@@ -412,7 +419,7 @@ fn rise_pool_of_unknown_word_is_rejected() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("hut", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 100 } },
             rise = { time = 4, pools = { health = "rising" } },
         })
@@ -433,7 +440,7 @@ fn rise_pool_following_work_without_initial_is_rejected() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("hut", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 100 } },
             rise = { time = 4, pools = { health = {} } },
         })
@@ -454,7 +461,7 @@ fn rise_pool_following_work_from_full_is_rejected() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("hut", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 100 } },
             rise = { time = 4, pools = { health = { follows_work_from = "full" } } },
         })
@@ -475,7 +482,7 @@ fn rise_pool_of_unknown_name_is_rejected() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("hut", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 100 } },
             rise = { time = 4, pools = { health = "initial", mana = "initial" } },
         })
@@ -496,7 +503,7 @@ fn rise_pool_following_work_from_table_without_share_is_rejected() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("hut", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 100 } },
             rise = { time = 4, pools = { health = { follows_work_from = { shar = "0.1" } } } },
         })
@@ -517,7 +524,7 @@ fn rise_without_time_is_rejected() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("hut", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 100 } },
             rise = { pools = { health = "initial" } },
         })
@@ -538,7 +545,7 @@ fn rise_without_pools_is_rejected() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("hut", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 100 } },
             rise = { time = 4 },
         })
@@ -559,7 +566,7 @@ fn pool_initial_of_unknown_word_is_rejected() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("lamp", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 20, initial = "half" } },
         })
     "#;
@@ -582,7 +589,7 @@ fn parses_repairer_and_repair_ratio() {
         define_tag("building")
 
         define_entity("depot", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 100 } },
             price = { gold = 200 },
             rise = { time = 20, pools = { health = "initial" } },
@@ -591,7 +598,7 @@ fn parses_repairer_and_repair_ratio() {
         })
 
         define_entity("worker", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             stats = { repair_speed = "1.0", repair_cost_factor = "0.25",
                 repair_range = 1,
             },
@@ -636,15 +643,17 @@ fn parses_transporter() {
         define_tag("infantry")
 
         define_entity("footman", {
-            location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
-            stats = { speed = "0.3", turn_rate = 30, pivot_rate = 30, cargo_size = 1 },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+            movement = { precedence = 0, jostles = { "own", "ally", "neutral" } },
+            stats = { weight = 1, speed = "0.3", turn_rate = 30, pivot_rate = 30, cargo_size = 1 },
             pools = { health = { maximum = 60 } },
             tags = { "infantry" },
         })
 
         define_entity("wagon", {
-            location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
-            stats = { speed = "0.25", turn_rate = 30, pivot_rate = 30, cargo_capacity = 6,
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+            movement = { precedence = 0, jostles = { "own", "ally", "neutral" } },
+            stats = { weight = 1, speed = "0.25", turn_rate = 30, pivot_rate = 30, cargo_capacity = 6,
                 load_range = 2, unload_range = 3, load_period = 4, unload_period = 8,
             },
             pools = { health = { maximum = 150 } },
@@ -699,7 +708,7 @@ fn parses_sheltering_transporter() {
         define_tag("infantry")
 
         define_entity("cart", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             stats = { cargo_capacity = 2,
                 load_range = 1, unload_range = 1, load_period = 0, unload_period = 0,
             },
@@ -728,7 +737,7 @@ fn unknown_passenger_conduct_errors() {
         define_tag("infantry")
 
         define_entity("cart", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             stats = { cargo_capacity = 2,
                 load_range = 1, unload_range = 1, load_period = 0, unload_period = 0,
             },
@@ -754,7 +763,7 @@ fn unknown_boarding_relation_errors() {
         define_tag("infantry")
 
         define_entity("cart", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             stats = { cargo_capacity = 2,
                 load_range = 1, unload_range = 1, load_period = 0, unload_period = 0,
             },
@@ -780,7 +789,7 @@ fn unknown_passenger_fate_errors() {
         define_tag("infantry")
 
         define_entity("cart", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             stats = { cargo_capacity = 2,
                 load_range = 1, unload_range = 1, load_period = 0, unload_period = 0,
             },
@@ -888,7 +897,7 @@ fn entity_holding_as_transporter_and_gateway_errors() {
             carries = "any", boarding = "own", capacity = 40, fate = "destroy",
         })
         define_entity("burrow", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 100 } },
             gateway = { network = "warren", doors = "both" },
             transporter = { carries = "any", boarding = "own", fate = "destroy", conduct = "shelter" },
@@ -958,7 +967,7 @@ fn parses_flat_per_tick_repair_cost() {
         define_tag("building")
 
         define_entity("hauler", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             stats = { repair_speed = "1.0", repair_range = 1 },
             pools = { health = { maximum = 20 } },
             repairer = {
@@ -999,7 +1008,7 @@ fn parses_medic_paying_energy_at_flat_rate() {
         define_tag("biological")
 
         define_entity("medic", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             stats = {
                 repair_speed = "1.0", repair_range = 2,
             },
@@ -1060,7 +1069,7 @@ fn parses_skill_with_buff_effect() {
         })
 
         define_entity("mage", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 40 }, energy = { maximum = 100, regen = "1" } },
             skills = { "battle_focus" },
         })
@@ -1112,7 +1121,7 @@ fn parses_skill_requirements() {
             requires = { { research = "arcana" } },
         })
         define_entity("mage", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 40 } },
             skills = { "war_secret" },
         })
@@ -1157,7 +1166,7 @@ fn requirement_naming_no_kind_is_rejected() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("mortar", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 10 } },
             requires = { { forge = "blacksmith" } },
         })
@@ -1181,7 +1190,7 @@ fn requirement_naming_two_kinds_is_rejected() {
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_tag("workshop")
         define_entity("mortar", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 10 } },
             requires = { { entity_type = "blacksmith", tag = "workshop" } },
         })
@@ -1204,7 +1213,7 @@ fn requirement_naming_two_kinds_reports_shape_before_lookup() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("mortar", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 10 } },
             requires = { { entity_type = "blacksmith", research = "arcana" } },
         })
@@ -1229,7 +1238,7 @@ fn requirement_that_is_bare_name_is_rejected() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("mortar", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 10 } },
             requires = { "blacksmith" },
         })
@@ -1509,7 +1518,7 @@ fn parses_projectile_and_splash() {
         define_projectile("shell", { speed = "0.4", aim = "position" })
 
         define_entity("mortar", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             stats = {
                 damage = 12, attack_range = 6, attack_period = 10, damage_point = 4,
             },
@@ -1533,8 +1542,8 @@ fn parses_projectile_and_splash() {
         .with_location(
             utils::GROUND_DOMAIN,
             CellSize::ONE,
-            None,
             Solidity::Solid,
+            Occupancy::Static,
             utils::GROUND,
         )
         .with_pool(Pool::health(30))
@@ -1610,7 +1619,7 @@ fn weapon_without_targets_is_rejected() {
         define_domain("ground", { layer = GROUND, terrains = "any" })
 
         define_entity("mortar", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             stats = { damage = 12, attack_range = 6, attack_period = 10, damage_point = 4 },
             attack = {},
         })
@@ -1673,7 +1682,7 @@ fn parses_selection_priority_and_class() {
         define_domain("ground", { layer = GROUND, terrains = "any" })
 
         define_entity("caster", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             stats = { sight_range = 12 },
             pools = { health = { maximum = 20 } },
             selection = { priority = 42, class = "spellcaster" },
@@ -1685,8 +1694,8 @@ fn parses_selection_priority_and_class() {
         .with_location(
             utils::GROUND_DOMAIN,
             CellSize::ONE,
-            None,
             Solidity::Solid,
+            Occupancy::Static,
             utils::GROUND,
         )
         .with_pool(Pool::health(20))
@@ -1704,7 +1713,7 @@ fn selection_class_defaults_to_type_name() {
         define_domain("ground", { layer = GROUND, terrains = "any" })
 
         define_entity("marine", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
         })
     "#;
     let registry = content::load(&engine(), source).expect("load content");
@@ -1768,7 +1777,7 @@ fn parses_research_with_buff_and_requirements() {
             time = 100,
         })
         define_entity("lab", {
-            location = { domain = "ground", size = { 2, 2 }, solidity = "solid" },
+            location = { domain = "ground", size = { 2, 2 }, solidity = "solid", occupancy = "static" },
             researcher = { "smithing", "tactics" },
         })
     "#;
@@ -1801,10 +1810,10 @@ fn loads_declared_requirements_onto_entities() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = ground, terrains = "any" })
         define_entity("blacksmith", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
         })
         define_entity("mortar", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             requires = { { entity_type = "blacksmith" } },
         })
     "#;
@@ -1823,14 +1832,14 @@ fn loads_requirement_nodes_and_state_leaves() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = ground, terrains = "any" })
         define_entity("keep", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
         })
         define_entity("castle", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
         })
         define_research("tactics", { time = 10 })
         define_entity("knight", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             requires = { any = {
                 { entity_type = "keep" },
                 { all = {
@@ -1883,11 +1892,11 @@ fn requirement_table_mixing_list_and_key_errors() {
         define_domain("ground", { layer = ground, terrains = "any" })
         define_tag("hall")
         define_entity("forge", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             tags = { "hall" },
         })
         define_entity("knight", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             requires = { { entity_type = "forge" }, any = { { tag = "hall" } } },
         })
     "#;
@@ -1908,7 +1917,7 @@ fn requirement_list_with_stray_key_errors() {
         define_domain("ground", { layer = ground, terrains = "any" })
         define_research("masonry", { time = 10 })
         define_entity("knight", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             requires = { reserch = "masonry" },
         })
     "#;
@@ -1928,10 +1937,10 @@ fn requirement_node_list_naming_key_beside_entries_errors() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = ground, terrains = "any" })
         define_entity("keep", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
         })
         define_entity("knight", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             requires = { any = { { entity_type = "keep" }, entity_type = "castle" } },
         })
     "#;
@@ -1952,11 +1961,11 @@ fn bare_list_inside_requirement_list_errors() {
         define_domain("ground", { layer = ground, terrains = "any" })
         define_tag("hall")
         define_entity("forge", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             tags = { "hall" },
         })
         define_entity("knight", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             requires = { { entity_type = "forge" }, { { tag = "hall" } } },
         })
     "#;
@@ -1976,10 +1985,10 @@ fn requirement_list_with_several_stray_keys_names_first_in_sorted_order() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = ground, terrains = "any" })
         define_entity("keep", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
         })
         define_entity("knight", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             requires = { { entity_type = "keep" }, zeal = 1, banner = 2, moat = 3 },
         })
     "#;
@@ -2000,10 +2009,10 @@ fn requirement_list_with_hole_errors() {
         define_domain("ground", { layer = ground, terrains = "any" })
         define_research("masonry", { time = 10 })
         define_entity("keep", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
         })
         define_entity("knight", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             requires = { { entity_type = "keep" }, UNDEFINED, { research = "masonry" } },
         })
     "#;
@@ -2023,10 +2032,10 @@ fn requirement_list_with_index_past_its_length_errors() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = ground, terrains = "any" })
         define_entity("keep", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
         })
         define_entity("knight", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             requires = { [1] = { entity_type = "keep" }, [3] = { entity_type = "keep" } },
         })
     "#;
@@ -2064,7 +2073,7 @@ fn requirement_string_other_than_risen_or_idle_errors() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = ground, terrains = "any" })
         define_entity("knight", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             requires = { "resting" },
         })
     "#;
@@ -2257,7 +2266,7 @@ fn bound_naming_two_thresholds_errors() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = ground, terrains = "any" })
         define_entity("knight", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             requires = { { health = { under = 20, under_share = "0.5" } } },
         })
     "#;
@@ -2277,7 +2286,7 @@ fn stat_requirement_with_unknown_stat_errors() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = ground, terrains = "any" })
         define_entity("knight", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             requires = { { stat = "girth", under = "1" } },
         })
     "#;
@@ -2302,7 +2311,7 @@ fn loads_while_buff_and_passives() {
             effects = { { stats = { { entity_stat = "health_drain", op = "flat", value = "0.15" } } } },
         })
         define_entity("depot", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 200 } },
             passives = { "on_fire" },
         })
@@ -2327,7 +2336,7 @@ fn passive_naming_unknown_buff_errors() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = ground, terrains = "any" })
         define_entity("depot", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             passives = { "on_fire" },
         })
     "#;
@@ -2364,7 +2373,7 @@ fn researcher_with_unknown_research_errors() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = ground, terrains = "any" })
         define_entity("lab", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             researcher = { "smithing" },
         })
     "#;
@@ -2387,7 +2396,7 @@ fn undeclared_requirement_panics_on_load() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = ground, terrains = "any" })
         define_entity("mortar", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             requires = { { entity_type = "blacksmith" } },
         })
     "#;
@@ -2406,7 +2415,7 @@ fn loads_declared_tags_onto_entities() {
         define_domain("ground", { layer = ground, terrains = "any" })
         define_tag("flying")
         define_entity("gryphon", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             tags = { "flying" },
         })
     "#;
@@ -2424,7 +2433,7 @@ fn undeclared_tag_panics_on_load() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = ground, terrains = "any" })
         define_entity("gryphon", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             tags = { "flying" },
         })
     "#;
@@ -2459,7 +2468,7 @@ fn loads_occupies_mask_combined_with_bitwise_or() {
         define_domain("ground", { layer = ground, terrains = "any" })
         local air = define_layer("air", { level = 2 })
         define_entity("gryphon", {
-            location = { domain = "ground", size = 1, solidity = "solid", occupies = ground | air },
+            location = { domain = "ground", size = 1, solidity = "solid", occupies = ground | air, occupancy = "static" },
         })
     "#;
     let registry = content::load(&engine(), source).expect("load content");
@@ -2467,8 +2476,8 @@ fn loads_occupies_mask_combined_with_bitwise_or() {
     let expected = EntityTypeDef::new("gryphon").with_location(
         utils::GROUND_DOMAIN,
         CellSize::ONE,
-        None,
         Solidity::Solid,
+        Occupancy::Static,
         utils::GROUND | utils::AIR,
     );
     assert_eq!(registry.entity("gryphon"), Some(&expected));
@@ -2482,7 +2491,7 @@ fn location_without_occupies_occupies_its_domain_layer() {
         define_terrain("land")
         define_domain("aloft", { layer = AIR, terrains = "any" })
         define_entity("kite", {
-            location = { domain = "aloft", size = 1, solidity = "solid" },
+            location = { domain = "aloft", size = 1, solidity = "solid", occupancy = "static" },
         })
     "#;
     let registry = content::load(&engine(), source).expect("load content");
@@ -2533,7 +2542,7 @@ fn undeclared_occupied_layer_panics_on_load() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = ground, terrains = "any" })
         define_entity("gryphon", {
-            location = { domain = "ground", size = 1, solidity = "solid", occupies = ground | 8 },
+            location = { domain = "ground", size = 1, solidity = "solid", occupies = ground | 8, occupancy = "static" },
         })
     "#;
     let _ = content::load(&engine(), source);
@@ -2744,7 +2753,7 @@ fn reports_undefined_domain_as_content_error() {
     let source = r#"
         define_layer("ground", { level = 1 })
         define_entity("gryphon", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
         })
     "#;
 
@@ -2819,7 +2828,7 @@ fn reports_unknown_enum_as_content_error() {
         define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("wall", {
-            location = { domain = "ground", size = 1, solidity = "wobbly" },
+            location = { domain = "ground", size = 1, solidity = "wobbly", occupancy = "static" },
         })
     "#;
 
@@ -2847,7 +2856,7 @@ fn repairer_without_rate_errors() {
         define_tag("building")
 
         define_entity("worker", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             stats = { repair_speed = "1.0", repair_range = 1 },
             pools = { health = { maximum = 20 } },
             repairer = { repairs = { tags = { "building" } }, presence = { present = { crew = 1 } } },
@@ -2873,7 +2882,7 @@ fn repairer_without_cost_errors() {
         define_tag("building")
 
         define_entity("worker", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             stats = { repair_speed = "1.0", repair_range = 1 },
             pools = { health = { maximum = 20 } },
             repairer = {
@@ -2901,7 +2910,7 @@ fn unknown_repair_rate_mode_errors() {
         define_tag("biological")
 
         define_entity("medic", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             stats = { repair_speed = "1.0", repair_range = 1 },
             pools = { health = { maximum = 20 } },
             repairer = {
@@ -2929,7 +2938,7 @@ fn unknown_work_presence_errors() {
         define_tag("building")
 
         define_entity("worker", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             stats = { repair_speed = "1.0" },
             pools = { health = { maximum = 20 } },
             repairer = {
@@ -2959,7 +2968,7 @@ fn docks_and_annex_read_their_terms() {
         define_tag("building")
 
         define_entity("barracks", {
-            location = { domain = "ground", size = { 2, 2 }, solidity = "solid" },
+            location = { domain = "ground", size = { 2, 2 }, solidity = "solid", occupancy = "static" },
             stats = { build_range = 1 },
             pools = { health = { maximum = 100 } },
             tags = { "building" },
@@ -2967,7 +2976,7 @@ fn docks_and_annex_read_their_terms() {
             docks = { { at = { 2, 0 }, accepts = { types = { "tech_lab" } } } },
         })
         define_entity("tech_lab", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 40, drain = "2" } },
             tags = { "building" },
             price = { gold = 25 },
@@ -3308,7 +3317,7 @@ fn summon_effect_reads_its_type_and_count() {
         define_domain("ground", { layer = GROUND, terrains = "any" })
 
         define_entity("skeleton", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 20 } },
         })
         define_skill("raise_dead", {
@@ -3351,7 +3360,7 @@ fn summon_effect_reads_its_landing_and_arrival() {
         define_domain("ground", { layer = GROUND, terrains = "any" })
 
         define_entity("mound", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 20 } },
             rise = { time = 30, pools = { health = "initial" } },
         })
@@ -3388,7 +3397,7 @@ fn summon_without_landing_errors() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("mound", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 20 } },
         })
         define_skill("raise_mound", {
@@ -3410,7 +3419,7 @@ fn summon_without_arrival_errors() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("mound", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 20 } },
         })
         define_skill("raise_mound", {
@@ -3433,7 +3442,7 @@ fn summon_reads_its_field_rules() {
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_field("power", { terrains = "any", spreads_on = GROUND, decay = "instant" })
         define_entity("mound", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 20 } },
             rise = { time = 30, pools = { health = "initial" } },
         })
@@ -3475,7 +3484,7 @@ fn summon_naming_unknown_arrival_errors() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("mound", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 20 } },
         })
         define_skill("raise_mound", {
@@ -3497,7 +3506,7 @@ fn summon_without_placement_errors() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("mound", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 20 } },
         })
         define_skill("raise_mound", {
@@ -3519,7 +3528,7 @@ fn summon_reads_exact_placement() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("mound", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 20 } },
         })
         define_skill("raise_mound", {
@@ -3549,7 +3558,7 @@ fn summon_naming_unknown_placement_errors() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("mound", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 20 } },
         })
         define_skill("raise_mound", {
@@ -3572,13 +3581,13 @@ fn warper_reads_its_catalogue_field_rules_and_landing() {
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_field("power", { terrains = "any", spreads_on = GROUND, decay = "instant" })
         define_entity("recruit", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 20 } },
             train_time = 10,
             rise = { time = 30, pools = { health = "initial" } },
         })
         define_entity("relay", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 20 } },
             warper = {
                 warps = { "recruit" },
@@ -3614,7 +3623,7 @@ fn warper_without_warps_errors() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("relay", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 20 } },
             warper = { within = {}, landing = "sighted" },
         })
@@ -3632,7 +3641,7 @@ fn warper_without_landing_errors() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("relay", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 20 } },
             warper = { warps = { "recruit" }, within = {} },
         })
@@ -3650,7 +3659,7 @@ fn trainer_without_trains_errors() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("relay", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 20 } },
             trainer = {},
         })
@@ -3672,7 +3681,7 @@ fn skill_numbers_read_stats() {
         define_entity_stat("host_size", 1)
         define_field("creep", { terrains = "any", spreads_on = GROUND, decay = "instant" })
         define_entity("skeleton", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 20 } },
         })
         define_skill("scan", {
@@ -3761,7 +3770,7 @@ fn empty_dying_block_panics_on_load() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("marine", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 40 } },
             dying = {},
         })
@@ -3777,18 +3786,18 @@ fn dying_reads_what_it_leaves_and_deaths_that_leave_it() {
         define_domain("ground", { layer = GROUND, terrains = "any" })
 
         define_entity("corpse", {
-            location = { domain = "ground", size = 1, solidity = "passable" },
+            location = { domain = "ground", size = 1, solidity = "passable", occupancy = "static" },
             tags = { "remains" },
             stats = { lifetime = 600 },
         })
         define_entity("broodling", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 20 } },
         })
         -- A body states what it rots into and no time: it has lain its whole
         -- life already, so what it leaves goes down the tick its decay ends.
         define_entity("ash", {
-            location = { domain = "ground", size = 1, solidity = "passable" },
+            location = { domain = "ground", size = 1, solidity = "passable", occupancy = "static" },
             tags = { "remains" },
             stats = { lifetime = 60 },
             dying = { leaves = { { entity = "corpse" } } },
@@ -3796,12 +3805,12 @@ fn dying_reads_what_it_leaves_and_deaths_that_leave_it() {
         -- An entry that names no deaths takes the engine's own rule; one that
         -- names them is left by exactly those. A count of one is the default.
         define_entity("marine", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 40 } },
             dying = { time = 2, leaves = { { entity = "corpse" } } },
         })
         define_entity("hive", {
-            location = { domain = "ground", size = { 3, 3 }, solidity = "solid" },
+            location = { domain = "ground", size = { 3, 3 }, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 200 } },
             dying = { time = 2, leaves = {
                 { entity = "corpse", on = { "killed", "expired" } },
@@ -3864,7 +3873,7 @@ fn weapon_reads_what_it_leaves_of_what_it_kills() {
         define_domain("ground", { layer = GROUND, terrains = "any" })
 
         define_entity("mortar", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             stats = { damage = 10, attack_range = 6,
                 acquire_range = 8, attack_period = 20, damage_point = 8,
             },
@@ -3872,7 +3881,7 @@ fn weapon_reads_what_it_leaves_of_what_it_kills() {
             attack = { targets = GROUND, slain = "nothing" },
         })
         define_entity("marine", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             stats = { damage = 10, attack_range = 6,
                 acquire_range = 8, attack_period = 20, damage_point = 8,
             },
@@ -3906,7 +3915,7 @@ fn lifetime_stat_parses() {
         define_domain("ground", { layer = GROUND, terrains = "any" })
 
         define_entity("skeleton", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             stats = { lifetime = 900 },
             pools = { health = { maximum = 50 } },
         })
@@ -3930,16 +3939,16 @@ fn presence_table_reads_crew_limit_and_harvest_reads_its_sources() {
         define_resource("gold")
 
         define_entity("seam", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             resource_source = { kind = "gold", depletion = "destroy" },
         })
         define_entity("refinery", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 100 } },
             resource_source = { kind = "gold", depletion = "persist" },
         })
         define_entity("tapper", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             stats = { harvest_range = 1 },
             pools = { health = { maximum = 20 } },
             resource_carrier = {
@@ -3951,7 +3960,7 @@ fn presence_table_reads_crew_limit_and_harvest_reads_its_sources() {
             },
         })
         define_entity("gang", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             stats = { harvest_range = 1 },
             pools = { health = { maximum = 20 } },
             resource_carrier = {
@@ -4016,11 +4025,11 @@ fn crew_limit_of_zero_panics() {
         define_resource("gold")
 
         define_entity("seam", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             resource_source = { kind = "gold", depletion = "destroy" },
         })
         define_entity("tapper", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             stats = { harvest_range = 1 },
             pools = { health = { maximum = 20 } },
             resource_carrier = {
@@ -4044,12 +4053,12 @@ fn attached_presence_reads_berths_and_stance() {
         define_tag("building")
 
         define_entity("tree", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             resource_source = { kind = "wood", depletion = "destroy" },
             berths = { canopy = { points = { { "0.5", "0.5" } } } },
         })
         define_entity("lodge", {
-            location = { domain = "ground", size = { 2, 2 }, solidity = "solid" },
+            location = { domain = "ground", size = { 2, 2 }, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 100 } },
             price = { gold = 10 },
             rise = { time = 4, pools = { health = "initial" } },
@@ -4059,7 +4068,7 @@ fn attached_presence_reads_berths_and_stance() {
             },
         })
         define_entity("sprite", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             stats = { harvest_range = 1, build_range = 1 },
             pools = { health = { maximum = 20 } },
             resource_carrier = {
@@ -4142,11 +4151,11 @@ fn overbuilding_type_reads_its_source() {
         define_tag("building")
 
         define_entity("mine", {
-            location = { domain = "ground", size = { 2, 2 }, solidity = "solid" },
+            location = { domain = "ground", size = { 2, 2 }, solidity = "solid", occupancy = "static" },
             resource_source = { kind = "gold", depletion = "destroy" },
         })
         define_entity("shaft_house", {
-            location = { domain = "ground", size = { 2, 2 }, solidity = "solid" },
+            location = { domain = "ground", size = { 2, 2 }, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 100 } },
             price = { gold = 10 },
             rise = { time = 4, pools = { health = "initial" } },
@@ -4175,12 +4184,12 @@ fn orbit_stance_reads_radius_and_period() {
         define_resource("wood")
 
         define_entity("tree", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             resource_source = { kind = "wood", depletion = "destroy" },
             berths = { canopy = { points = { { "0.5", "0.5" } } } },
         })
         define_entity("sprite", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             stats = { harvest_range = 1 },
             pools = { health = { maximum = 20 } },
             resource_carrier = {
@@ -4299,12 +4308,12 @@ fn unknown_berth_stance_errors() {
         define_resource("wood")
 
         define_entity("tree", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             resource_source = { kind = "wood", depletion = "destroy" },
             berths = { canopy = { points = { { "0.5", "0.5" } } } },
         })
         define_entity("sprite", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             stats = { harvest_range = 1 },
             pools = { health = { maximum = 20 } },
             resource_carrier = {
@@ -4331,8 +4340,9 @@ fn reports_malformed_number_as_number_error() {
         define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("archer", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
-            stats = { speed = "fast" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = "cells" } },
+            movement = { precedence = 0, jostles = { "own", "ally", "neutral" } },
+            stats = { weight = 1, speed = "fast" },
         })
     "#;
 
@@ -4556,7 +4566,7 @@ fn unknown_field_name_errors() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("hive", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             field_sources = { { field = "creep", area = 3, growth = "instant", while_rising = "nothing", while_disabled = "full" } },
         })
     "#;
@@ -4577,7 +4587,7 @@ fn field_placement_rule_names_exactly_one_verb() {
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_field("creep", { terrains = LAND, spreads_on = GROUND, decay = "never" })
         define_entity("spore", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             field_placement = { { requires = "creep", forbids = "creep", of = RELATIONS.EVERY, coverage = "any" } },
         })
     "#;
@@ -4596,7 +4606,7 @@ fn unknown_field_coverage_errors() {
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_field("veil", { terrains = "any", spreads_on = GROUND, decay = "instant" })
         define_entity("zealot", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             field_effects = { { field = "veil", of = RELATIONS.FRIENDLY, coverage = "half", inside = { "conceal" } } },
         })
     "#;
@@ -4618,7 +4628,7 @@ fn field_effect_without_coverage_errors() {
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_field("veil", { terrains = "any", spreads_on = GROUND, decay = "instant" })
         define_entity("zealot", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             field_effects = { { field = "veil", of = RELATIONS.FRIENDLY, inside = { "conceal" } } },
         })
     "#;
@@ -5000,7 +5010,7 @@ fn breeder_and_broodling_round_trip() {
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity_stat("brood_period", 1)
         define_entity("hatch", {
-            location = { domain = "ground", size = { 3, 3 }, solidity = "solid" },
+            location = { domain = "ground", size = { 3, 3 }, solidity = "solid", occupancy = "static" },
             stats = { brood_period = 12 },
             pools = { health = { maximum = 300 } },
             berths = { brood = { points = { { "0.5", "3.5" }, { "-1", "1.0" } }, slots = 2 } },
@@ -5008,18 +5018,18 @@ fn breeder_and_broodling_round_trip() {
                         orphans = { linger = { reseat = { distance = 3 } } } },
         })
         define_entity("grub", {
-            location = { domain = "ground", size = 1, solidity = "passable" },
+            location = { domain = "ground", size = 1, solidity = "passable", occupancy = "static" },
             pools = { health = { maximum = 25 } },
             broodling = { berths = "brood", stance = "still" },
         })
         define_entity("pen", {
-            location = { domain = "ground", size = { 2, 2 }, solidity = "solid" },
+            location = { domain = "ground", size = { 2, 2 }, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 100 } },
             berths = { sty = { points = { { "0.5", "2.5" }, { "1.5", "2.5" }, { "0.5", "-0.5" }, { "1.5", "-0.5" } }, slots = 4 } },
             breeder = { breeds = "piglet", period = 30, limit = 4, orphans = "perish" },
         })
         define_entity("piglet", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 20 } },
             broodling = { berths = "sty", stance = { roaming = { speed = "0.05", dwell = 40 } } },
         })
@@ -5084,7 +5094,7 @@ fn unknown_orphan_fate_errors() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("hatch", {
-            location = { domain = "ground", size = { 3, 3 }, solidity = "solid" },
+            location = { domain = "ground", size = { 3, 3 }, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 300 } },
             breeder = { breeds = "grub", period = 12, limit = 1, orphans = "wander" },
         })
@@ -5103,9 +5113,10 @@ fn unknown_morph_reason_errors() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("walker", {
-            location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+            movement = { precedence = 0, jostles = { "own", "ally", "neutral" } },
             tags = { "winged" },
-            stats = { speed = 1, turn_rate = 30, pivot_rate = 30 },
+            stats = { weight = 1, speed = 1, turn_rate = 30, pivot_rate = 30 },
             morphs = {
                 { into = "flier", land_pool_carry = { health = "share" }, time = 20, placement = "reserve", cancel = "committed", reason = "growth" },
             },
@@ -5125,7 +5136,7 @@ fn lingering_without_reseat_distance_errors() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("hatch", {
-            location = { domain = "ground", size = { 3, 3 }, solidity = "solid" },
+            location = { domain = "ground", size = { 3, 3 }, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 300 } },
             breeder = { breeds = "grub", period = 12, limit = 1, orphans = { linger = { reseat = {} } } },
         })
@@ -5146,7 +5157,7 @@ fn brood_period_of_wrong_shape_errors() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("hatch", {
-            location = { domain = "ground", size = { 3, 3 }, solidity = "solid" },
+            location = { domain = "ground", size = { 3, 3 }, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 300 } },
             breeder = { breeds = "grub", period = "soon", limit = 1, orphans = "perish" },
         })
@@ -5166,8 +5177,9 @@ fn morph_interrupted_and_reason_read_and_default() {
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_resource("gold")
         define_entity("walker", {
-            location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
-            stats = { speed = 1, turn_rate = 30, pivot_rate = 30 },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+            movement = { precedence = 0, jostles = { "own", "ally", "neutral" } },
+            stats = { weight = 1, speed = 1, turn_rate = 30, pivot_rate = 30 },
             pools = { health = { maximum = 40 } },
             morphs = {
                 { into = "flier", land_pool_carry = { health = "full" }, time = 20, placement = "nearby", cancel = "refundable",
@@ -5176,12 +5188,13 @@ fn morph_interrupted_and_reason_read_and_default() {
             },
         })
         define_entity("flier", {
-            location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
-            stats = { speed = 1, turn_rate = 30, pivot_rate = 30 },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+            movement = { precedence = 0, jostles = { "own", "ally", "neutral" } },
+            stats = { weight = 1, speed = 1, turn_rate = 30, pivot_rate = 30 },
             pools = { health = { maximum = 40 } },
         })
         define_entity("statue", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 100 } },
         })
     "#;
@@ -5215,13 +5228,15 @@ fn morph_without_pool_carry_names_no_pool() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("walker", {
-            location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
-            stats = { speed = 1, turn_rate = 30, pivot_rate = 30 },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+            movement = { precedence = 0, jostles = { "own", "ally", "neutral" } },
+            stats = { weight = 1, speed = 1, turn_rate = 30, pivot_rate = 30 },
             morphs = { { into = "flier", time = 20, placement = "reserve", cancel = "committed" } },
         })
         define_entity("flier", {
-            location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
-            stats = { speed = 1, turn_rate = 30, pivot_rate = 30 },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+            movement = { precedence = 0, jostles = { "own", "ally", "neutral" } },
+            stats = { weight = 1, speed = 1, turn_rate = 30, pivot_rate = 30 },
         })
     "#;
     let registry = content::load(&engine(), source).expect("content loads");
@@ -5237,7 +5252,7 @@ fn pool_carry_reads_each_keyword() {
         define_domain("ground", { layer = GROUND, terrains = "any" })
         local function form(name)
             define_entity(name, {
-                location = { domain = "ground", size = 1, solidity = "solid" },
+                location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
                 pools = { health = { maximum = 10 } },
             })
         end
@@ -5247,7 +5262,7 @@ fn pool_carry_reads_each_keyword() {
         form("full")
         form("started")
         define_entity("walker", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 10 } },
             morphs = {
                 { into = "shared", land_pool_carry = { health = "share" }, time = 20, placement = "reserve", cancel = "committed" },
@@ -5285,13 +5300,15 @@ fn unknown_pool_carry_errors() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("walker", {
-            location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
-            stats = { speed = 1, turn_rate = 30, pivot_rate = 30 },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+            movement = { precedence = 0, jostles = { "own", "ally", "neutral" } },
+            stats = { weight = 1, speed = 1, turn_rate = 30, pivot_rate = 30 },
             morphs = { { into = "flier", land_pool_carry = { health = "half" }, time = 20, placement = "reserve", cancel = "committed" } },
         })
         define_entity("flier", {
-            location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
-            stats = { speed = 1, turn_rate = 30, pivot_rate = 30 },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+            movement = { precedence = 0, jostles = { "own", "ally", "neutral" } },
+            stats = { weight = 1, speed = 1, turn_rate = 30, pivot_rate = 30 },
         })
     "#;
     let Err(error) = content::load(&engine(), source) else {
@@ -5311,14 +5328,14 @@ fn via_reads_form_entering_carries_and_reverts() {
         define_domain("ground", { layer = GROUND, terrains = "any" })
         local function form(name)
             define_entity(name, {
-                location = { domain = "ground", size = 1, solidity = "solid" },
+                location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
                 pools = { health = { maximum = 10 }, energy = { maximum = 10 } },
             })
         end
         form("cocoon")
         form("moth")
         define_entity("larva", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 10 }, energy = { maximum = 10 } },
             morphs = { {
                 into = "moth",
@@ -5361,14 +5378,14 @@ fn via_reads_initial_on_entering_and_reverting() {
         define_domain("ground", { layer = GROUND, terrains = "any" })
         local function form(name)
             define_entity(name, {
-                location = { domain = "ground", size = 1, solidity = "solid" },
+                location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
                 pools = { health = { maximum = 10 }, energy = { maximum = 10 } },
             })
         end
         form("cocoon")
         form("moth")
         define_entity("larva", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 10 }, energy = { maximum = 10 } },
             morphs = { {
                 into = "moth",
@@ -5401,14 +5418,14 @@ fn via_without_carries_names_no_pool_and_reads_dies() {
         define_domain("ground", { layer = GROUND, terrains = "any" })
         local function form(name)
             define_entity(name, {
-                location = { domain = "ground", size = 1, solidity = "solid" },
+                location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
                 pools = { health = { maximum = 10 } },
             })
         end
         form("cocoon")
         form("moth")
         define_entity("larva", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 10 } },
             morphs = { {
                 into = "moth",
@@ -5432,7 +5449,7 @@ fn interrupted_beside_via_errors() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("larva", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             morphs = { {
                 into = "moth",
                 via = { form = "cocoon", interrupted = "dies" },
@@ -5457,7 +5474,7 @@ fn unknown_revert_carry_errors() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("larva", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             morphs = { {
                 into = "moth",
                 via = { form = "cocoon", interrupted = { reverts = { health = "half" } } },
@@ -5481,7 +5498,7 @@ fn carry_of_undefined_pool_errors() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("larva", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             morphs = { { into = "moth", land_pool_carry = { mana = "share" }, time = 20, placement = "reserve", cancel = "committed" } },
         })
     "#;
@@ -5684,8 +5701,9 @@ fn unknown_morph_interrupted_errors() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("walker", {
-            location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
-            stats = { speed = 1, turn_rate = 30, pivot_rate = 30 },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+            movement = { precedence = 0, jostles = { "own", "ally", "neutral" } },
+            stats = { weight = 1, speed = 1, turn_rate = 30, pivot_rate = 30 },
             morphs = {
                 { into = "flier", land_pool_carry = { health = "share" }, time = 20, placement = "reserve", cancel = "committed", interrupted = "vanishes" },
             },
@@ -5711,11 +5729,11 @@ fn type_reads_blocks_sight_and_sees_up() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("rock", {
-            location = { domain = "ground", size = 2, solidity = "solid" },
+            location = { domain = "ground", size = 2, solidity = "solid", occupancy = "static" },
             blocks_sight = { height = 1, of = RELATIONS.EVERY },
         })
         define_entity("scout", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             stats = { sight_range = 9, sees_up = 1 },
         })
     "#;
@@ -5749,7 +5767,7 @@ fn blocks_sight_without_whose_errors() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("rock", {
-            location = { domain = "ground", size = 2, solidity = "solid" },
+            location = { domain = "ground", size = 2, solidity = "solid", occupancy = "static" },
             blocks_sight = { height = 1 },
         })
     "#;
@@ -5773,7 +5791,7 @@ fn blocks_sight_without_height_errors() {
         local GROUND = define_layer("ground", { level = 1 })
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("rock", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             blocks_sight = { of = RELATIONS.EVERY },
         })
     "#;
@@ -5798,11 +5816,11 @@ fn type_reads_concealment_and_stands_exposed_unless_declared() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("shade", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             concealment = "concealed",
         })
         define_entity("footman", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
         })
     "#;
     let registry = content::load(&engine(), source).expect("content loads");
@@ -5823,7 +5841,7 @@ fn unknown_concealment_errors() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("shade", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             concealment = "shadowy",
         })
     "#;
@@ -5859,7 +5877,7 @@ fn area_reads_inside_decimal_string_and_stat() {
         define_field("creep", { terrains = LAND, spreads_on = GROUND, decay = "never" })
         define_entity_stat("spread", 1)
         define_entity("tumor", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             stats = { spread = 4 },
             field_sources = {
                 { field = "creep", area = { stat = "spread" }, growth = { cycle = 2, starts_at = "inside" },
@@ -5894,7 +5912,7 @@ fn area_of_wrong_shape_errors() {
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_field("power", { terrains = LAND, spreads_on = GROUND, decay = "instant" })
         define_entity("pylon", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             field_sources = {
                 { field = "power", area = "far", growth = "instant", while_rising = "nothing", while_disabled = "nothing" },
             },
@@ -5915,7 +5933,7 @@ fn splash_reads_inside_core_and_rings_by_any_width() {
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity_stat("blast", 1)
         define_entity("mortar", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             stats = { damage = 12, attack_range = 6, attack_period = 10, damage_point = 4, blast = 2 },
             attack = { targets = GROUND, splash = {
                 shape = "circular",
@@ -5960,7 +5978,7 @@ fn unknown_while_disabled_errors() {
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_field("power", { terrains = LAND, spreads_on = GROUND, decay = "instant" })
         define_entity("pylon", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             field_sources = {
                 { field = "power", area = 6, growth = "instant", while_rising = "nothing", while_disabled = "dims" },
             },
@@ -6127,7 +6145,7 @@ fn field_effect_reads_concealed() {
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_field("veil", { terrains = "any", spreads_on = GROUND, decay = "instant" })
         define_entity("zealot", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             field_effects = { { field = "veil", of = RELATIONS.FRIENDLY, coverage = "every", inside = { "conceal" } } },
         })
     "#;
@@ -6154,7 +6172,7 @@ fn field_effect_reads_both_sides() {
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_field("power", { terrains = "any", spreads_on = GROUND, decay = "instant" })
         define_entity("zealot", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             field_effects = { { field = "power", of = "own", coverage = "every",
                 inside = { "conceal" }, outside = { "disable", "conceal" } } },
         })
@@ -6182,7 +6200,7 @@ fn field_effect_reads_holds_while() {
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_field("creep", { terrains = "any", spreads_on = GROUND, decay = "instant" })
         define_entity("pit", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 100 } },
             field_effects = { { field = "creep", of = RELATIONS.EVERY, coverage = "every", holds_while = "risen",
                 outside = { { stats = { { entity_stat = "health_drain", op = "flat", value = "0.2" } } } } } },
@@ -6327,7 +6345,7 @@ fn relocate_gathering_reads_area_filter_sight_count_and_shortfall() {
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_tag("undead")
         define_entity("crypt", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
         })
         define_skill("grave_gate", {
             cooldown = 600,
@@ -6491,7 +6509,7 @@ fn relocate_home_reads_its_kinds_from_either_spot() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("crypt", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
         })
         define_skill("homeward", {
             cooldown = 900,
@@ -6655,7 +6673,268 @@ fn relocate_landing_of_unknown_word_errors() {
 }
 
 //
-// ─── Helpers ─────────────────────────────────────────────────────────────────
+// ─── Movement and occupancy ───────────────────────────────────────────────────
+//
+
+#[test]
+fn movement_reads_precedence_and_whom_it_jostles() {
+    let registry = content::load(
+        &engine(),
+        &walker_source(r#"{ precedence = 0, jostles = { "own", "ally", "neutral" } }"#),
+    )
+    .expect("content loads");
+    assert_eq!(
+        registry.entity("walker").unwrap().movement,
+        Some(MovementDef::new(
+            Precedence::Level(Quantity::from(0)),
+            Relation::Own | Relation::Ally | Relation::Neutral
+        ))
+    );
+}
+
+#[test]
+fn movement_reads_absolute_precedence_jostling_no_one() {
+    let registry = content::load(
+        &engine(),
+        &walker_source(r#"{ precedence = "absolute", jostles = {} }"#),
+    )
+    .expect("content loads");
+    assert_eq!(
+        registry.entity("walker").unwrap().movement,
+        Some(MovementDef::new(Precedence::Absolute, Relations::NONE))
+    );
+}
+
+#[test]
+fn movement_reads_precedence_as_number_or_stat() {
+    for (written, level) in [
+        ("3", Quantity::from(3)),
+        (r#""2.5""#, Quantity::Constant(utils::fixed("2.5"))),
+    ] {
+        let movement = format!(r#"{{ precedence = {written}, jostles = "enemy" }}"#);
+        let registry = content::load(&engine(), &walker_source(&movement)).expect("content loads");
+        assert_eq!(
+            registry.entity("walker").unwrap().movement,
+            Some(MovementDef::new(
+                Precedence::Level(level),
+                Relation::Enemy.into()
+            ))
+        );
+    }
+    let registry = content::load(
+        &engine(),
+        &walker_source(r#"{ precedence = { stat = "rank" }, jostles = "enemy" }"#),
+    )
+    .expect("content loads");
+    let rank = registry.entity_stat("rank").expect("defined");
+    assert_eq!(
+        registry.entity("walker").unwrap().movement,
+        Some(MovementDef::new(
+            Precedence::Level(Quantity::Stat(rank)),
+            Relation::Enemy.into()
+        ))
+    );
+}
+
+#[test]
+fn precedence_out_of_its_forms_errors() {
+    for (written, expected) in [
+        (
+            "-1",
+            "content error: precedence -1 must be a non-negative precedence count",
+        ),
+        (
+            "1.5",
+            "content error: precedence must be 'absolute', a precedence count, a decimal string, or a { stat = ... } table, found number",
+        ),
+        (
+            r#"{ stat = "mass" }"#,
+            "content error: precedence stat 'mass' is not defined",
+        ),
+    ] {
+        let movement = format!(r#"{{ precedence = {written}, jostles = "own" }}"#);
+        let Err(error) = content::load(&engine(), &walker_source(&movement)) else {
+            panic!("must reject precedence {written}");
+        };
+        assert_eq!(error.to_string(), expected, "{written}");
+    }
+}
+
+#[test]
+fn unknown_precedence_word_errors() {
+    let Err(error) = content::load(
+        &engine(),
+        &walker_source(r#"{ precedence = "highest", jostles = "own" }"#),
+    ) else {
+        panic!("must reject an unknown precedence word");
+    };
+    assert_eq!(
+        error.to_string(),
+        "content error: precedence must be 'absolute', a precedence count, a decimal string, or a { stat = ... } table, found 'highest'"
+    );
+}
+
+#[test]
+fn precedence_of_wrong_shape_errors() {
+    let Err(error) = content::load(
+        &engine(),
+        &walker_source(r#"{ precedence = true, jostles = "own" }"#),
+    ) else {
+        panic!("must reject a boolean precedence");
+    };
+    assert_eq!(
+        error.to_string(),
+        "content error: precedence must be 'absolute', a precedence count, a decimal string, or a { stat = ... } table, found boolean"
+    );
+}
+
+#[test]
+fn movement_without_precedence_errors() {
+    let Err(error) = content::load(&engine(), &walker_source(r#"{ jostles = "own" }"#)) else {
+        panic!("must reject a movement naming no precedence");
+    };
+    assert_eq!(
+        error.to_string(),
+        "content error: precedence must be 'absolute', a precedence count, a decimal string, or a { stat = ... } table, found nil"
+    );
+}
+
+#[test]
+fn movement_without_jostles_errors() {
+    let Err(error) = content::load(&engine(), &walker_source(r#"{ precedence = 0 }"#)) else {
+        panic!("must reject a movement naming no jostles");
+    };
+    assert_eq!(
+        error.to_string(),
+        "content error: jostles must be a relation name or a list of relation names, found nil"
+    );
+}
+
+#[test]
+fn location_reads_static_or_claim() {
+    let source = r#"
+        local GROUND = define_layer("ground", { level = 1 })
+        define_terrain("land")
+        define_domain("ground", { layer = GROUND, terrains = "any" })
+        define_entity("wall", {
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
+        })
+        define_entity("sieged", {
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+        })
+        define_entity("burrowed", {
+            location = { domain = "ground", size = 1, solidity = "underfoot", occupancy = { claim = "cells" } },
+        })
+    "#;
+    let registry = content::load(&engine(), source).expect("content loads");
+    let occupancy = |name: &str| registry.entity(name).unwrap().location.unwrap().occupancy();
+    assert_eq!(occupancy("wall"), Occupancy::Static);
+    assert_eq!(
+        occupancy("sieged"),
+        Occupancy::Claim(Outline::Circle {
+            radius: utils::fixed("0.5"),
+        })
+    );
+    assert_eq!(occupancy("burrowed"), Occupancy::Claim(Outline::Cells));
+}
+
+#[test]
+fn unknown_claim_word_errors() {
+    let source = r#"
+        local GROUND = define_layer("ground", { level = 1 })
+        define_terrain("land")
+        define_domain("ground", { layer = GROUND, terrains = "any" })
+        define_entity("stone", {
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = "round" } },
+        })
+    "#;
+    let Err(error) = content::load(&engine(), source) else {
+        panic!("must reject an unknown claim word");
+    };
+    assert_eq!(
+        error.to_string(),
+        "content error: claim must be 'cells' or a { radius = ... } table, found 'round'"
+    );
+}
+
+#[test]
+fn claim_of_wrong_type_errors() {
+    let source = r#"
+        local GROUND = define_layer("ground", { level = 1 })
+        define_terrain("land")
+        define_domain("ground", { layer = GROUND, terrains = "any" })
+        define_entity("stone", {
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = true } },
+        })
+    "#;
+    let Err(error) = content::load(&engine(), source) else {
+        panic!("must reject a claim that is neither a word nor a table");
+    };
+    assert_eq!(
+        error.to_string(),
+        "content error: claim must be 'cells' or a { radius = ... } table, found boolean"
+    );
+}
+
+#[test]
+fn claim_table_without_radius_errors() {
+    let source = r#"
+        local GROUND = define_layer("ground", { level = 1 })
+        define_terrain("land")
+        define_domain("ground", { layer = GROUND, terrains = "any" })
+        define_entity("stone", {
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = {} } },
+        })
+    "#;
+    let Err(error) = content::load(&engine(), source) else {
+        panic!("must reject a claim table with no radius");
+    };
+    assert_eq!(
+        error.to_string(),
+        "content error: radius must be a non-negative integer or a decimal string, got nil"
+    );
+}
+
+#[test]
+fn unknown_occupancy_word_errors() {
+    let source = r#"
+        local GROUND = define_layer("ground", { level = 1 })
+        define_terrain("land")
+        define_domain("ground", { layer = GROUND, terrains = "any" })
+        define_entity("wall", {
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "rooted" },
+        })
+    "#;
+    let Err(error) = content::load(&engine(), source) else {
+        panic!("must reject an unknown occupancy word");
+    };
+    assert_eq!(
+        error.to_string(),
+        "content error: occupancy must be 'static' or a { claim = ... } table, found 'rooted'"
+    );
+}
+
+#[test]
+fn location_without_occupancy_errors() {
+    let source = r#"
+        local GROUND = define_layer("ground", { level = 1 })
+        define_terrain("land")
+        define_domain("ground", { layer = GROUND, terrains = "any" })
+        define_entity("wall", {
+            location = { domain = "ground", size = 1, solidity = "solid" },
+        })
+    "#;
+    let Err(error) = content::load(&engine(), source) else {
+        panic!("must reject a location saying nothing of its occupancy");
+    };
+    assert_eq!(
+        error.to_string(),
+        "content error: occupancy must be 'static' or a { claim = ... } table, found nil"
+    );
+}
+
+//
+// ─── Helpers ──────────────────────────────────────────────────────────────────
 //
 
 /// A tree with the given berth `points` and a carrier that sits in them with
@@ -6669,12 +6948,12 @@ fn carrier_content(points: &str, stance: &str) -> String {
         define_resource("wood")
 
         define_entity("tree", {{
-            location = {{ domain = "ground", size = 1, solidity = "solid" }},
+            location = {{ domain = "ground", size = 1, solidity = "solid", occupancy = "static" }},
             resource_source = {{ kind = "wood", depletion = "destroy" }},
             berths = {{ canopy = {{ points = {points} }} }},
         }})
         define_entity("sprite", {{
-            location = {{ domain = "ground", size = 1, solidity = "solid" }},
+            location = {{ domain = "ground", size = 1, solidity = "solid", occupancy = "static" }},
             stats = {{ harvest_range = 1 }},
             pools = {{ health = {{ maximum = 20 }} }},
             resource_carrier = {{
@@ -6700,7 +6979,8 @@ const ARCHER: &str = r#"
 
     define_entity("archer", {
         race = "human",
-        location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
+        location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+        movement = { precedence = 0, jostles = { "own", "ally", "neutral" } },
         stats = {
             speed = "0.3", turn_rate = 30, pivot_rate = 30, weight = 2,
             damage = 6, attack_range = 4, attack_period = 7, damage_point = 3,
@@ -6726,8 +7006,9 @@ const BASE: &str = r#"
 
     define_entity("peasant", {
         race = "human",
-        location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
-        stats = { speed = "0.3", turn_rate = 30, pivot_rate = 30, build_range = 1, harvest_range = 1 },
+        location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+        movement = { precedence = 0, jostles = { "own", "ally", "neutral" } },
+        stats = { weight = 1, speed = "0.3", turn_rate = 30, pivot_rate = 30, build_range = 1, harvest_range = 1 },
         pools = { health = { maximum = 30 } },
         dying = { time = 2 },
         price = { gold = 50 },
@@ -6741,7 +7022,7 @@ const BASE: &str = r#"
 
     define_entity("town_hall", {
         race = "human",
-        location = { domain = "ground", size = { 3, 3 }, solidity = "solid" },
+        location = { domain = "ground", size = { 3, 3 }, solidity = "solid", occupancy = "static" },
         pools = { health = { maximum = 800 } },
         dying = { time = 2 },
         price = { gold = 400 },
@@ -6762,7 +7043,7 @@ const FIELDS: &str = r#"
     define_field("blight", { terrains = LAND, spreads_on = GROUND, decay = "never" })
 
     define_entity("hive", {
-        location = { domain = "ground", size = 2, solidity = "solid" },
+        location = { domain = "ground", size = 2, solidity = "solid", occupancy = "static" },
         pools = { health = { maximum = 100 } },
         rise = { time = 20, pools = { health = "initial" } },
         field_sources = {
@@ -6771,7 +7052,7 @@ const FIELDS: &str = r#"
     })
 
     define_entity("pylon", {
-        location = { domain = "ground", size = 1, solidity = "solid" },
+        location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
         pools = { health = { maximum = 100 } },
         field_sources = {
             { field = "power", area = 6, growth = "instant", while_rising = "nothing", while_disabled = "nothing" },
@@ -6782,7 +7063,7 @@ const FIELDS: &str = r#"
     })
 
     define_entity("gateway", {
-        location = { domain = "ground", size = 2, solidity = "solid" },
+        location = { domain = "ground", size = 2, solidity = "solid", occupancy = "static" },
         pools = { health = { maximum = 100 } },
         field_placement = {
             { requires = "power", of = "own", coverage = "any" },
@@ -6794,7 +7075,8 @@ const FIELDS: &str = r#"
     })
 
     define_entity("zergling", {
-        location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
+        location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+        movement = { precedence = 0, jostles = { "own", "ally", "neutral" } },
         stats = { speed = "0.3", turn_rate = 30, pivot_rate = 30, weight = 1 },
         pools = { health = { maximum = 20 } },
         field_effects = {
@@ -6825,7 +7107,7 @@ fn attacker_with(block: &str) -> String {
         define_domain("ground", {{ layer = GROUND, terrains = "any" }})
 
         define_entity("mortar", {{
-            location = {{ domain = "ground", size = 1, solidity = "solid" }},
+            location = {{ domain = "ground", size = 1, solidity = "solid", occupancy = "static" }},
             stats = {{ damage = 12, attack_range = 6, attack_period = 10, damage_point = 4 }},
             attack = {{ targets = GROUND, {block} }},
         }})
@@ -6844,8 +7126,9 @@ fn morph_transitions_round_trip() {
         define_entity_stat("morph_time", 1)
 
         define_entity("walker", {
-            location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
-            stats = { speed = 1, turn_rate = 30, pivot_rate = 30, morph_time = 20 },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+            movement = { precedence = 0, jostles = { "own", "ally", "neutral" } },
+            stats = { weight = 1, speed = 1, turn_rate = 30, pivot_rate = 30, morph_time = 20 },
             pools = { health = { maximum = 40 }, energy = { maximum = 50 } },
             tags = { "winged" },
             morphs = {
@@ -6864,16 +7147,17 @@ fn morph_transitions_round_trip() {
             },
         })
         define_entity("flier", {
-            location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
-            stats = { speed = 1, turn_rate = 30, pivot_rate = 30 },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+            movement = { precedence = 0, jostles = { "own", "ally", "neutral" } },
+            stats = { weight = 1, speed = 1, turn_rate = 30, pivot_rate = 30 },
             pools = { health = { maximum = 40 } },
         })
         define_entity("chrysalis", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 60 } },
         })
         define_entity("statue", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             pools = { health = { maximum = 100 } },
         })
     "#;
@@ -6927,8 +7211,9 @@ fn unknown_morph_placement_errors() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("walker", {
-            location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
-            stats = { speed = 1, turn_rate = 30, pivot_rate = 30 },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+            movement = { precedence = 0, jostles = { "own", "ally", "neutral" } },
+            stats = { weight = 1, speed = 1, turn_rate = 30, pivot_rate = 30 },
             morphs = {
                 { into = "flier", land_pool_carry = { health = "share" }, time = 20, placement = "hover", cancel = "committed" },
             },
@@ -6950,8 +7235,9 @@ fn unknown_morph_cancel_errors() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("walker", {
-            location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
-            stats = { speed = 1, turn_rate = 30, pivot_rate = 30 },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+            movement = { precedence = 0, jostles = { "own", "ally", "neutral" } },
+            stats = { weight = 1, speed = 1, turn_rate = 30, pivot_rate = 30 },
             morphs = {
                 { into = "flier", land_pool_carry = { health = "share" }, time = 20, placement = "reserve", cancel = "maybe" },
             },
@@ -6973,8 +7259,9 @@ fn morph_time_of_wrong_shape_errors() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("walker", {
-            location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
-            stats = { speed = 1, turn_rate = 30, pivot_rate = 30 },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+            movement = { precedence = 0, jostles = { "own", "ally", "neutral" } },
+            stats = { weight = 1, speed = 1, turn_rate = 30, pivot_rate = 30 },
             morphs = {
                 { into = "flier", land_pool_carry = { health = "share" }, time = "fast", placement = "reserve", cancel = "committed" },
             },
@@ -6996,8 +7283,9 @@ fn unknown_morph_time_stat_errors() {
         local LAND = define_terrain("land")
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity("walker", {
-            location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
-            stats = { speed = 1, turn_rate = 30, pivot_rate = 30 },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+            movement = { precedence = 0, jostles = { "own", "ally", "neutral" } },
+            stats = { weight = 1, speed = 1, turn_rate = 30, pivot_rate = 30 },
             morphs = {
                 { into = "flier", land_pool_carry = { health = "share" }, time = { stat = "bogus" }, placement = "reserve", cancel = "committed" },
             },
@@ -7025,7 +7313,8 @@ fn parses_turret_and_its_mount() {
         })
 
         define_entity("wagon", {
-            location = { domain = "ground", size = { 2, 2 }, radius = "1", solidity = "solid" },
+            location = { domain = "ground", size = { 2, 2 }, solidity = "solid", occupancy = { claim = { radius = "1" } } },
+            movement = { precedence = 0, jostles = { "own", "ally", "neutral" } },
             stats = { speed = "0.3", weight = "2",
                 turn_rate = 30, pivot_rate = 30, aim_rate = 30,
                 damage = 6, attack_range = 4, acquire_range = 6, attack_period = 7, damage_point = 3,
@@ -7050,11 +7339,17 @@ fn parses_turret_and_its_mount() {
         .with_location(
             utils::GROUND_DOMAIN,
             CellSize::new(2, 2),
-            Some(FixedU64::from_str("1").unwrap()),
             Solidity::Solid,
+            Occupancy::Claim(Outline::Circle {
+                radius: FixedU64::from_str("1").unwrap(),
+            }),
             utils::GROUND,
         )
         .with_movement(
+            MovementDef::new(
+                Precedence::Level(Quantity::from(0)),
+                Relations::FRIENDLY | Relation::Neutral,
+            ),
             FixedU64::from_str("0.3").unwrap(),
             FixedU64::from_str("2").unwrap(),
             FixedU64::from_num(30),
@@ -7090,7 +7385,7 @@ fn parses_turret_reading_its_own_stats() {
         })
 
         define_entity("keep", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             stats = { flak_damage = 3,
                 damage = 6, attack_range = 4, acquire_range = 6, attack_period = 7, damage_point = 3,
             },
@@ -7140,7 +7435,7 @@ fn rejects_mount_of_undefined_turret() {
         define_domain("ground", { layer = GROUND, terrains = "any" })
 
         define_entity("wagon", {
-            location = { domain = "ground", size = 1, solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
             stats = {
                 damage = 6, attack_range = 4, acquire_range = 6, attack_period = 7, damage_point = 3,
             },
@@ -7256,7 +7551,7 @@ fn gateway_content(tunnel: &str, gateway: &str, stats: &str) -> String {
         define_tunnel("tunnel", {{ {tunnel} }})
 
         define_entity("burrow", {{
-            location = {{ domain = "ground", size = 1, solidity = "solid" }},
+            location = {{ domain = "ground", size = 1, solidity = "solid", occupancy = "static" }},
             stats = {{ {stats} }},
             pools = {{ health = {{ maximum = 100 }} }},
             train_time = 10,
@@ -7277,4 +7572,22 @@ fn assert_content_error(source: &str, message: &str) {
         matches!(&error, ScriptError::ContentError(m) if m.contains(message)),
         "unexpected error: {error:?}"
     );
+}
+
+/// Content declaring one mover, `walker`, whose `movement` table is
+/// `movement`, beside an entity stat `rank`.
+fn walker_source(movement: &str) -> String {
+    format!(
+        r#"
+        local GROUND = define_layer("ground", {{ level = 1 }})
+        define_terrain("land")
+        define_domain("ground", {{ layer = GROUND, terrains = "any" }})
+        define_entity_stat("rank", 0)
+        define_entity("walker", {{
+            location = {{ domain = "ground", size = 1, solidity = "solid", occupancy = {{ claim = {{ radius = "0.5" }} }} }},
+            movement = {movement},
+            stats = {{ speed = "0.3", turn_rate = 30, pivot_rate = 30, weight = 1, rank = 1 }},
+        }})
+    "#
+    )
 }

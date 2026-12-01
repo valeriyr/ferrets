@@ -25,7 +25,7 @@ use ferrets_content::{
         FieldPlacement, FieldSourceDef, FieldWatch,
     },
     kinds::Kinds,
-    location::Solidity,
+    location::{Occupancy, Outline, Solidity},
     morph::{
         MorphCancel, MorphCourse, MorphInterrupted, MorphPlacement, MorphReason, MorphTransition,
         PoolCarry, RevertCarry, ViaInterrupted,
@@ -2641,8 +2641,8 @@ fn walker_disabled_mid_tick_takes_no_further_step() {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(20))
@@ -2998,8 +2998,8 @@ fn building(name: &str, side: u32, rise_time: u32) -> EntityTypeDef {
         .with_location(
             utils::GROUND_DOMAIN,
             CellSize::new(side, side),
-            None,
             Solidity::Solid,
+            Occupancy::Static,
             utils::GROUND,
         )
         .with_pool(Pool::health(100))
@@ -3472,8 +3472,8 @@ fn field_app_with(slots: Vec<PlayerSlot>) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(40))
@@ -3528,8 +3528,8 @@ fn field_app_with(slots: Vec<PlayerSlot>) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(200)),
@@ -3541,8 +3541,8 @@ fn field_app_with(slots: Vec<PlayerSlot>) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(100))
@@ -3587,8 +3587,8 @@ fn field_app_with(slots: Vec<PlayerSlot>) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(100))
@@ -3618,8 +3618,8 @@ fn field_app_with(slots: Vec<PlayerSlot>) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(20))
@@ -3666,8 +3666,8 @@ fn field_app_with(slots: Vec<PlayerSlot>) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(20)),
@@ -3677,8 +3677,8 @@ fn field_app_with(slots: Vec<PlayerSlot>) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(20))
@@ -3753,8 +3753,8 @@ fn field_app_with(slots: Vec<PlayerSlot>) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(20))
@@ -3776,8 +3776,8 @@ fn field_app_with(slots: Vec<PlayerSlot>) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_rise(4, utils::rise_initial_pools(&[PoolId::HEALTH]))
@@ -4057,8 +4057,8 @@ fn field_app_with(slots: Vec<PlayerSlot>) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_resource_source("crystal", DepletionPolicy::Persist)
@@ -4113,8 +4113,8 @@ fn field_app_with(slots: Vec<PlayerSlot>) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(100))
@@ -4188,11 +4188,14 @@ fn field_app_with(slots: Vec<PlayerSlot>) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::new(2, 2),
-                    Some(FixedU64::ONE),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: FixedU64::ONE,
+                    }),
                     utils::GROUND,
                 )
                 .with_movement(
+                    utils::movement(),
                     utils::fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -4223,8 +4226,8 @@ fn field_app_with(slots: Vec<PlayerSlot>) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::new(3, 3),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(100))

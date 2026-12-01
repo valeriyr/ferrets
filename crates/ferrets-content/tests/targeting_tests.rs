@@ -9,7 +9,7 @@ use ferrets_content::{
     domain::{DomainDef, DomainId},
     entity_type_def::EntityTypeDef,
     layer::LayerLevel,
-    location::Solidity,
+    location::{Occupancy, Solidity},
     registry::ContentRegistry,
     targeting,
     terrains::Terrains,
@@ -208,7 +208,8 @@ fn empty_targetable_panics() {
 
 /// A mover in `domain`, carrying no weapon.
 fn walker(name: &str, domain: DomainId) -> EntityTypeDef {
-    utils::standing(name, domain).with_movement(
+    utils::walking(name, domain).with_movement(
+        utils::movement(),
         FixedU64::ONE,
         FixedU64::ONE,
         FixedU64::from_num(360),
@@ -231,8 +232,8 @@ fn keep() -> EntityTypeDef {
     EntityTypeDef::new("sea_fortress").with_location(
         utils::WATER_DOMAIN,
         CellSize::ONE,
-        None,
         Solidity::Solid,
+        Occupancy::Static,
         utils::WATER | utils::AIR,
     )
 }

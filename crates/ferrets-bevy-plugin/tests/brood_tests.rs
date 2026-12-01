@@ -10,15 +10,21 @@ use ferrets_content::{
     area::Area,
     attack::{AttackDef, Delivery, Slain, Weapon},
     berths::BerthGroup,
-    brood::OrphanFate,
+    brood::{Lingering, OrphanFate},
     build::BuilderAttendance,
     entity_buffs::{EntityBuffDef, Lasting},
     entity_effect::EntityEffect,
     entity_stats::EntityStatId,
     entity_type_def::EntityTypeDef,
     kinds::Kinds,
-    location::Solidity,
+    location::{Occupancy, Solidity},
+    morph::{
+        MorphCancel, MorphCourse, MorphPlacement, MorphReason, MorphTransition, PoolCarry,
+        RevertCarry, ViaInterrupted,
+    },
     pool::Pool,
+    pool_def::PoolId,
+    pool_shift::PoolShift,
     projectile::{Aim, ProjectileDef},
     quantity::Quantity,
     registry::ContentRegistry,
@@ -30,7 +36,7 @@ use ferrets_content::{
     transport::{PassengerConduct, PassengerFate},
     work::{Attachment, BerthStance, CrewLimit, WorkPresence},
 };
-use ferrets_geometry::{cell_pos::CellPos, cell_size::CellSize};
+use ferrets_geometry::{cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize};
 use ferrets_math::{FixedU64, fixed_urect::FixedURect, fixed_uvec2::FixedUVec2};
 use ferrets_nav_grid::layer_mask::LayerMask;
 use ferrets_simulation::{
@@ -2239,8 +2245,8 @@ fn shot_following_broodling_hidden_by_same_batch_is_lost_with_it() {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(20))
@@ -2388,6 +2394,49 @@ fn broodlings_die_when_new_form_has_no_berths() {
     assert_eq!(type_name_of(&app, hatch), "bare_hatch");
     assert_eq!(alive_of_type(&mut app, "grub").len(), 0);
     assert!(app.world().get::<BroodComponent>(hatch).is_none());
+}
+
+#[test]
+fn brood_set_down_by_interim_form_stays_off_ground_change_reserved() {
+    // A 3×3 lair on (10..12, 10..12) seats its two piglets at its southern
+    // foot, on row 13. It changes through a seatless 3×3 shell into a 4×4
+    // great lair reserving its ground. The shell sets the piglets down as the
+    // change begins, after the great lair's 16 cells are held, so neither is
+    // set down on them, and the great lair lands on all 16.
+    let mut app = lair_app();
+    let lair = utils::place(&mut app, "lair", 10, 10, 0);
+    utils::run_ticks(&mut app, 25);
+    assert_eq!(broodlings_of(&app, lair).len(), 2);
+
+    order_morph(&mut app, lair, "great_lair");
+    utils::run_ticks(&mut app, 1);
+    assert_eq!(type_name_of(&app, lair), "lair_shell");
+    let piglets = alive_of_type(&mut app, "piglet");
+    assert_eq!(piglets.len(), 2);
+    let set_down: Vec<CellRect> = piglets
+        .iter()
+        .map(|&piglet| entity_def::location(app.world(), piglet).footprint())
+        .collect();
+    let held_at_start: Vec<CellPos> = {
+        let grid = app.world().resource::<Map>().nav_grid();
+        CellRect::new(CellPos::new(6, 6), CellSize::new(12, 12))
+            .cells()
+            .filter(|&cell| grid.is_statically_occupied(utils::GROUND, cell))
+            .collect()
+    };
+
+    utils::run_ticks(&mut app, 12);
+    assert_eq!(type_name_of(&app, lair), "great_lair");
+    let landed = entity_def::location(app.world(), lair).footprint();
+    assert_eq!(landed.size, CellSize::new(4, 4));
+    assert!(landed.cells().all(|cell| held_at_start.contains(&cell)));
+    for piglet in set_down {
+        assert!(
+            !piglet.intersects(landed),
+            "a piglet was set down on {piglet:?}, inside {landed:?}"
+        );
+    }
+    assert_eq!(alive_of_type(&mut app, "piglet").len(), 2);
 }
 
 //
@@ -2665,4 +2714,71 @@ fn kennel_with_seated_pup_for(slots: Vec<PlayerSlot>) -> (App, Entity) {
     let pup = alive_of_type(&mut app, "pup")[0];
     assert!(entity_def::attached(app.world(), pup));
     (app, pup)
+}
+
+/// [`utils::brood_app`] on the cell model, with a 3×3 `lair` that seats, breeds
+/// and houses two piglets that linger where they are set down, as the linger
+/// pen does, and changes in ten ticks, through a seatless 3×3 `lair_shell`,
+/// into a 4×4 `great_lair`, reserving its ground.
+fn lair_app() -> App {
+    let mut app = utils::brood_app(MovementModel::Cell);
+    let mut registry = app.world_mut().resource_mut::<ContentRegistry>();
+    register_lair(&mut registry);
+    app
+}
+
+/// Registers [`lair_app`]'s lair, its shell and its great lair.
+fn register_lair(registry: &mut ContentRegistry) {
+    let footprint = |name: &str, size: CellSize| {
+        EntityTypeDef::new(name)
+            .with_location(
+                utils::GROUND_DOMAIN,
+                size,
+                Solidity::Solid,
+                Occupancy::Static,
+                utils::GROUND,
+            )
+            .with_pool(Pool::health(300))
+    };
+    let seats = registry
+        .entity("linger_pen")
+        .and_then(|pen| pen.berths.clone())
+        .expect("the linger pen seats its brood");
+    registry.register(
+        footprint("lair", CellSize::new(3, 3))
+            .with_stat(EntityStatId::SUPPLY_PROVIDED, FixedU64::from_num(3))
+            .with_berths(
+                seats
+                    .groups()
+                    .map(|(name, group)| (name.to_string(), group.clone())),
+            )
+            .with_breeder(
+                "piglet",
+                Quantity::from(10),
+                2,
+                0,
+                OrphanFate::Linger(Lingering::Stay),
+            )
+            .with_morphs([MorphTransition::new(
+                "great_lair",
+                MorphCourse::via(
+                    "lair_shell",
+                    [(PoolId::HEALTH, PoolCarry::Shift(PoolShift::Share))],
+                    ViaInterrupted::reverts([(
+                        PoolId::HEALTH,
+                        RevertCarry::Carry(PoolCarry::Shift(PoolShift::Share)),
+                    )]),
+                ),
+                Quantity::from(10),
+                MorphPlacement::Reserve,
+                MorphCancel::Refundable,
+                MorphReason::Change,
+                Vec::new(),
+                Vec::new(),
+                [(PoolId::HEALTH, PoolCarry::Shift(PoolShift::Share))],
+            )]),
+    );
+    registry.register(footprint("lair_shell", CellSize::new(3, 3)));
+    registry.register(footprint("great_lair", CellSize::new(4, 4)));
+    registry.validate();
 }

@@ -13,7 +13,7 @@ use ferrets_content::{
     entity_type_def::EntityTypeDef,
     field::{FieldDecay, FieldDef, FieldPlacement},
     kinds::Kinds,
-    location::Solidity,
+    location::{Occupancy, Outline, Solidity},
     pool::Pool,
     pool_def::PoolId,
     registry::ContentRegistry,
@@ -45,7 +45,7 @@ use ferrets_simulation::{
         damage,
         orders::{self, Refusal},
     },
-    ground,
+    ground::{self, Posture},
     map::Map,
     movement_model::MovementModel,
     order::{AttackTarget, BuildTask, MoveGoal, Order},
@@ -891,46 +891,13 @@ fn site_of_mover_form_asks_off_only_bodies_its_claims_meet() {
     // soldier rests on (11, 11), its claim on the site; another at
     // (10.5, 9.55) holds (10, 9), its body reaching 0.05 onto the site, its
     // middle √(0.5² + 1.45²) ≈ 1.53 from the depot's, past the 1 + 0.5 = 1.5
-    // the circles touch at. A placement on the claim plane measures bodies by
-    // their claims: the first is asked off on the eleventh tick, the second
+    // the circles touch at. A placement on the claim plane measures the idle
+    // own bodies it may clear by their claims: the first is asked off on the
+    // eleventh tick, the second
     // never, and the site goes up on the twelfth. The second keeps its place
     // while the depot rises (a rising body takes no spacing), then drifts to
     // the idle spacing once it stands.
-    let mut app = utils::dry_orders_app(MovementModel::Continuous, &[], |registry, _| {
-        let depot = registry
-            .entity("depot")
-            .expect("the orders content declares a depot")
-            .clone();
-        let location = depot.location.expect("a depot stands somewhere");
-        let mut rolling = depot
-            .with_location(
-                location.domain(),
-                location.size(),
-                Some(FixedU64::ONE),
-                location.solidity(),
-                location.occupies(),
-            )
-            .with_movement(
-                utils::fixed("0.5"),
-                FixedU64::ONE,
-                FixedU64::from_num(360),
-                FixedU64::from_num(360),
-            );
-        rolling.name = "rolling_depot".to_string();
-        registry.register(rolling);
-        let mut wheelwright = registry
-            .entity("mason")
-            .expect("the orders content declares a mason")
-            .clone()
-            .with_builder(
-                ["rolling_depot"],
-                BuilderAttendance::Crew(WorkPresence::Present {
-                    crew: CrewLimit::ONE,
-                }),
-            );
-        wheelwright.name = "wheelwright".to_string();
-        registry.register(wheelwright);
-    });
+    let mut app = rolling_depot_app();
     let (_, builder_id) = utils::create_owned(&mut app, "wheelwright", 15, 10, 0);
     let (inside, _) = utils::create_owned(&mut app, "soldier", 11, 11, 0);
     let (lying, _) = utils::create_owned(&mut app, "soldier", 10, 8, 0);
@@ -991,6 +958,38 @@ fn builder_lying_past_its_claim_onto_site_steps_off_it() {
 }
 
 #[test]
+fn builder_whose_circle_alone_lies_over_claim_plane_site_steps_off_it() {
+    // Under the continuous model the wheelwright rests with its middle at
+    // (9.9, 10.5): it claims (9, 10), off the rolling depot's (10..11,
+    // 10..11), but its circle of 0.5 lies √(1.1² + 0.5²) ≈ 1.21 from the
+    // depot's middle (11, 11), inside the 1 + 0.5 = 1.5 the circles touch at.
+    // A body at work stays where a placement may not clear it, so the depot
+    // measures it by its circle: it is in its own site's way, steps back onto
+    // (9, 10) on the fourth tick, its middle (9.5, 10.5) then
+    // √(1.5² + 0.5²) ≈ 1.58 from the depot's, past the 1.5 the circles touch
+    // at, and the depot goes up on the fifth.
+    let mut app = rolling_depot_app();
+    let (builder, builder_id) = utils::create_owned(&mut app, "wheelwright", 8, 10, 0);
+    utils::walk_onto(&mut app, builder, utils::point("9.9", "10.5"), 10);
+    utils::grant_gold(&mut app, 80);
+
+    utils::push_command(
+        &mut app,
+        PlayerCommand::BuildEntity {
+            builder: builder_id,
+            type_name: "rolling_depot".into(),
+            anchor: utils::cell(10, 10),
+            flush: true,
+        },
+    );
+    utils::run_ticks(&mut app, 4);
+    assert_eq!(utils::position_of(app.world(), builder), utils::pos(9, 10));
+    assert_eq!(utils::count_of_type(app.world_mut(), "rolling_depot"), 0);
+    utils::run_ticks(&mut app, 1);
+    assert_eq!(utils::count_of_type(app.world_mut(), "rolling_depot"), 1);
+}
+
+#[test]
 fn builder_that_never_walks_standing_on_site_gives_up() {
     // A rooted mason works in the open on (10, 10), inside the depot it is
     // told to raise: it cannot step off, so the order is refused for want of
@@ -1010,6 +1009,76 @@ fn builder_that_never_walks_standing_on_site_gives_up() {
     utils::run_ticks(&mut app, utils::APPLY);
 
     assert_eq!(utils::count_of_type(app.world_mut(), "depot"), 0);
+    assert_eq!(utils::gold(app.world_mut()), 80);
+    assert!(utils::order_queue_is_empty(app.world_mut(), mason));
+}
+
+#[test]
+fn builder_that_never_walks_holding_static_cell_of_claim_plane_site_gives_up() {
+    // Under the continuous model a rooted mason, a static solid 1×1 that
+    // never walks, works in the open on (10, 10), inside a dome ordered at
+    // (10, 10): a claim-plane circle of radius 2.1 spanning ⌈4.2⌉ = 5 cells a
+    // side, around (12.5, 12.5). The mason's box lies √(1.5² + 1.5²) ≈ 2.121
+    // from the dome's middle, just off its circle, but its static cell lies
+    // under the dome's footprint, which keeps the dome off: it cannot step
+    // off, so the order is refused for want of room, with nothing raised or
+    // paid.
+    let mut app = utils::dry_orders_app(MovementModel::Continuous, &[], |registry, _| {
+        registry.register(
+            EntityTypeDef::new("dome")
+                .with_location(
+                    utils::GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: utils::fixed("2.1"),
+                    }),
+                    utils::GROUND,
+                )
+                .with_price([("gold", 10)])
+                .with_rise(4, Vec::new()),
+        );
+        registry.register(
+            EntityTypeDef::new("rooted_mason")
+                .with_location(
+                    utils::GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    utils::GROUND,
+                )
+                .with_pool(Pool::health(20))
+                .with_stat(EntityStatId::BUILD_RANGE, FixedU64::ONE)
+                .with_builder(
+                    ["dome"],
+                    BuilderAttendance::Crew(WorkPresence::Present {
+                        crew: CrewLimit::ONE,
+                    }),
+                ),
+        );
+    });
+    let (mason, mason_id) = utils::create_owned(&mut app, "rooted_mason", 10, 10, 0);
+    utils::grant_gold(&mut app, 80);
+    let order = Order::Build {
+        task: BuildTask::found("dome", utils::cell(10, 10)),
+    };
+    assert_eq!(
+        orders::can_start(app.world(), mason, &order),
+        Err(Refusal::NoRoom)
+    );
+
+    utils::push_command(
+        &mut app,
+        PlayerCommand::BuildEntity {
+            builder: mason_id,
+            type_name: "dome".into(),
+            anchor: utils::cell(10, 10),
+            flush: true,
+        },
+    );
+    utils::run_ticks(&mut app, utils::APPLY);
+
+    assert_eq!(utils::count_of_type(app.world_mut(), "dome"), 0);
     assert_eq!(utils::gold(app.world_mut()), 80);
     assert!(utils::order_queue_is_empty(app.world_mut(), mason));
 }
@@ -1457,8 +1526,9 @@ fn worker_coming_out_of_finished_site_has_idle_allies_make_way() {
     // (13, 10) to (19, 10), and another takes (12, 10) once the worker is in,
     // so when the depot stands on the ninth tick every cell the worker could
     // come out on within the search is held, (20, 10) lying beyond it. Waiting
-    // off the map, it has the soldiers asked aside, and comes out on (19, 10)
-    // on the eleventh tick.
+    // off the map, it has the soldiers asked aside. A soldier stepping off
+    // its cell still lies over it until its step ends, so the worker waits
+    // through the steps and comes out on (12, 10) on the eighteenth tick.
     let mut app = utils::orders_app();
     utils::set_all_cells_statically_occupied(app.world_mut(), true);
     {
@@ -1483,9 +1553,11 @@ fn worker_coming_out_of_finished_site_has_idle_allies_make_way() {
     utils::run_ticks(&mut app, 6);
     assert_eq!(rising(app.world_mut()), 0);
     assert!(entity_def::hidden(app.world(), worker));
+    utils::run_ticks(&mut app, 7);
+    assert!(entity_def::hidden(app.world(), worker));
     utils::run_ticks(&mut app, 1);
     assert!(!entity_def::hidden(app.world(), worker));
-    assert_eq!(utils::anchor_of(app.world(), worker), CellPos::new(19, 10));
+    assert_eq!(utils::anchor_of(app.world(), worker), CellPos::new(12, 10));
 }
 
 #[test]
@@ -2472,16 +2544,26 @@ fn static_footprint_is_not_raised_over_underfoot_walker_lying_past_its_cell() {
         registry.register(utils::walker("scuttler", dry).with_location(
             dry,
             CellSize::ONE,
-            Some(utils::fixed("0.5")),
             Solidity::Underfoot,
+            Occupancy::Claim(Outline::Circle {
+                radius: utils::fixed("0.5"),
+            }),
             utils::GROUND,
         ));
     });
     let (scuttler, _) = utils::create_owned(&mut app, "scuttler", 9, 10, 0);
     utils::walk_onto(&mut app, scuttler, utils::point("9.8", "10.5"), 10);
     let world = app.world();
-    let depot = utils::form_named(world, "depot");
-    let raised_at = |x| ground::can_place(world, utils::cell(x, 10), depot, &[], &[]);
+    let site = utils::newcomer(world, "depot", Some(0), Posture::Fixed);
+    let raised_at = |x| {
+        ground::can_place(
+            world,
+            utils::anchored(world, site, utils::cell(x, 10)),
+            site,
+            &[],
+            &[],
+        )
+    };
 
     assert!(!raised_at(10));
     assert!(raised_at(11));
@@ -2499,15 +2581,25 @@ fn static_footprint_measures_wide_mover_by_its_circle() {
         registry.register(utils::walker("hulk", dry).with_location(
             dry,
             CellSize::new(3, 3),
-            Some(utils::fixed("0.5")),
             Solidity::Solid,
+            Occupancy::Claim(Outline::Circle {
+                radius: utils::fixed("0.5"),
+            }),
             utils::GROUND,
         ));
     });
     utils::create_owned(&mut app, "hulk", 5, 5, 0);
     let world = app.world();
-    let depot = utils::form_named(world, "depot");
-    let raised_at = |x, y| ground::can_place(world, utils::cell(x, y), depot, &[], &[]);
+    let site = utils::newcomer(world, "depot", Some(0), Posture::Fixed);
+    let raised_at = |x, y| {
+        ground::can_place(
+            world,
+            utils::anchored(world, site, utils::cell(x, y)),
+            site,
+            &[],
+            &[],
+        )
+    };
 
     assert!(raised_at(6, 6));
     assert!(!raised_at(4, 4));
@@ -2623,16 +2715,30 @@ fn building_is_refused_on_terrain_its_domain_does_not_take() {
 #[test]
 fn build_off_map_or_wider_than_map_is_refused() {
     // The map is 32 cells across: a hut anchored at (40, 10) lies off it, and a
-    // 40×40 colossus hall has no place on it anywhere. The bricklayer takes no
-    // order for either and the 50 gold stays put.
+    // 40×40 colossus hall has no place on it anywhere, so the bricklayer takes
+    // no order for either; a 2×2 lodge anchored at (31, 10), its anchor on the
+    // map, reaches column 32 past its edge, so the founding it walks to finds
+    // no place and ends. The 50 gold stays put.
     let mut app = utils::dry_orders_app(MovementModel::Cell, &[], |registry, _| {
         registry.register(
             EntityTypeDef::new("hut")
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
+                    utils::GROUND,
+                )
+                .with_price([("gold", 10)])
+                .with_rise(4, Vec::new()),
+        );
+        registry.register(
+            EntityTypeDef::new("lodge")
+                .with_location(
+                    utils::GROUND_DOMAIN,
+                    CellSize::new(2, 2),
+                    Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_price([("gold", 10)])
@@ -2643,8 +2749,8 @@ fn build_off_map_or_wider_than_map_is_refused() {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::new(40, 40),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_price([("gold", 50)])
@@ -2654,7 +2760,10 @@ fn build_off_map_or_wider_than_map_is_refused() {
             .entity("sylph")
             .expect("the orders content declares a sylph")
             .clone()
-            .with_builder(["hut", "colossus_hall"], BuilderAttendance::Unattended);
+            .with_builder(
+                ["hut", "lodge", "colossus_hall"],
+                BuilderAttendance::Unattended,
+            );
         bricklayer.name = "bricklayer".to_string();
         registry.register(bricklayer);
     });
@@ -2663,6 +2772,7 @@ fn build_off_map_or_wider_than_map_is_refused() {
 
     for (type_name, anchor) in [
         ("hut", CellPos::new(40, 10)),
+        ("lodge", CellPos::new(31, 10)),
         ("colossus_hall", CellPos::new(0, 0)),
     ] {
         utils::push_command(
@@ -2674,7 +2784,7 @@ fn build_off_map_or_wider_than_map_is_refused() {
                 flush: true,
             },
         );
-        utils::run_ticks(&mut app, 10);
+        utils::run_ticks(&mut app, 200);
 
         assert!(
             utils::order_queue_is_empty(app.world(), bricklayer),
@@ -2684,6 +2794,49 @@ fn build_off_map_or_wider_than_map_is_refused() {
     }
 }
 
+#[test]
+fn builder_standing_on_site_past_map_edge_is_refused() {
+    // The bricklayer stands on (31, 10), the anchor of a 2×2 lodge whose
+    // footprint reaches column 32 past the 32-wide map: the founding finds no
+    // place and ends, and the 50 gold stays put.
+    let mut app = utils::dry_orders_app(MovementModel::Cell, &[], |registry, _| {
+        registry.register(
+            EntityTypeDef::new("lodge")
+                .with_location(
+                    utils::GROUND_DOMAIN,
+                    CellSize::new(2, 2),
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    utils::GROUND,
+                )
+                .with_price([("gold", 10)])
+                .with_rise(4, Vec::new()),
+        );
+        let mut bricklayer = registry
+            .entity("sylph")
+            .expect("the orders content declares a sylph")
+            .clone()
+            .with_builder(["lodge"], BuilderAttendance::Unattended);
+        bricklayer.name = "bricklayer".to_string();
+        registry.register(bricklayer);
+    });
+    let (bricklayer, bricklayer_id) = utils::create_owned(&mut app, "bricklayer", 31, 10, 0);
+    utils::grant_gold(&mut app, 50);
+
+    utils::push_command(
+        &mut app,
+        PlayerCommand::BuildEntity {
+            builder: bricklayer_id,
+            type_name: "lodge".into(),
+            anchor: CellPos::new(31, 10),
+            flush: true,
+        },
+    );
+    utils::run_ticks(&mut app, 200);
+
+    assert!(utils::order_queue_is_empty(app.world(), bricklayer));
+    assert_eq!(utils::gold(app.world()), 50);
+}
 //
 // ─── Builders that never walk ─────────────────────────────────────────────────
 //
@@ -2848,7 +3001,19 @@ fn builders_app() -> App {
             )))
         };
         let walking = |def: EntityTypeDef| {
-            def.with_movement(
+            let location = def.location.expect("a builder stands somewhere");
+            def.with_location(
+                location.domain(),
+                location.size(),
+                location.solidity(),
+                Occupancy::Claim(match location.occupancy() {
+                    Occupancy::Claim(outline) => outline,
+                    Occupancy::Static => Outline::Cells,
+                }),
+                location.occupies(),
+            )
+            .with_movement(
+                utils::movement(),
                 utils::fixed("0.5"),
                 FixedU64::ONE,
                 FixedU64::from_num(360),
@@ -2860,8 +3025,8 @@ fn builders_app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::new(size, size),
-                    None,
                     solidity,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(20))
@@ -2905,8 +3070,8 @@ fn builders_app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Underfoot,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(20))
@@ -3020,8 +3185,8 @@ fn solidity_app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Underfoot,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(20)),
@@ -3031,8 +3196,8 @@ fn solidity_app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Passable,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(20)),
@@ -3044,8 +3209,8 @@ fn solidity_app() -> App {
                 .with_location(
                     utils::AIR_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Underfoot,
+                    Occupancy::Static,
                     utils::AIR,
                 )
                 .with_pool(Pool::health(20)),
@@ -3240,4 +3405,48 @@ fn rising(world: &mut World) -> usize {
         .query_filtered::<&EntityInfoComponent, With<RisingComponent>>()
         .iter(world)
         .count()
+}
+
+/// [`utils::dry_orders_app`] on the continuous model with a `rolling_depot` —
+/// the depot as a mover of radius 1 on the claim plane — and a `wheelwright`,
+/// a mason that raises it working in the open.
+fn rolling_depot_app() -> App {
+    utils::dry_orders_app(MovementModel::Continuous, &[], |registry, _| {
+        let depot = registry
+            .entity("depot")
+            .expect("the orders content declares a depot")
+            .clone();
+        let location = depot.location.expect("a depot stands somewhere");
+        let mut rolling = depot
+            .with_location(
+                location.domain(),
+                location.size(),
+                location.solidity(),
+                Occupancy::Claim(Outline::Circle {
+                    radius: FixedU64::ONE,
+                }),
+                location.occupies(),
+            )
+            .with_movement(
+                utils::movement(),
+                utils::fixed("0.5"),
+                FixedU64::ONE,
+                FixedU64::from_num(360),
+                FixedU64::from_num(360),
+            );
+        rolling.name = "rolling_depot".to_string();
+        registry.register(rolling);
+        let mut wheelwright = registry
+            .entity("mason")
+            .expect("the orders content declares a mason")
+            .clone()
+            .with_builder(
+                ["rolling_depot"],
+                BuilderAttendance::Crew(WorkPresence::Present {
+                    crew: CrewLimit::ONE,
+                }),
+            );
+        wheelwright.name = "wheelwright".to_string();
+        registry.register(wheelwright);
+    })
 }

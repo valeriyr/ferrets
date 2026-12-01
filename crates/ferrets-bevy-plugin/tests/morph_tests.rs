@@ -10,17 +10,19 @@ use ferrets_content::{
     attack::Slain,
     cost::Cost,
     entity_type_def::EntityTypeDef,
-    location::Solidity,
+    location::{Occupancy, Outline, Solidity},
     morph::{
         MorphCancel, MorphCourse, MorphInterrupted, MorphPlacement, MorphReason, MorphTransition,
-        PoolCarry,
+        PoolCarry, RevertCarry, ViaInterrupted,
     },
+    movement::{MovementDef, Precedence},
     pool::Pool,
     pool_def::PoolId,
     pool_shift::PoolShift,
     price,
     quantity::Quantity,
     registry::ContentRegistry,
+    relation::Relation,
 };
 use ferrets_geometry::{
     cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize, projection::Projection,
@@ -44,7 +46,7 @@ use ferrets_simulation::{
     },
     entity_def,
     game_loop::damage,
-    ground,
+    ground::{self, Posture},
     map::Map,
     movement_model::MovementModel,
     order::{MoveGoal, Order},
@@ -92,11 +94,11 @@ fn growth_asks_idle_ally_off_its_ground_and_waits_for_it() {
     let (bystander, _) = utils::create_owned(&mut app, "whelp", 11, 11, 0);
 
     // Asked off on the first tick, the bystander crosses to (12, 11), the
-    // nearest cell clear of the giant; the change begins the next tick, once
-    // the crossing has left the ground, and its ten ticks land it on the
-    // twelfth.
+    // nearest cell clear of the giant; the change begins on the third tick,
+    // once the crossing has ended and left the ground, and its ten ticks land
+    // it on the thirteenth.
     utils::order_morph(&mut app, whelp, "giant");
-    utils::run_ticks(&mut app, 11);
+    utils::run_ticks(&mut app, 12);
     assert_eq!(type_name_of(&app, whelp), "whelp");
     utils::run_ticks(&mut app, 1);
 
@@ -123,12 +125,12 @@ fn change_ordered_over_idle_ally_is_accepted_and_lands() {
             flush: true,
         },
     );
-    // The command lands on the third tick; waiting a tick on the bystander,
-    // the change begins on the fourth and its ten ticks land it on the
-    // fourteenth.
+    // The command lands on the third tick; waiting two ticks on the
+    // bystander's crossing, the change begins on the fifth and its ten ticks
+    // land it on the fifteenth.
     utils::run_ticks(&mut app, utils::APPLY);
     assert!(!utils::order_queue_is_empty(app.world_mut(), whelp));
-    utils::run_ticks(&mut app, 10);
+    utils::run_ticks(&mut app, 11);
     assert_eq!(type_name_of(&app, whelp), "whelp");
     utils::run_ticks(&mut app, 1);
     assert_eq!(type_name_of(&app, whelp), "giant");
@@ -141,9 +143,11 @@ fn change_into_mover_form_asks_off_only_bodies_its_claims_meet() {
     // (11, 11), its claim on the ground; another with its middle at
     // (12.25, 10.5) holds (12, 10), its body reaching 0.25 onto it, its
     // circle √(0.75² + 1²) − 1 = 0.25 from the first's, the idle spacing. A
-    // placement on the claim plane measures bodies by their claims: the first
-    // is asked off on the first tick, the second never — it drifts only to
-    // keep the idle spacing from the first once that one rests.
+    // placement on the claim plane measures the idle own bodies it may clear
+    // by their claims: the first is asked off on the first tick, the second
+    // never. The changing whelp
+    // meets contact with the giant's circle, 1.5 + 0.5 = 2 from its middle at
+    // (10.5, 10.5), so the second, 1.75 away, is pushed out to 12.5.
     let mut app = utils::morph_app(MovementModel::Continuous);
     let (whelp, _) = utils::create_owned(&mut app, "whelp", 10, 10, 0);
     let (inside, _) = utils::create_owned(&mut app, "whelp", 11, 11, 0);
@@ -160,10 +164,320 @@ fn change_into_mover_form_asks_off_only_bodies_its_claims_meet() {
     utils::run_ticks(&mut app, 3);
     assert_eq!(utils::move_goal(&app, lying), None);
     assert!(utils::order_queue_is_empty(app.world_mut(), lying));
-    // Drifted from (12.25, 10.5) away from the first whelp, to the bit.
     assert_eq!(
         utils::position_of(app.world_mut(), lying),
-        utils::position_bits(0xc_3931_bda4, 0xa_64c6_f693)
+        utils::point("12.5", "10.5")
+    );
+}
+
+#[test]
+fn reserving_change_is_refused_where_body_it_may_not_clear_lies_over_its_ground() {
+    // As above, the whelp grows into a giant on (9..11, 9..11) around
+    // (10.5, 10.5), its circle reaching 10.5 + 1.5 = 12. An idle whelp of
+    // player 1's with its middle at (12.25, 10.5) claims (12, 10) alone, but
+    // its circle reaches 12.25 − 0.5 = 11.75, 0.25 over the footprint and the
+    // giant's circle. A placement may not clear an enemy, so it is measured by
+    // its true shape: the change never begins, and the enemy is never pushed.
+    let mut app = two_sided_morph_app(MovementModel::Continuous);
+    let (whelp, _) = utils::create_owned(&mut app, "whelp", 10, 10, 0);
+    let (enemy, _) = utils::create_owned(&mut app, "whelp", 14, 10, 1);
+    utils::walk_onto(&mut app, enemy, utils::point("12.25", "10.5"), 20);
+
+    utils::order_morph(&mut app, whelp, "giant");
+    utils::run_ticks(&mut app, 20);
+    assert_eq!(type_name_of(&app, whelp), "whelp");
+    assert!(utils::order_queue_is_empty(app.world_mut(), whelp));
+    assert_eq!(
+        utils::position_of(app.world_mut(), enemy),
+        utils::point("12.25", "10.5")
+    );
+}
+
+#[test]
+fn reserving_change_measures_body_by_destination_circle_past_its_footprint() {
+    // A whelp with its middle at (10.75, 10.5) grows into a giant of radius
+    // 1.5 there: its footprint the 3×3 cells from (9, 9), its circle reaching
+    // 10.75 + 1.5 = 12.25 into column 12. An idle whelp of player 1's with its
+    // middle at (12.7, 10.5) claims (12, 10) and lies over the cells from 12
+    // alone, off the footprint, but its circle reaches 12.7 − 0.5 = 12.2,
+    // 0.05 inside the giant's: the change never begins.
+    let mut app = two_sided_morph_app(MovementModel::Continuous);
+    let (whelp, _) = utils::create_owned(&mut app, "whelp", 10, 10, 0);
+    utils::move_body(&mut app, whelp, utils::point("10.75", "10.5"));
+    let (enemy, _) = utils::create_owned(&mut app, "whelp", 14, 10, 1);
+    utils::walk_onto(&mut app, enemy, utils::point("12.7", "10.5"), 20);
+
+    utils::order_morph(&mut app, whelp, "giant");
+    utils::run_ticks(&mut app, 20);
+    assert_eq!(type_name_of(&app, whelp), "whelp");
+    assert_eq!(
+        utils::position_of(app.world_mut(), enemy),
+        utils::point("12.7", "10.5")
+    );
+}
+
+#[test]
+fn reserving_change_takes_cell_enemy_claims_where_circles_miss() {
+    // A whelp with its middle at (10.99, 10.5) grows into a giant of radius
+    // 1.5 there: its footprint the 3×3 cells from round(9.49) = 9 and
+    // round(9) = 9, its circle around the whelp's middle. An idle whelp of
+    // player 1's with its middle at (9.4, 9.1) claims the footprint's corner
+    // (9, 9), but its circle lies √(1.59² + 1.4²) ≈ 2.12 from the giant's
+    // middle, past 1.5 + 0.5 = 2. A placement may not clear an enemy, so it is
+    // measured by its true shape and refuses nothing: the ground is reserved
+    // around the enemy's claim, the giant lands, and the enemy is never
+    // pushed.
+    let mut app = two_sided_morph_app(MovementModel::Continuous);
+    let (whelp, _) = utils::create_owned(&mut app, "whelp", 10, 10, 0);
+    utils::move_body(&mut app, whelp, utils::point("10.99", "10.5"));
+    let (enemy, _) = utils::create_owned(&mut app, "whelp", 6, 6, 1);
+    utils::walk_onto(&mut app, enemy, utils::point("9.4", "9.1"), 20);
+
+    utils::order_morph(&mut app, whelp, "giant");
+    utils::run_ticks(&mut app, 20);
+    assert_eq!(type_name_of(&app, whelp), "giant");
+    assert_eq!(
+        utils::position_of(app.world_mut(), enemy),
+        utils::point("9.4", "9.1")
+    );
+}
+
+#[test]
+fn change_of_radius_alone_is_judged_where_it_lands() {
+    // A sapling of radius 0.6 at (10, 10) grows into an oak of radius 0.95
+    // there, both spanning 2×2 cells, both on the claim plane over the same
+    // ground. An idle whelp of player 1's with its middle at (11.4, 10)
+    // stands 1.4 off: clear of the sapling's 0.6 + 0.5 = 1.1, but 0.05
+    // inside the oak's 0.95 + 0.5 = 1.45. The oak is judged like any other
+    // placement, and a placement may not clear an enemy: the sapling stays a
+    // sapling and the enemy is never pushed.
+    let mut app = two_sided_morph_app(MovementModel::Continuous);
+    {
+        let mut registry = app.world_mut().resource_mut::<ContentRegistry>();
+        let whelp = registry
+            .entity("whelp")
+            .expect("the morph content declares a whelp")
+            .clone();
+        for (name, radius, changes) in [
+            (
+                "sapling",
+                "0.6",
+                vec![change("oak", MorphPlacement::Revalidate, Vec::new())],
+            ),
+            ("oak", "0.95", Vec::new()),
+        ] {
+            let mut tree = whelp
+                .clone()
+                .with_location(
+                    utils::GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: utils::fixed(radius),
+                    }),
+                    utils::GROUND,
+                )
+                .with_morphs(changes);
+            tree.name = name.to_string();
+            registry.register(tree);
+        }
+    }
+    app.world_mut().resource_scope(|world, mut map: Mut<Map>| {
+        map.serve_movers(world.resource::<ContentRegistry>());
+    });
+    let (sapling, _) = utils::create_owned(&mut app, "sapling", 10, 10, 0);
+    utils::move_body(&mut app, sapling, utils::point("10", "10"));
+    let (enemy, _) = utils::create_owned(&mut app, "whelp", 14, 10, 1);
+    utils::walk_onto(&mut app, enemy, utils::point("11.4", "10"), 20);
+
+    utils::order_morph(&mut app, sapling, "oak");
+    utils::run_ticks(&mut app, 20);
+    assert_eq!(type_name_of(&app, sapling), "sapling");
+    assert_eq!(
+        utils::position_of(app.world_mut(), enemy),
+        utils::point("11.4", "10")
+    );
+}
+
+#[test]
+fn canceled_change_sets_own_body_down_clear_of_circle_it_returns_to() {
+    // A bulb of radius 1 with its middle at (6.4, 7) changes through a seed of
+    // radius 0.55, both spanning 2×2 cells: its footprint from round(5.4) = 5
+    // and 6, its circle reaching 6.4 + 1 = 7.4, 0.4 past the footprint. While
+    // it wears the seed, an own idle soldier of radius 0.4 walks to
+    // (7.7, 7), its claim on (7, 7) off the footprint, its circle from 7.3.
+    // Neither jostles its own side's bodies, so the bulb going back meets the
+    // soldier by true shape, 0.1 inside its circle; the soldier may be
+    // cleared, so it is set down clear of every cell the circle spans
+    // (columns 5 to 7), on (8, 6) around (8.5, 6.5), and the bulb goes back.
+    let mut app = utils::morph_app(MovementModel::Continuous);
+    {
+        let mut registry = app.world_mut().resource_mut::<ContentRegistry>();
+        let whelp = registry
+            .entity("whelp")
+            .expect("the morph content declares a whelp")
+            .clone();
+        let enemies_only =
+            MovementDef::new(Precedence::Level(Quantity::from(0)), Relation::Enemy.into());
+        let circled = |name: &str, radius: &str| {
+            let mut def = whelp.clone().with_location(
+                utils::GROUND_DOMAIN,
+                CellSize::ONE,
+                Solidity::Solid,
+                Occupancy::Claim(Outline::Circle {
+                    radius: utils::fixed(radius),
+                }),
+                utils::GROUND,
+            );
+            def.name = name.to_string();
+            def.movement = Some(enemies_only);
+            def
+        };
+        registry.register(circled("bulb", "1").with_morphs([MorphTransition::new(
+            "flower",
+            MorphCourse::via(
+                "seed",
+                [(PoolId::HEALTH, PoolCarry::Shift(PoolShift::Share))],
+                ViaInterrupted::reverts([(
+                    PoolId::HEALTH,
+                    RevertCarry::Carry(PoolCarry::Shift(PoolShift::Share)),
+                )]),
+            ),
+            Quantity::from(50),
+            MorphPlacement::Revalidate,
+            MorphCancel::Refundable,
+            MorphReason::Change,
+            Vec::new(),
+            Vec::new(),
+            [(PoolId::HEALTH, PoolCarry::Shift(PoolShift::Share))],
+        )]));
+        registry.register(circled("seed", "0.55").with_morphs([]));
+        registry.register(circled("flower", "1").with_morphs([]));
+        registry.register(circled("soldier", "0.4").with_morphs([]));
+    }
+    app.world_mut().resource_scope(|world, mut map: Mut<Map>| {
+        map.serve_movers(world.resource::<ContentRegistry>());
+    });
+    let (bulb, bulb_id) = utils::create_owned(&mut app, "bulb", 6, 6, 0);
+    utils::move_body(&mut app, bulb, utils::point("6.4", "7"));
+    let (soldier, _) = utils::create_owned(&mut app, "soldier", 12, 7, 0);
+
+    utils::order_morph(&mut app, bulb, "flower");
+    utils::run_ticks(&mut app, 2);
+    assert_eq!(type_name_of(&app, bulb), "seed");
+    utils::walk_onto(&mut app, soldier, utils::point("7.7", "7"), 40);
+    utils::push_command(&mut app, PlayerCommand::CancelMorph { entity: bulb_id });
+    utils::run_ticks(&mut app, utils::APPLY);
+
+    assert_eq!(type_name_of(&app, bulb), "bulb");
+    assert_eq!(
+        utils::position_of(app.world_mut(), soldier),
+        utils::point("8.5", "6.5")
+    );
+}
+
+#[test]
+fn change_of_radius_alone_on_cell_map_holds_ground_as_before() {
+    // On a cell map a radius is never read: a pup of radius 0.4 on (5, 5)
+    // changing into a hound of radius 0.45 is the same 1×1 box, so it holds
+    // the ground as the pup did and lands unjudged. A walker of player 1's
+    // cutting the corner from (6, 5) to (5, 6) spans (5..=6, 5..=6) over the
+    // pup's cell while it crosses; begun at every tick of its walk, the
+    // change lands each time.
+    for begun_after in 0..8 {
+        assert_eq!(
+            changed_beside_walker_cutting_corner(begun_after),
+            "hound",
+            "begun after {begun_after} ticks"
+        );
+    }
+}
+
+#[test]
+fn reserving_change_is_refused_where_ground_reserved_beside_overlaps_its_circle() {
+    // Two keepers grow into titans of radius 1, each around its own middle.
+    // The first, at (10.9, 10.5), reserves cells from round(9.9) = 10, its
+    // circle reaching 11.9. The second, at (12.6, 10.5), would reserve cells
+    // from round(11.6) = 12, clear of the first's, but its circle would reach
+    // back to 11.6, 0.3 inside the first's: reserved ground is a fixed body,
+    // so its change never begins. Its keeper's own circle of 0.5 lies
+    // 12.6 − 10.9 = 1.7 > 1 + 0.5 from the first's reservation, and 1.7 > 0.5
+    // + 0.5 from the first keeper.
+    let mut app = titan_app();
+    let (first, _) = utils::create_owned(&mut app, "keeper", 10, 10, 0);
+    utils::move_body(&mut app, first, utils::point("10.9", "10.5"));
+    let (second, _) = utils::create_owned(&mut app, "keeper", 13, 10, 0);
+    utils::move_body(&mut app, second, utils::point("12.6", "10.5"));
+    utils::order_morph(&mut app, first, "titan");
+    utils::run_ticks(&mut app, 1);
+
+    utils::order_morph(&mut app, second, "titan");
+    utils::run_ticks(&mut app, 20);
+    assert_eq!(type_name_of(&app, second), "keeper");
+    assert!(utils::order_queue_is_empty(app.world_mut(), second));
+}
+
+#[test]
+fn reserving_change_goes_ahead_where_ground_reserved_beside_misses_its_circle() {
+    // As above, but the second keeper stands a cell further, at (13.6, 10.5):
+    // its titan's circle would reach back to 12.6, 0.7 clear of the first's
+    // reaching 11.9, so both change.
+    let mut app = titan_app();
+    let (first, _) = utils::create_owned(&mut app, "keeper", 10, 10, 0);
+    utils::move_body(&mut app, first, utils::point("10.9", "10.5"));
+    let (second, _) = utils::create_owned(&mut app, "keeper", 14, 10, 0);
+    utils::move_body(&mut app, second, utils::point("13.6", "10.5"));
+    utils::order_morph(&mut app, first, "titan");
+    utils::run_ticks(&mut app, 1);
+
+    utils::order_morph(&mut app, second, "titan");
+    utils::run_ticks(&mut app, 20);
+    assert_eq!(type_name_of(&app, first), "titan");
+    assert_eq!(type_name_of(&app, second), "titan");
+}
+
+#[test]
+fn reserving_change_is_refused_where_fixed_body_overlaps_destination_circle() {
+    // Under the continuous model a whelp with its middle at (10.75, 10.5)
+    // grows into a giant of radius 1.5 there: its footprint the 3×3 cells
+    // from (9, 9), its low corner 9.25 rounding to 9, and its circle reaching
+    // 10.75 + 1.5 = 12.25 into column 12. A stake, never walking, stands on
+    // (12, 10), its circle around (12.5, 10.5) of radius 0.5: no cell of the
+    // footprint, but 12.5 − 10.75 = 1.75 < 1.5 + 0.5 = 2 from the giant's
+    // middle. Nothing moves a stake, so the ground is never reserved.
+    let mut app = utils::morph_app(MovementModel::Continuous);
+    let (whelp, _) = utils::create_owned(&mut app, "whelp", 10, 10, 0);
+    utils::move_body(&mut app, whelp, utils::point("10.75", "10.5"));
+    utils::create_owned(&mut app, "stake", 12, 10, 0);
+
+    utils::order_morph(&mut app, whelp, "giant");
+    utils::run_ticks(&mut app, 1);
+    assert!(utils::order_queue_is_empty(app.world_mut(), whelp));
+    utils::run_ticks(&mut app, 20);
+    assert_eq!(type_name_of(&app, whelp), "whelp");
+}
+
+#[test]
+fn reserved_ground_pushes_movers_off_where_destination_will_stand() {
+    // Under the continuous model a whelp in the map's corner, its middle at
+    // (0.5, 0.5), grows into a giant of radius 1.5 whose 3×3 footprint is
+    // clamped onto the map: it will stand around (1.5, 1.5), not around the
+    // whelp. Another whelp rests with its middle at (3.25, 1.5), its claim on
+    // (3, 1) outside the footprint, so it is not asked off; its circle lies
+    // 3.25 − 1.5 = 1.75 from the giant's middle, short of 1.5 + 0.5 = 2, and
+    // √(2.75² + 1²) ≈ 2.93 from the whelp's. Contact meets the reserved
+    // ground where the giant will stand and pushes it out to 1.5 + 2 = 3.5.
+    let mut app = utils::morph_app(MovementModel::Continuous);
+    let (whelp, _) = utils::create_owned(&mut app, "whelp", 0, 0, 0);
+    let (lying, _) = utils::create_owned(&mut app, "whelp", 5, 1, 0);
+    utils::walk_onto(&mut app, lying, utils::point("3.25", "1.5"), 20);
+
+    utils::order_morph(&mut app, whelp, "giant");
+    utils::run_ticks(&mut app, 4);
+    assert_eq!(utils::move_goal(&app, lying), None);
+    assert_eq!(
+        utils::position_of(app.world_mut(), lying),
+        utils::point("3.5", "1.5")
     );
 }
 
@@ -177,10 +491,11 @@ fn growth_waiting_on_its_ground_is_paid_only_once_it_begins() {
     utils::grant_gold(&mut app, 10);
 
     // The bystander is asked off on the first tick and the change waits,
-    // nothing paid; its crossing leaves the ground and the change begins on
-    // the second, paying then: 10 − 10.
+    // nothing paid, through the second while its crossing still lies over
+    // the ground; the crossing ends and the change begins on the third,
+    // paying then: 10 − 10.
     utils::order_morph(&mut app, whelp, "brute");
-    utils::run_ticks(&mut app, 1);
+    utils::run_ticks(&mut app, 2);
     assert_eq!(
         app.world()
             .get::<MorphComponent>(whelp)
@@ -1121,8 +1436,8 @@ fn change_into_form_wider_than_map_is_refused() {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::new(40, 40),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(20)),
@@ -1326,6 +1641,100 @@ fn reserving_change_claims_layers_its_standing_claim_lacks_under_it() {
 }
 
 #[test]
+fn reserving_change_into_static_form_holds_its_ground_on_static_plane() {
+    // The keeper's change into a static 2×2 bastion on ground and air holds
+    // its footprint on the static plane at the start, the plane long-range
+    // planning reads: 4 cells on each layer within a cell of the keeper's
+    // own, none of them held as claims but the keeper's standing one.
+    let mut app = titan_app();
+    let (keeper, keeper_id) = utils::create_owned(&mut app, "keeper", 10, 10, 0);
+    let own = utils::anchor_of(app.world(), keeper);
+
+    utils::order_morph(&mut app, keeper, "bastion");
+    utils::run_ticks(&mut app, 1);
+
+    assert!(entity_def::reserving(app.world(), keeper));
+    let grid = app.world().resource::<Map>().nav_grid();
+    let around = CellRect::new(CellPos::new(own.x - 1, own.y - 1), CellSize::new(3, 3));
+    for layer in [utils::GROUND, utils::AIR] {
+        assert_eq!(
+            around
+                .cells()
+                .filter(|&cell| grid.is_statically_occupied(layer, cell))
+                .count(),
+            4
+        );
+    }
+    let claimed: Vec<CellPos> = around
+        .cells()
+        .filter(|&cell| !grid.claim_holders(utils::GROUND, cell).is_empty())
+        .collect();
+    assert_eq!(claimed, [own]);
+    assert_eq!(grid.claim_holders(utils::GROUND, own), [keeper_id.0]);
+    assert!(
+        around
+            .cells()
+            .all(|cell| grid.claim_holders(utils::AIR, cell).is_empty())
+    );
+}
+
+#[test]
+fn static_reservation_holds_ground_around_its_own_footprint_and_lets_go_of_it() {
+    // A bastion on (10..11, 10..11) changing into a 3×3 citadel holds the 5
+    // cells of the citadel's footprint its own does not: 4 + 5 = 9 cells on
+    // the static plane. Called off, it lets go of the 5 and keeps its own 4.
+    let mut app = titan_app();
+    let (bastion, bastion_id) = utils::create_owned(&mut app, "bastion", 10, 10, 0);
+    let around = CellRect::new(CellPos::new(8, 8), CellSize::new(6, 6));
+    let held = |app: &App, layer| {
+        let grid = app.world().resource::<Map>().nav_grid();
+        around
+            .cells()
+            .filter(|&cell| grid.is_statically_occupied(layer, cell))
+            .count()
+    };
+    assert_eq!(held(&app, utils::GROUND), 4);
+
+    utils::order_morph(&mut app, bastion, "citadel");
+    utils::run_ticks(&mut app, 1);
+    assert!(entity_def::reserving(app.world(), bastion));
+    assert_eq!(held(&app, utils::GROUND), 9);
+    assert_eq!(held(&app, utils::AIR), 9);
+
+    utils::push_command(&mut app, PlayerCommand::CancelMorph { entity: bastion_id });
+    utils::run_ticks(&mut app, utils::APPLY);
+    assert_eq!(type_name_of(&app, bastion), "bastion");
+    assert!(!entity_def::reserving(app.world(), bastion));
+    assert_eq!(held(&app, utils::GROUND), 4);
+    assert_eq!(held(&app, utils::AIR), 4);
+    let grid = app.world().resource::<Map>().nav_grid();
+    for cell in CellRect::new(CellPos::new(10, 10), CellSize::new(2, 2)).cells() {
+        assert!(grid.is_statically_occupied(utils::GROUND, cell));
+    }
+}
+
+#[test]
+fn static_reservation_lands_as_its_form() {
+    // The bastion's change runs its ten ticks and the citadel stands on the
+    // 9 cells it held ahead.
+    let mut app = titan_app();
+    let (bastion, _) = utils::create_owned(&mut app, "bastion", 10, 10, 0);
+
+    utils::order_morph(&mut app, bastion, "citadel");
+    utils::run_ticks(&mut app, 12);
+
+    assert_eq!(type_name_of(&app, bastion), "citadel");
+    let grid = app.world().resource::<Map>().nav_grid();
+    assert_eq!(
+        CellRect::new(CellPos::new(8, 8), CellSize::new(6, 6))
+            .cells()
+            .filter(|&cell| grid.is_statically_occupied(utils::GROUND, cell))
+            .count(),
+        9
+    );
+}
+
+#[test]
 fn placement_on_ground_reserved_for_change_is_refused() {
     // The keeper's change into a 2×2 titan holds ground ahead around its own
     // cell. A keeper-sized body placed on a reserved cell its body does not
@@ -1343,8 +1752,49 @@ fn placement_on_ground_reserved_for_change_is_refused() {
         .cells()
         .find(|&cell| cell != own && grid.claim_holders(utils::GROUND, cell) == [keeper_id.0])
         .expect("the change reserves cells around the keeper's own");
-    let keeper_form = utils::form_named(world, "keeper");
-    let placed_on = |cell: CellPos| ground::can_place(world, cell, keeper_form, &[], &[]);
+    let keeper_newcomer = utils::newcomer(world, "keeper", Some(0), Posture::Resting);
+    let placed_on = |cell: CellPos| {
+        ground::can_place(
+            world,
+            utils::anchored(world, keeper_newcomer, cell),
+            keeper_newcomer,
+            &[],
+            &[],
+        )
+    };
+
+    assert!(!placed_on(reserved));
+    assert!(placed_on(CellPos::new(own.x + 4, own.y)));
+}
+
+#[test]
+fn placement_claiming_no_cells_is_refused_on_ground_reserved_for_change() {
+    // The keeper's change into the titan, a body that never walks, holds
+    // claims ahead around its own cell. An underfoot rug, which shares its
+    // cells with the units standing there, is still refused on a reserved
+    // cell; a cell clear of the reservation takes it.
+    let mut app = titan_app();
+    let (keeper, keeper_id) = utils::create_owned(&mut app, "keeper", 10, 10, 0);
+    let own = utils::anchor_of(app.world(), keeper);
+    utils::order_morph(&mut app, keeper, "titan");
+    utils::run_ticks(&mut app, 1);
+
+    let world = app.world();
+    let grid = world.resource::<Map>().nav_grid();
+    let reserved = CellRect::new(CellPos::new(own.x - 1, own.y - 1), CellSize::new(3, 3))
+        .cells()
+        .find(|&cell| cell != own && grid.claim_holders(utils::GROUND, cell) == [keeper_id.0])
+        .expect("the change reserves cells around the keeper's own");
+    let rug_newcomer = utils::newcomer(world, "rug", None, Posture::Resting);
+    let placed_on = |cell: CellPos| {
+        ground::can_place(
+            world,
+            utils::anchored(world, rug_newcomer, cell),
+            rug_newcomer,
+            &[],
+            &[],
+        )
+    };
 
     assert!(!placed_on(reserved));
     assert!(placed_on(CellPos::new(own.x + 4, own.y)));
@@ -1365,10 +1815,11 @@ fn building_reserving_change_keeps_ground_only_by_its_reservation() {
     assert!(entity_def::reserving(app.world(), shrine));
 
     let world = app.world();
+    let newcomer = utils::newcomer(world, "shrine", Some(0), Posture::Resting);
     assert!(ground::can_place(
         world,
-        utils::cell(12, 10),
-        utils::form_named(world, "shrine"),
+        utils::anchored(world, newcomer, utils::cell(12, 10)),
+        newcomer,
         &[],
         &[],
     ));
@@ -1397,9 +1848,264 @@ fn body_changing_on_reserved_ground_stands_against_contact() {
     );
 }
 
+/// Ground reserved for a change of form meets contact as the circle the new
+/// form will stand as there: a whelp 1.1 from the keeper lies clear of the
+/// keeper's circle, 0.5 + 0.5 = 1, but 0.4 inside the titan's, 1 + 0.5 = 1.5,
+/// and is pushed out to 10.5 + 1.5 = 12.
+#[test]
+fn body_changing_on_reserved_ground_meets_contact_as_form_it_will_be() {
+    let mut app = titan_app();
+    let (keeper, _) = utils::create_owned(&mut app, "keeper", 10, 10, 0);
+    let (shover, _) = utils::create_owned(&mut app, "whelp", 14, 10, 0);
+    utils::order_morph(&mut app, keeper, "titan");
+    utils::run_ticks(&mut app, 1);
+
+    utils::move_body(&mut app, shover, utils::point("11.6", "10.5"));
+    utils::run_ticks(&mut app, 1);
+
+    assert_eq!(utils::position_of(app.world(), keeper), utils::pos(10, 10));
+    assert_eq!(
+        utils::position_of(app.world(), shover),
+        utils::point("12", "10.5")
+    );
+}
+
+/// A walker passing a body changing form on ground it reserved keeps out of
+/// the circle the body will have: every tick its middle lies at least
+/// 1 + 0.5 = 1.5 from the keeper's, and its step slides along that circle
+/// rather than entering it.
+#[test]
+fn walker_keeps_out_of_circle_reserving_body_will_have() {
+    let mut app = titan_app();
+    let (keeper, _) = utils::create_owned(&mut app, "keeper", 10, 10, 0);
+    let (walker, walker_id) = utils::create_owned(&mut app, "whelp", 14, 11, 0);
+    utils::order_morph(&mut app, keeper, "titan");
+    utils::run_ticks(&mut app, 1);
+
+    utils::select(&mut app, walker_id);
+    utils::push_command(
+        &mut app,
+        PlayerCommand::Move {
+            target: utils::pos(6, 11),
+            flush: true,
+        },
+    );
+    let mut walked = Vec::new();
+    for _ in 0..8 {
+        utils::run_ticks(&mut app, 1);
+        let world = app.world();
+        let apart = utils::position_of(world, walker).distance(utils::position_of(world, keeper));
+        assert!(
+            apart >= utils::fixed("1.5"),
+            "the walker came {apart} from the keeper"
+        );
+        walked.push(utils::position_of(world, walker));
+    }
+
+    // On the eighth tick its step meets the titan's circle and slides along
+    // its tangent. Stepping in and being shoved back out would leave it at
+    // (11.5606601718, 11.5606601718), 1.5 from the keeper on the diagonal.
+    assert_eq!(walked[7], utils::point("11.5655744383", "11.5586515605"));
+}
+
+/// A static egg changing into a titan on ground it reserved meets contact
+/// with the titan's circle though it is no circle itself: a whelp 1.1 from
+/// the egg's middle lies clear of its cell but 0.4 inside the titan's circle,
+/// 1 + 0.5 = 1.5, and is pushed out to 10.5 + 1.5 = 12.
+#[test]
+fn boxed_reserver_meets_contact_as_form_it_will_be() {
+    let mut app = titan_app();
+    let (egg, _) = utils::create_owned(&mut app, "egg", 10, 10, 0);
+    let (shover, _) = utils::create_owned(&mut app, "whelp", 14, 10, 0);
+    utils::order_morph(&mut app, egg, "titan");
+    utils::run_ticks(&mut app, 1);
+
+    utils::move_body(&mut app, shover, utils::point("11.6", "10.5"));
+    utils::run_ticks(&mut app, 1);
+
+    assert_eq!(utils::position_of(app.world(), egg), utils::pos(10, 10));
+    assert_eq!(
+        utils::position_of(app.world(), shover),
+        utils::point("12", "10.5")
+    );
+}
+
+/// A walker passing a static egg changing into a titan on ground it reserved
+/// keeps out of the titan's circle though the egg is no circle: every tick
+/// its middle lies at least 1 + 0.5 = 1.5 from the egg's.
+#[test]
+fn walker_keeps_out_of_circle_boxed_reserver_will_have() {
+    let mut app = titan_app();
+    let (egg, _) = utils::create_owned(&mut app, "egg", 10, 10, 0);
+    let (walker, walker_id) = utils::create_owned(&mut app, "whelp", 14, 11, 0);
+    utils::order_morph(&mut app, egg, "titan");
+    utils::run_ticks(&mut app, 1);
+
+    utils::select(&mut app, walker_id);
+    utils::push_command(
+        &mut app,
+        PlayerCommand::Move {
+            target: utils::pos(6, 11),
+            flush: true,
+        },
+    );
+    let mut walked = Vec::new();
+    for _ in 0..8 {
+        utils::run_ticks(&mut app, 1);
+        let world = app.world();
+        let apart = utils::position_of(world, walker).distance(utils::position_of(world, egg));
+        assert!(
+            apart >= utils::fixed("1.5"),
+            "the walker came {apart} from the egg"
+        );
+        walked.push(utils::position_of(world, walker));
+    }
+
+    // On the eighth tick its step meets the titan's circle and slides along
+    // its tangent, as past the keeper changing into the same titan.
+    assert_eq!(walked[7], utils::point("11.5655744383", "11.5586515605"));
+}
+
+/// A walker idle in a corner of the 3×3 a body reserved, outside the circle
+/// of radius 1.1 its new form will have, stands in nobody's way: the corner
+/// (9.3, 9.3) lies √(1.2² + 1.2²) ≈ 1.697 from the middle (10.5, 10.5), past
+/// 1.1 + 0.5 = 1.6, and the change lands with the walker where it stood.
+#[test]
+fn walker_in_reserved_corner_outside_circle_lets_change_land() {
+    let mut app = titan_app();
+    let (keeper, _) = utils::create_owned(&mut app, "keeper", 10, 10, 0);
+    let (walker, _) = utils::create_owned(&mut app, "whelp", 7, 7, 0);
+    utils::order_morph(&mut app, keeper, "redoubt");
+    utils::run_ticks(&mut app, 1);
+    utils::walk_onto(&mut app, walker, utils::point("9.3", "9.3"), 8);
+    assert_eq!(
+        utils::anchor_of(app.world(), walker),
+        CellPos::new(9, 9),
+        "the walker stands on the reserved corner"
+    );
+
+    utils::run_ticks(&mut app, 12);
+
+    assert_eq!(type_name_of(&app, keeper), "redoubt");
+    assert_eq!(
+        utils::position_of(app.world(), walker),
+        utils::point("9.3", "9.3")
+    );
+}
+
+/// A walker meets a body changing form on ground it reserved on the layers
+/// each of its two bodies occupies: the keeper's own circle of 0.5 on the
+/// ground, the kite's of radius 1 it reserves on the air. A ground whelp
+/// walking the row above the keeper, its middle at y 11.5, one cell off the
+/// keeper's 10.5, clears the keeper's circle, 0.5 + 0.5 = 1, and walks
+/// straight on through the kite's, 1 + 0.5 = 1.5, its middle never leaving
+/// the row.
+#[test]
+fn ground_walker_meets_reserving_body_on_ground_alone() {
+    let mut app = titan_app();
+    let (keeper, _) = utils::create_owned(&mut app, "keeper", 10, 10, 0);
+    let (walker, walker_id) = utils::create_owned(&mut app, "whelp", 14, 11, 0);
+    utils::order_morph(&mut app, keeper, "kite");
+    utils::run_ticks(&mut app, 1);
+
+    utils::select(&mut app, walker_id);
+    utils::push_command(
+        &mut app,
+        PlayerCommand::Move {
+            target: utils::pos(6, 11),
+            flush: true,
+        },
+    );
+    for _ in 0..9 {
+        utils::run_ticks(&mut app, 1);
+        assert_eq!(
+            utils::position_of(app.world(), walker).y,
+            utils::fixed("11.5")
+        );
+    }
+    utils::run_ticks(&mut app, 40);
+    assert_eq!(
+        utils::position_of(app.world(), walker),
+        utils::point("6.5", "11.5")
+    );
+}
+
+/// A placement meets the ground a body reserves on the layers its new form
+/// occupies: the kite the keeper on (10, 10) reserves stands around
+/// (10.5, 10.5) with radius 1, reaching x 9.5 into (9, 10) past its cells
+/// (10..=11, 10..=11). A kite on (8..=9, 10..=11), on the air, is refused
+/// there; a post on (9, 10), on the ground, goes up, the keeper's own circle
+/// of 0.5 touching it, 1 = 0.5 + 0.5 apart.
+#[test]
+fn placement_meets_reserved_ground_on_its_own_layers() {
+    let mut app = titan_app();
+    let (keeper, _) = utils::create_owned(&mut app, "keeper", 10, 10, 0);
+    utils::order_morph(&mut app, keeper, "kite");
+    utils::run_ticks(&mut app, 1);
+
+    let world = app.world();
+    let newcomer = utils::newcomer(world, "kite", Some(0), Posture::Fixed);
+    assert!(!ground::can_place(
+        world,
+        utils::anchored(world, newcomer, utils::cell(8, 10)),
+        newcomer,
+        &[],
+        &[],
+    ));
+    let newcomer = utils::newcomer(world, "post", Some(0), Posture::Fixed);
+    assert!(ground::can_place(
+        world,
+        utils::anchored(world, newcomer, utils::cell(9, 10)),
+        newcomer,
+        &[],
+        &[],
+    ));
+}
+
+/// Reserved ground is a fixed body: the titan the keeper on (10, 10) reserves
+/// stands around (10.5, 10.5) with radius 1, reaching x 9.5 into (9, 10) past
+/// its cells. A whelp on (9, 10), around (9.5, 10.5), lies 1 < 1 + 0.5 from
+/// it: arriving fixed it is refused there, the two never parting; arriving at
+/// rest it is set down, contact moving it off.
+#[test]
+fn placement_parts_from_reserved_ground_only_what_contact_moves() {
+    let mut app = titan_app();
+    let (keeper, _) = utils::create_owned(&mut app, "keeper", 10, 10, 0);
+    utils::order_morph(&mut app, keeper, "titan");
+    utils::run_ticks(&mut app, 1);
+
+    let world = app.world();
+    let placed = |posture| {
+        let newcomer = utils::newcomer(world, "whelp", Some(0), posture);
+        ground::can_place(
+            world,
+            utils::anchored(world, newcomer, utils::cell(9, 10)),
+            newcomer,
+            &[],
+            &[],
+        )
+    };
+
+    assert!(!placed(Posture::Fixed));
+    assert!(placed(Posture::Resting));
+}
+
+#[test]
+#[should_panic(expected = "a body holding a reservation marks what it marked when it reserved")]
+fn reserving_body_moved_off_its_mark_is_caught() {
+    let mut app = titan_app();
+    let (keeper, _) = utils::create_owned(&mut app, "keeper", 10, 10, 0);
+    utils::order_morph(&mut app, keeper, "titan");
+    utils::run_ticks(&mut app, 1);
+
+    utils::move_body(&mut app, keeper, utils::point("14.5", "10.5"));
+    utils::run_ticks(&mut app, 1);
+}
+
 /// A body changing form on ground it reserved outranks one standing its
-/// ground: a StandGround whelp set 0.4 into the keeper takes the whole
-/// overlap, 11.1 + 0.4 = 11.5, where two planted bodies would halve it.
+/// ground: a StandGround whelp set 0.6 from the keeper lies 1.5 − 0.6 = 0.9
+/// inside the titan's circle and takes the whole overlap, where two planted
+/// bodies would halve it, clamped to one pass's push: 11.1 + 0.5 = 11.6.
 #[test]
 fn stand_ground_body_touching_reserving_mover_parts_fully() {
     let mut app = titan_app();
@@ -1422,7 +2128,7 @@ fn stand_ground_body_touching_reserving_mover_parts_fully() {
     assert_eq!(utils::position_of(app.world(), keeper), utils::pos(10, 10));
     assert_eq!(
         utils::position_of(app.world(), shover),
-        utils::point("11.5", "10.5")
+        utils::point("11.6", "10.5")
     );
 }
 
@@ -1535,11 +2241,11 @@ fn dying_body_is_not_captured() {
 //
 
 /// Two humans on a cell-model map with a `mole`, a `vole` and a 2×2 `shrew`
-/// that stand underfoot, the mole changing in place into the vole, reserving
-/// its ground, and into the shrew, judged as it lands; a `digger` that
-/// changes into a static `den` on its own cell for 10 gold, reserving the
-/// ground; and a static 2×2 `gate` that lowers into an underfoot `gate_lowered`
-/// and raises back, reserving its ground. Session started.
+/// that stand underfoot, the mole changing in place into either, judged as it
+/// lands; a `digger` that changes into a static `den` on its own cell for 10
+/// gold, reserving the ground; and a static 2×2 `gate` that lowers into an
+/// underfoot `gate_lowered` and raises back, reserving its ground. Session
+/// started.
 fn underfoot_app() -> App {
     underfoot_app_on(MovementModel::Cell)
 }
@@ -1559,13 +2265,13 @@ fn underfoot_app_on(model: MovementModel) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Underfoot,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(20))
                 .with_morphs([
-                    change("vole", MorphPlacement::Reserve, Vec::new()),
+                    change("vole", MorphPlacement::Revalidate, Vec::new()),
                     change("shrew", MorphPlacement::Revalidate, Vec::new()),
                 ]),
         );
@@ -1574,8 +2280,8 @@ fn underfoot_app_on(model: MovementModel) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Underfoot,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(20)),
@@ -1585,8 +2291,8 @@ fn underfoot_app_on(model: MovementModel) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::new(2, 2),
-                    None,
                     Solidity::Underfoot,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(20)),
@@ -1606,8 +2312,8 @@ fn underfoot_app_on(model: MovementModel) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(50))
@@ -1618,8 +2324,8 @@ fn underfoot_app_on(model: MovementModel) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::new(2, 2),
-                    None,
                     solidity,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(50))
@@ -1661,8 +2367,8 @@ fn rooting_app(model: MovementModel) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::new(2, 2),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(20))
@@ -1690,9 +2396,17 @@ fn change(into: &str, placement: MorphPlacement, costs: Vec<Cost>) -> MorphTrans
     )
 }
 
-/// [`utils::morph_app`] on a continuous-model map with the air layer over
-/// the ground, with a `keeper` — the whelp — that changes in ten ticks,
-/// reserving its ground, into a standing 2×2 `titan` on ground and air.
+/// [`utils::morph_app`] on a continuous-model map with the air layer over the
+/// ground, with a `keeper` — the whelp — that changes in ten ticks, reserving
+/// its ground, into a 2×2 `titan` on ground and air, a body that never walks,
+/// its circle of radius 1, into a 3×3 `redoubt` on both, a body that never
+/// walks, its circle of radius 1.1 spanning ⌈2.2⌉ = 3 cells a side, or into a
+/// static 2×2 `bastion` on ground and air; the bastion changes the same way
+/// into a static 3×3 `citadel` on both, and a static 1×1 `egg` on both into a
+/// titan. The keeper also changes into a 2×2 `kite` on the air alone, a body
+/// that never walks with a circle of radius 1. A 1×1 `post` never walks, a
+/// circle of radius 0.5 on the ground, and a 1×1 `rug` lies underfoot, static,
+/// on the ground.
 fn titan_app() -> App {
     let mut app = utils::morph_app(MovementModel::Continuous);
     {
@@ -1702,30 +2416,98 @@ fn titan_app() -> App {
             .entity("whelp")
             .expect("the morph content declares a whelp")
             .clone()
-            .with_morphs([MorphTransition::new(
-                "titan",
-                MorphCourse::direct(MorphInterrupted::Reverts),
-                Quantity::from(10),
-                MorphPlacement::Reserve,
-                MorphCancel::Refundable,
-                MorphReason::Change,
-                Vec::new(),
-                Vec::new(),
-                [(PoolId::HEALTH, PoolCarry::Shift(PoolShift::Share))],
-            )]);
+            .with_morphs([
+                reserving_change("titan"),
+                reserving_change("redoubt"),
+                reserving_change("bastion"),
+                reserving_change("kite"),
+            ]);
         keeper.name = "keeper".to_string();
         registry.register(keeper);
-        registry.register(
-            EntityTypeDef::new("titan")
-                .with_location(
-                    utils::GROUND_DOMAIN,
-                    CellSize::new(2, 2),
-                    None,
-                    Solidity::Solid,
-                    LayerMask::from(utils::GROUND) | utils::AIR,
-                )
-                .with_pool(Pool::health(60)),
-        );
+        for (name, size, occupancy, changes) in [
+            (
+                "titan",
+                CellSize::new(2, 2),
+                Occupancy::Claim(Outline::Circle {
+                    radius: FixedU64::ONE,
+                }),
+                Vec::new(),
+            ),
+            (
+                "bastion",
+                CellSize::new(2, 2),
+                Occupancy::Static,
+                vec![reserving_change("citadel")],
+            ),
+            (
+                "citadel",
+                CellSize::new(3, 3),
+                Occupancy::Static,
+                Vec::new(),
+            ),
+            (
+                "redoubt",
+                CellSize::new(3, 3),
+                Occupancy::Claim(Outline::Circle {
+                    radius: utils::fixed("1.1"),
+                }),
+                Vec::new(),
+            ),
+            (
+                "egg",
+                CellSize::ONE,
+                Occupancy::Static,
+                vec![reserving_change("titan")],
+            ),
+        ] {
+            registry.register(
+                EntityTypeDef::new(name)
+                    .with_location(
+                        utils::GROUND_DOMAIN,
+                        size,
+                        Solidity::Solid,
+                        occupancy,
+                        LayerMask::from(utils::GROUND) | utils::AIR,
+                    )
+                    .with_pool(Pool::health(60))
+                    .with_morphs(changes),
+            );
+        }
+        for (name, size, radius, domain, layer) in [
+            (
+                "kite",
+                CellSize::new(2, 2),
+                FixedU64::ONE,
+                utils::AIR_DOMAIN,
+                utils::AIR,
+            ),
+            (
+                "post",
+                CellSize::ONE,
+                utils::fixed("0.5"),
+                utils::GROUND_DOMAIN,
+                utils::GROUND,
+            ),
+        ] {
+            registry.register(
+                EntityTypeDef::new(name)
+                    .with_location(
+                        domain,
+                        size,
+                        Solidity::Solid,
+                        Occupancy::Claim(Outline::Circle { radius }),
+                        layer,
+                    )
+                    .with_pool(Pool::health(60)),
+            );
+        }
+        registry.register(EntityTypeDef::new("rug").with_location(
+            utils::GROUND_DOMAIN,
+            CellSize::ONE,
+            Solidity::Underfoot,
+            Occupancy::Static,
+            utils::GROUND,
+        ));
     }
     let mut grid = NavGrid::new(32, 32, |_| utils::LAND);
     grid.add_flat_layer(utils::GROUND, 1);
@@ -1744,6 +2526,69 @@ fn titan_app() -> App {
         map.serve_movers(world.resource::<ContentRegistry>());
     });
     app
+}
+
+/// What a pup of radius 0.4 on (5, 5) of a cell map is ten ticks after it
+/// begins changing into a hound of radius 0.45, `begun_after` ticks after a
+/// walker of player 1's is sent from (6, 5) to (5, 6) past its corner.
+fn changed_beside_walker_cutting_corner(begun_after: u32) -> String {
+    let mut app = two_sided_morph_app(MovementModel::Cell);
+    {
+        let mut registry = app.world_mut().resource_mut::<ContentRegistry>();
+        let whelp = registry
+            .entity("whelp")
+            .expect("the morph content declares a whelp")
+            .clone();
+        for (name, radius, changes) in [
+            (
+                "pup",
+                "0.4",
+                vec![change("hound", MorphPlacement::Revalidate, Vec::new())],
+            ),
+            ("hound", "0.45", Vec::new()),
+        ] {
+            let mut dog = whelp
+                .clone()
+                .with_location(
+                    utils::GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: utils::fixed(radius),
+                    }),
+                    utils::GROUND,
+                )
+                .with_morphs(changes);
+            dog.name = name.to_string();
+            registry.register(dog);
+        }
+    }
+    app.world_mut().resource_scope(|world, mut map: Mut<Map>| {
+        map.serve_movers(world.resource::<ContentRegistry>());
+    });
+    let (pup, _) = utils::create_owned(&mut app, "pup", 5, 5, 0);
+    let (walker, _) = utils::create_owned(&mut app, "whelp", 6, 5, 1);
+    utils::order_move(&mut app, walker, 5, 6);
+    utils::run_ticks(&mut app, begun_after);
+    utils::order_morph(&mut app, pup, "hound");
+    utils::run_ticks(&mut app, 10);
+    type_name_of(&app, pup)
+}
+
+/// A ten-tick change into `into` that reserves its ground, reverts if
+/// interrupted, refunds a cancel, and shares health.
+fn reserving_change(into: &str) -> MorphTransition {
+    MorphTransition::new(
+        into,
+        MorphCourse::direct(MorphInterrupted::Reverts),
+        Quantity::from(10),
+        MorphPlacement::Reserve,
+        MorphCancel::Refundable,
+        MorphReason::Change,
+        Vec::new(),
+        Vec::new(),
+        [(PoolId::HEALTH, PoolCarry::Shift(PoolShift::Share))],
+    )
 }
 
 /// The type an entity currently is.
@@ -1784,7 +2629,13 @@ fn wading_app() -> App {
             }
             registry.register(
                 EntityTypeDef::new("hut")
-                    .with_location(dry, CellSize::ONE, None, Solidity::Solid, utils::GROUND)
+                    .with_location(
+                        dry,
+                        CellSize::ONE,
+                        Solidity::Solid,
+                        Occupancy::Static,
+                        utils::GROUND,
+                    )
                     .with_pool(Pool::health(30)),
             );
         },

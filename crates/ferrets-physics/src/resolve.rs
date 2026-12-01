@@ -34,7 +34,7 @@ const NEAR: FixedI64 = FixedI64::lit("1.5");
 
 /// Where each of `bodies` stands after one pass of contact, in the order
 /// given; `meeting(first, second)` says how the bodies at those indices meet,
-/// first the lower; `grid` is the ground they stand on.
+/// seen from `first`, first the lower; `grid` is the ground they stand on.
 ///
 /// Each body near touching another, or drifting from it, has a *way* toward
 /// where the other would push it: how much of a sliver step that way it makes
@@ -131,15 +131,16 @@ struct Pair {
     /// The unit direction from `first` to `second`; along x when the two
     /// middles coincide.
     unit: (FixedI64, FixedI64),
-    /// How they meet.
+    /// How they meet, seen from `first`.
     meeting: Meeting,
 }
 
 impl Pair {
-    /// The other body of the pair and how they meet, for one of its two.
+    /// The other body of the pair and how it meets `body`, seen from the
+    /// other, for one of its two.
     fn other(&self, body: usize) -> (usize, Meeting) {
         if body == self.first {
-            (self.second, self.meeting)
+            (self.second, self.meeting.mirrored())
         } else {
             (self.first, self.meeting)
         }
@@ -558,10 +559,10 @@ fn pushes(bodies: &[Body], pairs: &[Pair], ways: &[[Way; 2]]) -> Vec<Push> {
         let left = |base: FixedI64, way: Way| base - base * made(way);
         let first_left = left(base_first, first_way);
         let second_left = left(base_second, second_way);
-        let handover = |taker: &Body, way: Way, other: &Body, left: FixedI64| {
+        let handover = |taker: &Body, way: Way, other: &Body, meeting: Meeting, left: FixedI64| {
             if left > FixedI64::ZERO
                 && !shut(way)
-                && contact::gives_way(taker.bearing, other.bearing, pair.meeting)
+                && contact::gives_way(taker.bearing, other.bearing, meeting)
             {
                 Handover::Takes(left)
             } else {
@@ -598,8 +599,14 @@ fn pushes(bodies: &[Body], pairs: &[Pair], ways: &[[Way; 2]]) -> Vec<Push> {
                 Handover::Keeps => (base * pushed(way), swerving + nudged),
             }
         };
-        let first_handover = handover(first, first_way, second, second_left);
-        let second_handover = handover(second, second_way, first, first_left);
+        let first_handover = handover(first, first_way, second, pair.meeting, second_left);
+        let second_handover = handover(
+            second,
+            second_way,
+            first,
+            pair.meeting.mirrored(),
+            first_left,
+        );
         let (first_radial, first_lateral) =
             share(first, second, base_first, first_way, first_handover, dx, dy);
         let (second_radial, second_lateral) = share(

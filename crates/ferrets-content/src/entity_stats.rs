@@ -82,18 +82,19 @@ impl EntityStatId {
     /// its [`CARGO_SIZE`](Self::CARGO_SIZE) of them.
     pub const CARGO_CAPACITY: EntityStatId = EntityStatId(24);
     /// How strongly an instance resists displacement where the continuous
-    /// movement model resolves contact, relative to what it meets. Every mover
-    /// defines one; equals part evenly, and a body twice as heavy as the one it
-    /// meets takes a third of the separation. Only the ratio between two weights
-    /// carries meaning, so the scale is a convention: one is what an ordinary
-    /// body weighs, and standing firm against something walking in takes several
-    /// times that, since walking counts for weight of its own. Zero is the far
-    /// end of the same scale rather than an absence — a body nothing weighs
-    /// against, which yields to everything and shoves nothing.
+    /// movement model resolves contact, relative to a body of its rank and
+    /// precedence it meets. Every mover defines one; equals part evenly, and a
+    /// body twice as heavy as the one it meets takes a third of the
+    /// separation. Only the ratio between two weights carries meaning, so the
+    /// scale is a convention: one is what an ordinary body weighs, and standing
+    /// firm against something walking in takes several times that, since
+    /// walking counts for weight of its own. Zero is the far end of the same
+    /// scale rather than an absence — a body that yields the whole separation
+    /// to any heavier one of its rank and precedence.
     pub const WEIGHT: EntityStatId = EntityStatId(25);
-    /// How far a walking body's look comes round toward the way it is walking, in
-    /// degrees a tick. Every mover defines one. Zero locks the look where it is;
-    /// an omitted rate is no limit at all, and the look snaps.
+    /// How far a walking body's look comes around toward the way it is walking,
+    /// in degrees a tick. Every mover defines one. Zero locks the look where it
+    /// is; an omitted rate is no limit at all, and the look snaps.
     pub const TURN_RATE: EntityStatId = EntityStatId(26);
     /// How far a body standing still comes round, in degrees a tick. Every mover
     /// defines one, and ordinarily at least its
@@ -197,9 +198,9 @@ pub(crate) const ENTITY_BUILTIN_STATS: [BuiltinStat<EntityStatId>; 35] = [
     ),
     // No floor: weights are relative, so content may author a body lighter than
     // an ordinary one and a whole-number floor would raise those rather than
-    // guard them. Nothing weighs against zero, so a body that reaches it —
-    // authored there or debuffed there — yields the whole separation to
-    // whatever it meets and shoves nothing.
+    // guard them. Zero is the far end of the scale, so a body that reaches it
+    // — authored there or debuffed there — yields the whole separation to any
+    // heavier body of its rank and precedence.
     stats::builtin(EntityStatId::WEIGHT, "weight", FixedU64::ZERO),
     // No floor on any of the turning stats: they are fractional degrees a tick,
     // so a whole-number floor would raise an authored half-degree rather than

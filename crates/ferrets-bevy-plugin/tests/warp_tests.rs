@@ -12,7 +12,7 @@ use ferrets_content::{
     entity_type_def::EntityTypeDef,
     field::{Emission, FieldDecay, FieldDef, FieldGrowth, FieldPlacement, FieldSourceDef},
     landing::Landing,
-    location::Solidity,
+    location::{Occupancy, Solidity},
     pool::Pool,
     pool_def::PoolId,
     price,
@@ -89,6 +89,21 @@ fn relay_refuses_cell_ground_does_not_take() {
 
     // The beacon stands there.
     assert_eq!(judged(&app, relay, 10, 10), Err(WarpRefusal::Blocked));
+}
+
+#[test]
+fn relay_refuses_footprint_past_map_edge() {
+    // The map is 32 cells across: a 2×2 bulwark anchored at (31, 10), inside
+    // the beacon's power, reaches column 32 past its edge.
+    let mut app = app();
+    utils::create_owned(&mut app, "beacon", 29, 10, 0);
+    let (relay, _) = utils::create_owned(&mut app, "relay", 25, 10, 0);
+    utils::run_ticks(&mut app, 1);
+
+    assert_eq!(
+        judged_type(&app, relay, "bulwark", 31, 10),
+        Err(WarpRefusal::Blocked)
+    );
 }
 
 #[test]
@@ -778,7 +793,7 @@ fn app() -> App {
                 .with_rise(5, utils::rise_initial_pools(&[PoolId::HEALTH]))
                 .with_warper(
                     [
-                        "blade", "lancer", "elite", "knight", "sapper", "drill", "well",
+                        "blade", "lancer", "elite", "knight", "sapper", "drill", "well", "bulwark",
                     ],
                     powered(),
                     Landing::Anywhere,
@@ -837,8 +852,8 @@ fn app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Passable,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_resource_source("gold", DepletionPolicy::Destroy),
@@ -858,6 +873,21 @@ fn app() -> App {
                 .with_rise(RISE_TIME, utils::rise_initial_pools(&[PoolId::HEALTH]))
                 .with_resource_source("gold", DepletionPolicy::Destroy)
                 .with_overbuilds("vein"),
+        );
+        // A bulwark stands on 2×2 cells.
+        registry.register(
+            EntityTypeDef::new("bulwark")
+                .with_location(
+                    utils::GROUND_DOMAIN,
+                    CellSize::new(2, 2),
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    utils::GROUND,
+                )
+                .with_pool(Pool::health(60))
+                .with_price(price::from([("gold", 50)]))
+                .with_train_time(TRAIN_TIME)
+                .with_rise(RISE_TIME, utils::rise_initial_pools(&[PoolId::HEALTH])),
         );
         // A lookout sees two cells about itself.
         registry.register(

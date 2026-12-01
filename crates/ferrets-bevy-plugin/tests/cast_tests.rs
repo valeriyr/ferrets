@@ -18,7 +18,7 @@ use ferrets_content::{
     },
     kinds::Kinds,
     landing::Landing,
-    location::Solidity,
+    location::{Occupancy, Outline, Solidity},
     player_buffs::PlayerBuffDef,
     pool::Pool,
     pool_def::PoolId,
@@ -43,7 +43,7 @@ use ferrets_simulation::{
     command::{PlayerCommand, SkillTarget},
     components::{
         entity_info::EntityInfoComponent, entity_skills::SkillsComponent, last_hit, pools,
-        resource::ResourceSourceComponent, rise::RiseOrigin,
+        resource::ResourceSourceComponent, rise::RiseOrigin, stance::Stance,
     },
     cooldown::Cooldown,
     entity_def,
@@ -405,8 +405,8 @@ fn summon_around_caster_lands_beside_its_footprint() {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(10)),
@@ -451,6 +451,139 @@ fn summon_around_caster_lands_beside_its_footprint() {
         panic!("one post is planted");
     };
     assert_eq!(utils::anchor_of(app.world(), *post), CellPos::new(11, 9));
+}
+
+#[test]
+fn rising_summon_is_sought_as_fixed_body_it_rises_as() {
+    // The caster stands at (11.25, 10.5) on (11, 10), as above. A still
+    // menhir resting at (12.1, 8.9) on (12, 8) has a circle of 0.5 there,
+    // its claim one cell, ⌈2 × 0.5⌉ = 1; a sprout of 0.5 on (11, 9), around
+    // (11.5, 9.5), would stand √(0.6² + 0.6²) ≈ 0.85 < 0.5 + 0.5 from it. A
+    // sprout — a soldier that rises — summoned rising is fixed, and so is the
+    // menhir: neither parts from the other, so the menhir's circle bars
+    // (11, 9) where the search seeks as well as where the sprout is made.
+    // The caster, busy casting, is no body the summon may clear: its circle,
+    // reaching x 11.25 − 0.5 = 10.75, bars (10, 10), 0.25 inside a sprout of
+    // 0.5 around (10.5, 10.5), and the sprout rises on (12, 10), the next
+    // cell the ring tries.
+    let mut app = utils::dry_orders_app(MovementModel::Continuous, &[], |registry, _| {
+        registry.register(
+            EntityTypeDef::new("menhir")
+                .with_location(
+                    utils::GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: utils::fixed("0.5"),
+                    }),
+                    utils::GROUND,
+                )
+                .with_pool(Pool::health(10)),
+        );
+        let mut sprout = registry
+            .entity("soldier")
+            .expect("the orders content declares a soldier")
+            .clone()
+            .with_rise(
+                MOUND_RISE_TIME,
+                utils::rise_initial_pools(&[PoolId::HEALTH]),
+            );
+        sprout.name = "sprout".to_string();
+        registry.register(sprout);
+        let sprout = registry
+            .type_id("sprout")
+            .expect("the sprout is registered");
+        let grow = registry.register_skill(
+            "grow_sprout",
+            summon_skill(
+                sprout,
+                SummonAt::Caster,
+                Landing::Anywhere,
+                Vec::new(),
+                SummonArrival::Rising,
+                Vec::new(),
+            ),
+        );
+        let mut grower = registry
+            .entity("soldier")
+            .expect("the orders content declares a soldier")
+            .clone()
+            .with_skills([grow]);
+        grower.name = "grower".to_string();
+        registry.register(grower);
+    });
+    let (menhir, _) = utils::create_owned(&mut app, "menhir", 12, 8, 0);
+    utils::move_body(&mut app, menhir, utils::point("12.1", "8.9"));
+    let (grower, grower_id) = utils::create_owned(&mut app, "grower", 10, 10, 0);
+    utils::walk_onto(&mut app, grower, utils::point("11.25", "10.5"), 20);
+
+    utils::cast_self(&mut app, grower_id, "grow_sprout");
+    utils::run_ticks(&mut app, utils::APPLY + 1);
+
+    let sprouts = utils::owned_of_type(app.world_mut(), "sprout", 0);
+    let [sprout] = sprouts.as_slice() else {
+        panic!("one sprout is summoned");
+    };
+    assert_eq!(utils::anchor_of(app.world(), *sprout), CellPos::new(12, 10));
+}
+
+#[test]
+fn standing_summon_is_sought_at_rest_beside_own_body_standing_its_ground() {
+    // As above, but in the menhir's place, at (12.1, 8.9) on (12, 8), stands
+    // the caster's own soldier, standing its ground, and the summon is a pup
+    // — a soldier that stands at once. Arriving at rest, the pup gives way to
+    // the planted soldier, so contact parts the two and the soldier is
+    // measured by its claim, off (11, 9): the pup is set down there, the
+    // first cell the ring tries, though its circle would lie ≈ 0.85 from the
+    // soldier's.
+    let mut app = utils::dry_orders_app(MovementModel::Continuous, &[], |registry, _| {
+        let mut pup = registry
+            .entity("soldier")
+            .expect("the orders content declares a soldier")
+            .clone();
+        pup.name = "pup".to_string();
+        registry.register(pup);
+        let pup = registry.type_id("pup").expect("the pup is registered");
+        let call = registry.register_skill(
+            "call_pup",
+            summon_skill(
+                pup,
+                SummonAt::Caster,
+                Landing::Anywhere,
+                Vec::new(),
+                SummonArrival::Standing,
+                Vec::new(),
+            ),
+        );
+        let mut caller = registry
+            .entity("soldier")
+            .expect("the orders content declares a soldier")
+            .clone()
+            .with_skills([call]);
+        caller.name = "caller".to_string();
+        registry.register(caller);
+    });
+    let (guard, guard_id) = utils::create_owned(&mut app, "soldier", 13, 7, 0);
+    utils::walk_onto(&mut app, guard, utils::point("12.1", "8.9"), 20);
+    utils::select(&mut app, guard_id);
+    utils::push_command(
+        &mut app,
+        PlayerCommand::SetStance {
+            stance: Stance::StandGround,
+        },
+    );
+    utils::run_ticks(&mut app, utils::APPLY);
+    let (caller, caller_id) = utils::create_owned(&mut app, "caller", 10, 10, 0);
+    utils::walk_onto(&mut app, caller, utils::point("11.25", "10.5"), 20);
+
+    utils::cast_self(&mut app, caller_id, "call_pup");
+    utils::run_ticks(&mut app, utils::APPLY + 1);
+
+    let pups = utils::owned_of_type(app.world_mut(), "pup", 0);
+    let [pup] = pups.as_slice() else {
+        panic!("one pup is summoned");
+    };
+    assert_eq!(utils::anchor_of(app.world(), *pup), CellPos::new(11, 9));
 }
 
 //
@@ -1931,8 +2064,8 @@ fn app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Passable,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_tags(["remains"])
@@ -1943,8 +2076,8 @@ fn app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_tags(["remains"])
@@ -1955,8 +2088,8 @@ fn app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(30))
@@ -1968,8 +2101,8 @@ fn app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::new(3, 3),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_tags(["remains"])
@@ -1980,8 +2113,8 @@ fn app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::new(3, 3),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(30))
@@ -1992,8 +2125,8 @@ fn app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(20)),
@@ -2003,8 +2136,8 @@ fn app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(30))
@@ -2015,8 +2148,8 @@ fn app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::new(40, 40),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(20)),
@@ -2037,8 +2170,8 @@ fn app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(20))
@@ -2049,8 +2182,8 @@ fn app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(20))
@@ -2491,8 +2624,8 @@ fn app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(20))
@@ -2548,8 +2681,8 @@ fn app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(20))
@@ -2568,8 +2701,8 @@ fn app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_resource_source("gold", DepletionPolicy::Destroy),
@@ -2579,8 +2712,8 @@ fn app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(20))
@@ -2624,8 +2757,8 @@ fn app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::new(2, 2),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_resource_source("gold", DepletionPolicy::Destroy),
@@ -2635,8 +2768,8 @@ fn app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::new(2, 2),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(20))
@@ -2663,8 +2796,8 @@ fn app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Passable,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_resource_source("gold", DepletionPolicy::Destroy),
@@ -2674,8 +2807,8 @@ fn app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(20))
@@ -2723,8 +2856,8 @@ fn app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(40))
@@ -2956,8 +3089,8 @@ fn pool_caller_app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(40))
@@ -2980,8 +3113,8 @@ fn pool_caller_app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::new(2, 2),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(40))
@@ -2992,11 +3125,14 @@ fn pool_caller_app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(utils::fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: utils::fixed("0.5"),
+                    }),
                     utils::GROUND,
                 )
                 .with_movement(
+                    utils::movement(),
                     utils::fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -3231,8 +3367,8 @@ fn shore_app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::new(2, 2),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(100)),
@@ -3246,8 +3382,8 @@ fn shore_app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(100))

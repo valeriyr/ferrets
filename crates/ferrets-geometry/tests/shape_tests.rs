@@ -326,6 +326,60 @@ fn range_past_coordinate_space_reaches_every_shape() {
 }
 
 //
+// ─── Overlap ──────────────────────────────────────────────────────────────────
+//
+
+#[test]
+fn boxes_touching_on_edge_do_not_overlap() {
+    let (from, to) = (Shape::cell(utils::nav(5, 5)), Shape::cell(utils::nav(6, 5)));
+
+    assert!(!from.overlaps(to));
+}
+
+#[test]
+fn boxes_sharing_area_overlap() {
+    let from = boxed(("5", "5"), ("7", "7"));
+    let to = boxed(("6.5", "6.5"), ("8", "8"));
+
+    assert!(from.overlaps(to));
+    assert!(to.overlaps(from));
+}
+
+#[test]
+fn touching_circles_do_not_overlap() {
+    // Middles 5 apart, radii 2 and 3: 2 + 3 = 5.
+    let (from, to) = (circle(("2", "2"), "2"), circle(("5", "6"), "3"));
+
+    assert!(!from.overlaps(to));
+}
+
+#[test]
+fn circles_closer_than_their_radii_overlap() {
+    // Middles 5 apart, radii 2 and 3 and a raw bit: their sum passes 5 by
+    // that bit.
+    let (from, to) = (
+        circle(("2", "2"), "2"),
+        Shape::Circle {
+            middle: utils::point("5", "6"),
+            radius: FixedU64::from_bits(utils::fixed("3").to_bits() + 1),
+        },
+    );
+
+    assert!(from.overlaps(to));
+}
+
+#[test]
+fn circle_overlaps_box_corner_only_past_its_edge() {
+    // The box (10, 10)–(11, 11) has its corner (11, 11) at √(0.5² + 0.5²) ≈
+    // 0.707 from (11.5, 11.5): radius 0.7 misses it, radius 0.75 overlaps.
+    let corner = Shape::cell(utils::nav(10, 10));
+
+    assert!(!circle(("11.5", "11.5"), "0.7").overlaps(corner));
+    assert!(circle(("11.5", "11.5"), "0.75").overlaps(corner));
+    assert!(corner.overlaps(circle(("11.5", "11.5"), "0.75")));
+}
+
+//
 // ─── Nearest point ────────────────────────────────────────────────────────────
 //
 

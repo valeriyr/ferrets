@@ -9,7 +9,14 @@ mod utils;
 
 use bevy::prelude::App;
 use ferrets_content::{
-    domain::DomainDef, layer::LayerLevel, location::Solidity, terrains::Terrains,
+    domain::DomainDef,
+    layer::LayerLevel,
+    location::{Occupancy, Outline, Solidity},
+    movement::{MovementDef, Precedence},
+    quantity::Quantity,
+    registry::ContentRegistry,
+    relation::Relations,
+    terrains::Terrains,
 };
 use ferrets_geometry::{cell_pos::CellPos, cell_size::CellSize};
 use ferrets_math::FixedU64;
@@ -20,6 +27,7 @@ use ferrets_simulation::{
     map::Map,
     movement_model::MovementModel,
     order::AttackTarget,
+    session::{player_slot::PlayerSlot, player_type::PlayerType},
 };
 
 #[test]
@@ -117,8 +125,10 @@ fn head_on_movers_swap_beneath_fliers() {
             .with_location(
                 air,
                 CellSize::ONE,
-                Some(utils::fixed("0.5")),
                 Solidity::Solid,
+                Occupancy::Claim(Outline::Circle {
+                    radius: utils::fixed("0.5"),
+                }),
                 utils::AIR,
             );
         drone.name = "drone".to_string();
@@ -324,6 +334,83 @@ fn idle_ally_steps_aside() {
     );
 }
 
+/// A walker that jostles every body asks an idle enemy off its walk as it
+/// would an ally: the enemy steps to the row above, off the walked line.
+#[test]
+fn walker_jostling_enemies_asks_idle_enemy_aside() {
+    let mut app = jostler_app(0, Relations::EVERY);
+    let (mover, mover_id) = utils::create_owned(&mut app, "jostler", 2, 5, 0);
+
+    utils::select(&mut app, mover_id);
+    utils::push_command(
+        &mut app,
+        PlayerCommand::Move {
+            target: utils::pos(8, 5),
+            flush: true,
+        },
+    );
+    utils::run_ticks(&mut app, utils::APPLY + 2);
+    let (enemy, _) = utils::create_owned(&mut app, "soldier", 6, 5, 1);
+
+    utils::run_ticks(&mut app, 80);
+
+    assert_eq!(utils::anchor_of(app.world_mut(), mover), CellPos::new(8, 5));
+    assert_eq!(utils::anchor_of(app.world_mut(), enemy), CellPos::new(6, 4));
+}
+
+/// A walker of a higher precedence asks aside only the bodies it jostles: an
+/// idle enemy of precedence 0 parked on the walk of a precedence-5 walker
+/// jostling its own, allied and nobody's bodies keeps its cell, and the walk
+/// goes around it.
+#[test]
+fn higher_precedence_walker_asks_idle_enemy_it_does_not_jostle_nothing() {
+    let mut app = jostler_app(5, utils::movement().jostles());
+    let (mover, mover_id) = utils::create_owned(&mut app, "jostler", 2, 5, 0);
+
+    utils::select(&mut app, mover_id);
+    utils::push_command(
+        &mut app,
+        PlayerCommand::Move {
+            target: utils::pos(8, 5),
+            flush: true,
+        },
+    );
+    utils::run_ticks(&mut app, utils::APPLY + 2);
+    let (enemy, _) = utils::create_owned(&mut app, "soldier", 6, 5, 1);
+
+    utils::run_ticks(&mut app, 80);
+
+    assert_eq!(utils::anchor_of(app.world_mut(), mover), CellPos::new(8, 5));
+    assert_eq!(utils::anchor_of(app.world_mut(), enemy), CellPos::new(6, 5));
+}
+
+/// A walker that jostles nobody asks nobody aside: the idle ally parked on its
+/// way keeps its cell, and the walk goes around it.
+#[test]
+fn walker_jostling_nobody_asks_idle_ally_nothing() {
+    let mut app = jostler_app(0, Relations::NONE);
+    let (mover, mover_id) = utils::create_owned(&mut app, "jostler", 2, 5, 0);
+
+    utils::select(&mut app, mover_id);
+    utils::push_command(
+        &mut app,
+        PlayerCommand::Move {
+            target: utils::pos(8, 5),
+            flush: true,
+        },
+    );
+    utils::run_ticks(&mut app, utils::APPLY + 2);
+    let (bystander, _) = utils::create_owned(&mut app, "soldier", 6, 5, 0);
+
+    utils::run_ticks(&mut app, 80);
+
+    assert_eq!(utils::anchor_of(app.world_mut(), mover), CellPos::new(8, 5));
+    assert_eq!(
+        utils::anchor_of(app.world_mut(), bystander),
+        CellPos::new(6, 5)
+    );
+}
+
 #[test]
 fn ally_standing_its_ground_is_walked_around_not_asked_aside() {
     let mut app = utils::orders_app();
@@ -350,7 +437,7 @@ fn ally_standing_its_ground_is_walked_around_not_asked_aside() {
     utils::run_ticks(&mut app, 80);
 
     // Idle but standing its ground, the ally holds as an enemy would: the walk
-    // goes round it to its goal, and the ally never moves.
+    // goes around it to its goal, and the ally never moves.
     let world = app.world_mut();
     assert_eq!(utils::anchor_of(world, mover), CellPos::new(8, 5));
     assert_eq!(utils::anchor_of(world, bystander), CellPos::new(6, 5));
@@ -732,4 +819,29 @@ fn corridor(app: &mut App) {
         map.set_static_occupied(utils::GROUND, CellPos::new(x, 4), true);
         map.set_static_occupied(utils::GROUND, CellPos::new(x, 6), true);
     }
+}
+
+/// [`utils::orders_app`] with a `jostler`: the orders soldier at
+/// `precedence`, jostling the bodies of `jostles`.
+fn jostler_app(precedence: u32, jostles: Relations) -> App {
+    let mut app = utils::make_app(vec![
+        PlayerSlot::occupied(0, PlayerType::Human, None, None),
+        PlayerSlot::occupied(1, PlayerType::Human, None, None),
+    ]);
+    utils::register_orders_content(&mut app);
+    {
+        let mut registry = app.world_mut().resource_mut::<ContentRegistry>();
+        let mut jostler = registry
+            .entity("soldier")
+            .expect("the orders content declares a soldier")
+            .clone();
+        jostler.name = "jostler".to_string();
+        jostler.movement = Some(MovementDef::new(
+            Precedence::Level(Quantity::from(precedence)),
+            jostles,
+        ));
+        registry.register(jostler);
+    }
+    utils::start_game(&mut app);
+    app
 }

@@ -5,7 +5,10 @@ mod utils;
 use bevy::{ecs::system::RunSystemOnce, prelude::*};
 use ferrets_bevy_plugin::{NetworkActive, PauseIntent, ReplayPlayback, ReplayPlugin, Seek, Step};
 use ferrets_content::{
-    entity_type_def::EntityTypeDef, location::Solidity, pool::Pool, registry::ContentRegistry,
+    entity_type_def::EntityTypeDef,
+    location::{Occupancy, Solidity},
+    pool::Pool,
+    registry::ContentRegistry,
 };
 use ferrets_geometry::cell_size::CellSize;
 use ferrets_replay::{buffer::SharedBuffer, recorder::Recorder, replay::Replay};
@@ -469,8 +472,8 @@ fn lone_base_app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::new(2, 2),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(30))

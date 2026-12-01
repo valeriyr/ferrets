@@ -5,7 +5,12 @@ use ferrets_geometry::{cell_pos::CellPos, cell_rect::CellRect, location::Locatio
 use ferrets_math::{FixedU64, fixed_uvec2::FixedUVec2};
 use serde::{Deserialize, Serialize};
 
-use crate::{components::movement::MoveComponent, entity_def, map::Map, occupancy::GridMark};
+use crate::{
+    components::movement::MoveComponent,
+    entity_def,
+    grid_mark::{GridMark, Plane},
+    map::Map,
+};
 
 /// How a game's units occupy space and resolve blocking between each other.
 ///
@@ -33,6 +38,17 @@ pub(crate) enum Settling {
     Settled,
     /// It was at rest, and stays where it is.
     AtRest,
+}
+
+/// Whether a body marking `plane` stands on the lattice under `model`, its
+/// place snapped onto the cells it is counted on: every body under the cell
+/// model, one on the static plane under either.
+pub fn on_lattice(model: MovementModel, plane: Plane) -> bool {
+    match (model, plane) {
+        (MovementModel::Cell, Plane::Claim | Plane::Static)
+        | (MovementModel::Continuous, Plane::Static) => true,
+        (MovementModel::Continuous, Plane::Claim) => false,
+    }
 }
 
 /// Moves a continuous-model body standing on the grid to `to`, its claim

@@ -11,9 +11,10 @@ use crate::{components::patience::Patience, reservation::Reservation};
 pub struct MorphUnderWay {
     /// Ticks spent so far.
     pub progress: u32,
-    /// The ground claimed ahead for the destination footprint. `None` when
-    /// nothing is held ahead: the transition does not reserve, or its
-    /// destination claims no cells.
+    /// The ground held ahead for the destination footprint, on the plane the
+    /// destination stands on. `None` when nothing is held ahead: the
+    /// transition does not reserve, or the entity was off the grid when the
+    /// change began.
     pub reservation: Option<Reservation>,
     /// What each pool held when the change started.
     pub before: Vec<(PoolId, FixedU64)>,

@@ -14,7 +14,7 @@ use ferrets_content::{
     entity_type_def::EntityTypeDef,
     kinds::Kinds,
     layer::LayerLevel,
-    location::Solidity,
+    location::{Occupancy, Solidity},
     player_buffs::PlayerBuffDef,
     pool::{Pool, PoolInitial},
     pool_def::PoolId,
@@ -50,6 +50,7 @@ use ferrets_script::{
 use ferrets_simulation::{
     command::{PlayerCommand, SelectMode, SkillCasterRef, SkillTarget},
     components::{rally::RallyTarget, stance::Stance},
+    movement_model::MovementModel,
     order::AttackTarget,
     session::{ai_detection::AiDetection, ai_vision::AiVision},
     simulation_id::SimulationId,
@@ -953,17 +954,19 @@ fn content_view_reads_change_time_from_stat_at_base_rounded_up() {
         define_domain("ground", { layer = GROUND, terrains = "any" })
         define_entity_stat("change_time", 1)
         define_entity("walker", {
-            location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
-            stats = { speed = 1, turn_rate = 30, pivot_rate = 30, change_time = "2.5" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+            movement = { precedence = 0, jostles = { "own", "ally", "neutral" } },
+            stats = { weight = 1, speed = 1, turn_rate = 30, pivot_rate = 30, change_time = "2.5" },
             morphs = { { into = "flier", time = { stat = "change_time" }, placement = "reserve", cancel = "committed" } },
         })
         define_entity("flier", {
-            location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
-            stats = { speed = 1, turn_rate = 30, pivot_rate = 30 },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+            movement = { precedence = 0, jostles = { "own", "ally", "neutral" } },
+            stats = { weight = 1, speed = 1, turn_rate = 30, pivot_rate = 30 },
         })
     "#;
     let registry = content::load(&LuaEngine, source).expect("content loads");
-    let view = ContentView::from_registry(&registry);
+    let view = ContentView::from_registry(&registry, MovementModel::Cell);
     let walker = view
         .entities
         .iter()
@@ -975,6 +978,53 @@ fn content_view_reads_change_time_from_stat_at_base_rounded_up() {
         walker.morphs.as_ref().expect("the walker changes")[0].time,
         3
     );
+}
+
+#[test]
+fn content_view_reports_extent_of_map_played() {
+    // A walker declaring one cell with a circle of 0.9: one cell on a cell
+    // map, ⌈1.8⌉ = 2 a side on a continuous one.
+    let source = r#"
+        local GROUND = define_layer("ground", { level = 1 })
+        local LAND = define_terrain("land")
+        define_domain("ground", { layer = GROUND, terrains = "any" })
+        define_entity("walker", {
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.9" } } },
+            movement = { precedence = 0, jostles = { "own", "ally", "neutral" } },
+            stats = { weight = 1, speed = 1, turn_rate = 30, pivot_rate = 30 },
+        })
+    "#;
+    let registry = content::load(&LuaEngine, source).expect("content loads");
+    let size = |model| {
+        ContentView::from_registry(&registry, model)
+            .entities
+            .iter()
+            .find(|entity| entity.name == "walker")
+            .expect("the walker is in the view")
+            .size
+    };
+
+    assert_eq!(size(MovementModel::Cell), (1, 1));
+    assert_eq!(size(MovementModel::Continuous), (2, 2));
+}
+
+#[test]
+#[should_panic(
+    expected = "entity type 'runner' moves but declares a cells outline, which the continuous movement model refuses"
+)]
+fn content_view_of_continuous_map_refuses_mover_declaring_cells_outline() {
+    let source = r#"
+        local GROUND = define_layer("ground", { level = 1 })
+        local LAND = define_terrain("land")
+        define_domain("ground", { layer = GROUND, terrains = "any" })
+        define_entity("runner", {
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = "cells" } },
+            movement = { precedence = 0, jostles = { "own", "ally", "neutral" } },
+            stats = { weight = 1, speed = 1, turn_rate = 30, pivot_rate = 30 },
+        })
+    "#;
+    let registry = content::load(&LuaEngine, source).expect("content loads");
+    ContentView::from_registry(&registry, MovementModel::Continuous);
 }
 
 //
@@ -1126,8 +1176,8 @@ fn research_content() -> (ContentView, ResearchId) {
             .with_location(
                 utils::GROUND_DOMAIN,
                 CellSize::ONE,
-                None,
                 Solidity::Solid,
+                Occupancy::Static,
                 utils::GROUND,
             )
             .with_tags(["workshop"])
@@ -1149,8 +1199,8 @@ fn research_content() -> (ContentView, ResearchId) {
             .with_location(
                 utils::GROUND_DOMAIN,
                 CellSize::ONE,
-                None,
                 Solidity::Solid,
+                Occupancy::Static,
                 utils::GROUND,
             )
             .with_pool(Pool::health(10))
@@ -1169,8 +1219,8 @@ fn research_content() -> (ContentView, ResearchId) {
             .with_location(
                 utils::GROUND_DOMAIN,
                 CellSize::ONE,
-                None,
                 Solidity::Solid,
+                Occupancy::Static,
                 utils::GROUND,
             )
             .with_pool(Pool::health(20))
@@ -1194,8 +1244,8 @@ fn research_content() -> (ContentView, ResearchId) {
             .with_location(
                 utils::GROUND_DOMAIN,
                 CellSize::ONE,
-                None,
                 Solidity::Solid,
+                Occupancy::Static,
                 utils::GROUND,
             )
             .with_pool(Pool::health(20))
@@ -1231,7 +1281,10 @@ fn research_content() -> (ContentView, ResearchId) {
             ])]),
     );
     registry.validate();
-    (ContentView::from_registry(&registry), smithing)
+    (
+        ContentView::from_registry(&registry, MovementModel::Cell),
+        smithing,
+    )
 }
 
 fn empty_content() -> ContentView {

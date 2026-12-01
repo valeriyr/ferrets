@@ -14,8 +14,9 @@ use ferrets_script::{
     ai::view::content::ContentView,
     engine::{ScriptEngine, lua::LuaEngine},
 };
-use ferrets_simulation::session::{
-    GameSession, ai_detection::AiDetection, ai_vision::AiVision, player_id::PlayerId,
+use ferrets_simulation::{
+    movement_model::MovementModel,
+    session::{GameSession, ai_detection::AiDetection, ai_vision::AiVision, player_id::PlayerId},
 };
 
 /// The chassis every race brain runs on: pure helpers plus the economy, build,
@@ -1429,25 +1430,36 @@ fn race_brain(race: &str) -> Option<String> {
 /// The vision and detection the race's demo brain declares — filled into the
 /// seat, so every node (and a replay) resolves the brain's commands
 /// identically. A race with no brain observes through the fog and detects
-/// through its detectors.
-pub fn race_senses(race: &str, registry: &ContentRegistry) -> (AiVision, AiDetection) {
+/// through its detectors. `model` is the movement model of the map played.
+pub fn race_senses(
+    race: &str,
+    registry: &ContentRegistry,
+    model: MovementModel,
+) -> (AiVision, AiDetection) {
     match race_brain(race) {
-        Some(script) => brain_senses(&script, registry),
+        Some(script) => brain_senses(&script, registry, model),
         None => (AiVision::Filtered, AiDetection::Detectors),
     }
 }
 
 /// The vision and detection the boss brain declares, for the environment
 /// seats it drives.
-pub fn environment_senses(registry: &ContentRegistry) -> (AiVision, AiDetection) {
-    brain_senses(BOSS_AI_SCRIPT, registry)
+pub fn environment_senses(
+    registry: &ContentRegistry,
+    model: MovementModel,
+) -> (AiVision, AiDetection) {
+    brain_senses(BOSS_AI_SCRIPT, registry, model)
 }
 
 /// The vision and detection `script` declares. A brain that fails to load
 /// (reported when the brains install) observes through the fog and detects
 /// through its detectors.
-fn brain_senses(script: &str, registry: &ContentRegistry) -> (AiVision, AiDetection) {
-    let content = ContentView::from_registry(registry);
+fn brain_senses(
+    script: &str,
+    registry: &ContentRegistry,
+    model: MovementModel,
+) -> (AiVision, AiDetection) {
+    let content = ContentView::from_registry(registry, model);
     match LuaEngine.load_ai(script, &content) {
         Ok(runtime) => (runtime.vision(), runtime.detection()),
         Err(_) => (AiVision::Filtered, AiDetection::Detectors),
@@ -1518,8 +1530,9 @@ pub const BOSS_AI_SCRIPT: &str = r#"
 /// are follows the session's AI hosting mode) and installs them: the boss
 /// brain for environment slots, the race's dedicated brain for the rest. A
 /// race with no brain idles on unmanned input; a script failure degrades to
-/// idle AI slots — logged, never a stalled game.
-pub fn install_demo_ai(world: &mut World) {
+/// idle AI slots — logged, never a stalled game. `model` is the movement model
+/// of the map played.
+pub fn install_demo_ai(world: &mut World, model: MovementModel) {
     let ai_players = sourced_ai_players(world);
     if ai_players.is_empty() {
         return;
@@ -1530,7 +1543,7 @@ pub fn install_demo_ai(world: &mut World) {
         session.environment_slots().map(|slot| slot.id()).collect()
     };
 
-    let content = ContentView::from_registry(world.resource::<ContentRegistry>());
+    let content = ContentView::from_registry(world.resource::<ContentRegistry>(), model);
     let mut runtimes = BTreeMap::new();
     for (player, race) in ai_players {
         let script = if environments.contains(&player) {

@@ -9,7 +9,7 @@ use ferrets_content::{
     entity_stats::EntityStatId,
     entity_type_def::EntityTypeDef,
     kinds::Kinds,
-    location::Solidity,
+    location::{Occupancy, Outline, Solidity},
     pool::Pool,
     registry::ContentRegistry,
     relation::Relation,
@@ -340,8 +340,8 @@ fn remains_of_mover_between_cells_are_set_down_from_cells_it_stood_across() {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Passable,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_tags(["remains"])
@@ -352,11 +352,14 @@ fn remains_of_mover_between_cells_are_set_down_from_cells_it_stood_across() {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(utils::fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: utils::fixed("0.5"),
+                    }),
                     utils::GROUND,
                 )
                 .with_movement(
+                    utils::movement(),
                     utils::fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -425,8 +428,8 @@ fn remains_whose_domain_takes_water_lie_in_water() {
                     .with_location(
                         utils::GROUND_DOMAIN,
                         CellSize::ONE,
-                        None,
                         Solidity::Passable,
+                        Occupancy::Static,
                         utils::GROUND,
                     )
                     .with_tags(["remains"])
@@ -437,8 +440,8 @@ fn remains_whose_domain_takes_water_lie_in_water() {
                     .with_location(
                         utils::GROUND_DOMAIN,
                         CellSize::ONE,
-                        None,
                         Solidity::Solid,
+                        Occupancy::Static,
                         utils::GROUND,
                     )
                     .with_pool(Pool::health(20))
@@ -467,7 +470,13 @@ fn remains_refused_where_body_fell_lie_at_most_cell_beside_it() {
         |registry, dry| {
             registry.register(
                 EntityTypeDef::new("dry_corpse")
-                    .with_location(dry, CellSize::ONE, None, Solidity::Passable, utils::GROUND)
+                    .with_location(
+                        dry,
+                        CellSize::ONE,
+                        Solidity::Passable,
+                        Occupancy::Static,
+                        utils::GROUND,
+                    )
                     .with_tags(["remains"])
                     .with_stat(EntityStatId::LIFETIME, FixedU64::from_num(600)),
             );
@@ -476,8 +485,8 @@ fn remains_refused_where_body_fell_lie_at_most_cell_beside_it() {
                     .with_location(
                         utils::GROUND_DOMAIN,
                         CellSize::ONE,
-                        None,
                         Solidity::Solid,
+                        Occupancy::Static,
                         utils::GROUND,
                     )
                     .with_pool(Pool::health(20))
@@ -499,6 +508,106 @@ fn remains_refused_where_body_fell_lie_at_most_cell_beside_it() {
 }
 
 #[test]
+fn remains_are_sought_as_nobodys_beside_fallens_own_body() {
+    // On the continuous model a scout of player 1's with its middle at
+    // (5.5, 5.5), of radius 0.1, falls and leaves a husk, a solid circle of
+    // radius 0.4. Player 1's idle soldier, of radius 0.5, rests at
+    // (6.35, 5.5) on (6, 5), the idle spacing from the scout: 0.85 from its
+    // middle, short of the 0.4 + 0.5 = 0.9 a husk there would need. The husk
+    // is nobody's, so it may clear no one: (5, 5) is refused for it, and it
+    // is laid on (5, 4), the next cell out, √(0.85² + 1²) ≈ 1.31 from the
+    // soldier, never moved.
+    let mut app = utils::dry_orders_app(MovementModel::Continuous, &[], |registry, _| {
+        registry.register(
+            EntityTypeDef::new("husk")
+                .with_location(
+                    utils::GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: utils::fixed("0.4"),
+                    }),
+                    utils::GROUND,
+                )
+                .with_tags(["remains"])
+                .with_stat(EntityStatId::LIFETIME, FixedU64::from_num(600)),
+        );
+        let soldier = registry
+            .entity("soldier")
+            .expect("the orders content declares a soldier")
+            .clone();
+        let mut scout = soldier
+            .with_location(
+                utils::GROUND_DOMAIN,
+                CellSize::ONE,
+                Solidity::Solid,
+                Occupancy::Claim(Outline::Circle {
+                    radius: utils::fixed("0.1"),
+                }),
+                utils::GROUND,
+            )
+            .with_dying(2, utils::leaves("husk"));
+        scout.name = "scout".to_string();
+        registry.register(scout);
+    });
+    let (_, killer) = utils::create_owned(&mut app, "soldier", 20, 20, 0);
+    let (scout, _) = utils::create_owned(&mut app, "scout", 5, 5, 1);
+    let (own, _) = utils::create_owned(&mut app, "soldier", 9, 5, 1);
+    utils::walk_onto(&mut app, own, utils::point("6.35", "5.5"), 20);
+
+    kill(&mut app, scout, killer, Slain::Remains);
+
+    let left = bodies(&app);
+    assert_eq!(left.len(), 1);
+    assert_eq!(utils::anchor_of(app.world(), left[0]), CellPos::new(5, 4));
+    assert_eq!(
+        utils::position_of(app.world(), own),
+        utils::point("6.35", "5.5")
+    );
+}
+
+#[test]
+fn what_death_stands_up_is_sought_as_fallens_owners_beside_its_own_body() {
+    // As above, but the scout hands on a pup, a soldier of radius 0.5 standing
+    // up as player 1's: 0.85 from the soldier against 0.5 + 0.5 = 1, yet the
+    // soldier is player 1's own and idle, so contact parts the two and the
+    // pup stands up on (5, 5), where the scout fell.
+    let mut app = utils::dry_orders_app(MovementModel::Continuous, &[], |registry, _| {
+        let soldier = registry
+            .entity("soldier")
+            .expect("the orders content declares a soldier")
+            .clone();
+        let mut pup = soldier.clone();
+        pup.name = "pup".to_string();
+        registry.register(pup);
+        let mut scout = soldier
+            .with_location(
+                utils::GROUND_DOMAIN,
+                CellSize::ONE,
+                Solidity::Solid,
+                Occupancy::Claim(Outline::Circle {
+                    radius: utils::fixed("0.1"),
+                }),
+                utils::GROUND,
+            )
+            .with_dying(2, utils::leaves("pup"));
+        scout.name = "scout".to_string();
+        registry.register(scout);
+    });
+    let (_, killer) = utils::create_owned(&mut app, "soldier", 20, 20, 0);
+    let (scout, _) = utils::create_owned(&mut app, "scout", 5, 5, 1);
+    let (own, _) = utils::create_owned(&mut app, "soldier", 9, 5, 1);
+    utils::walk_onto(&mut app, own, utils::point("6.35", "5.5"), 20);
+
+    kill(&mut app, scout, killer, Slain::Remains);
+
+    let pups = standing(&app, "pup");
+    assert_eq!(pups.len(), 1);
+    assert_eq!(utils::anchor_of(app.world(), pups[0]), CellPos::new(5, 5));
+    assert_eq!(entity_def::owner(app.world(), pups[0]), Some(1));
+}
+
+#[test]
 fn what_death_stands_up_stands_only_on_terrain_its_domain_takes() {
     // A pod standing in a pool of water, (9,9)..(11,11), its domain taking
     // every terrain, hands on two landlubbers whose domain takes land alone.
@@ -513,8 +622,8 @@ fn what_death_stands_up_stands_only_on_terrain_its_domain_takes() {
                     .with_location(
                         utils::GROUND_DOMAIN,
                         CellSize::ONE,
-                        None,
                         Solidity::Solid,
+                        Occupancy::Static,
                         utils::GROUND,
                     )
                     .with_pool(Pool::health(20))
@@ -557,8 +666,8 @@ fn what_death_in_berth_stands_up_comes_out_of_job_around_it() {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::new(3, 3),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_resource_source("gold", DepletionPolicy::Persist)
@@ -769,8 +878,8 @@ fn app(limit: RemainsLimit) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Passable,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_tags(["remains"])
@@ -781,8 +890,8 @@ fn app(limit: RemainsLimit) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(30))
@@ -794,11 +903,14 @@ fn app(limit: RemainsLimit) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(utils::fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: utils::fixed("0.5"),
+                    }),
                     utils::GROUND,
                 )
                 .with_movement(
+                    utils::movement(),
                     utils::fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -811,8 +923,8 @@ fn app(limit: RemainsLimit) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Passable,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_tags(["remains"])
@@ -823,8 +935,8 @@ fn app(limit: RemainsLimit) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Passable,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_tags(["remains"])
@@ -836,8 +948,8 @@ fn app(limit: RemainsLimit) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(30))
@@ -848,8 +960,8 @@ fn app(limit: RemainsLimit) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(20)),
@@ -861,8 +973,8 @@ fn app(limit: RemainsLimit) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::new(3, 3),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(200))
@@ -914,8 +1026,8 @@ fn app(limit: RemainsLimit) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Passable,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_tags(["remains"])
@@ -926,8 +1038,8 @@ fn app(limit: RemainsLimit) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(30))
@@ -939,8 +1051,8 @@ fn app(limit: RemainsLimit) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::new(3, 3),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(200))
@@ -951,8 +1063,8 @@ fn app(limit: RemainsLimit) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Passable,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(30))
@@ -963,8 +1075,8 @@ fn app(limit: RemainsLimit) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(30))
@@ -983,8 +1095,8 @@ fn app(limit: RemainsLimit) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_tags(["remains"])
@@ -1000,8 +1112,8 @@ fn app(limit: RemainsLimit) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Underfoot,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(20))

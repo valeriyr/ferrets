@@ -8,7 +8,7 @@ use bevy_ecs::{
     query::{With, Without},
     world::World,
 };
-use ferrets_geometry::{cell_pos::CellPos, cell_rect::CellRect};
+use ferrets_geometry::{cell_pos::CellPos, cell_rect::CellRect, location::Location};
 use ferrets_nav_grid::layer_mask::LayerMask;
 
 use super::{
@@ -39,11 +39,11 @@ use crate::{
     events::{DeathCause, SpendCause},
     fields,
     form::Form,
-    ground,
+    grid_mark::GridMark,
+    ground::{self, Lands, Newcomer, Posture},
     landing::{self, Bound, ComesFrom, Lander},
     make_way::{self, Clearance},
     map::Map,
-    occupancy::GridMark,
     order::{BuildTask, Order},
     overbuild::{self, Cover},
     reach, requirements,
@@ -268,7 +268,7 @@ fn found(
     }
     // Fields and docks gate the placement the same way: judged at the
     // raise, never again for a site already standing.
-    let overbuilds = {
+    let (overbuilds, newcomer) = {
         let def = world
             .resource::<ContentRegistry>()
             .entity(type_name)
@@ -278,7 +278,10 @@ fn found(
         {
             return Processing::state(OrderState::Finished);
         }
-        def.overbuilds.clone()
+        (
+            def.overbuilds.clone(),
+            Newcomer::in_form(world, Lands::New { def, owner }, site_form, Posture::Fixed),
+        )
     };
 
     // A site raised over a resource source needs one of the type under it,
@@ -299,21 +302,18 @@ fn found(
     // it holds are set aside while it stands on the grid. Own and allied
     // movers standing there are asked off, and the founding waits for them
     // a while.
+    // A site past the map's edge has no place to judge.
+    let Some(site_at) = world.resource::<Map>().checked_location_at(anchor, size) else {
+        return Processing::state(OrderState::Finished);
+    };
     let builder_mark: Vec<GridMark> = mark_on_grid(world, entity).into_iter().collect();
-    let clearance = make_way::clearance(
-        world,
-        owner,
-        site_form,
-        anchor,
-        &[entity],
-        |marks, bodies| {
-            let lifted: Vec<GridMark> = builder_mark.iter().chain(marks).copied().collect();
-            let ignored: Vec<Entity> = std::iter::once(entity)
-                .chain(bodies.iter().copied())
-                .collect();
-            ground_takes_site(world, site_form, anchor, cover, &lifted, &ignored)
-        },
-    );
+    let clearance = make_way::clearance(world, newcomer, site_at, &[entity], |marks, bodies| {
+        let lifted: Vec<GridMark> = builder_mark.iter().chain(marks).copied().collect();
+        let ignored: Vec<Entity> = std::iter::once(entity)
+            .chain(bodies.iter().copied())
+            .collect();
+        ground_takes_site(world, site_at, newcomer, cover, &lifted, &ignored)
+    });
     match clearance {
         Clearance::Clear => {}
         Clearance::Clears(bodies) => {
@@ -716,8 +716,8 @@ fn site_under_way_at(
 #[derive(Debug, Clone, Copy)]
 enum InTheWay {
     /// Nothing the builder does keeps the site off the ground: it leaves the
-    /// grid as the site goes up, stands off the site's cells or layers, or
-    /// the site is refused or taken whether it stands there or not.
+    /// grid as the site goes up, stands off the site's layers, or the site is
+    /// refused or taken whether it stands there or not.
     Clear,
     /// It stays in the open while it works, and the ground refuses the site
     /// with it standing there and takes it with the builder set aside.
@@ -725,11 +725,9 @@ enum InTheWay {
 }
 
 /// Whether `entity`, a builder, stands in the way of a site of `type_name` at
-/// `anchor`: one staying in the open while it works, lying over a cell of
-/// the site — measured as a placement on the site's plane measures it (see
-/// [`entity_def::measured_rect`]) — on a layer the site takes, where the
-/// ground — any source under the site set aside — refuses the site with the
-/// builder counted and takes it with the builder set aside.
+/// `anchor`: one staying in the open while it works, on a layer the site
+/// takes, where the ground — any source under the site set aside — refuses
+/// the site with the builder counted and takes it with the builder set aside.
 fn in_the_way(world: &World, entity: Entity, type_name: &str, anchor: CellPos) -> InTheWay {
     match attendance(world, entity) {
         BuilderAttendance::Crew(WorkPresence::Hidden { .. } | WorkPresence::Attached(_))
@@ -745,9 +743,7 @@ fn in_the_way(world: &World, entity: Entity, type_name: &str, anchor: CellPos) -
     let builder_def = entity_def::of(world, entity)
         .location
         .expect("a builder stands somewhere");
-    if builder_def.occupies() & site_form.occupies() == LayerMask::EMPTY
-        || !entity_def::measured_rect(world, entity, site_form.occupancy()).intersects(site)
-    {
+    if builder_def.occupies() & site_form.occupies() == LayerMask::EMPTY {
         return InTheWay::Clear;
     }
     // A site over a source is judged with the source off it; one with no
@@ -759,23 +755,39 @@ fn in_the_way(world: &World, entity: Entity, type_name: &str, anchor: CellPos) -
         },
         None => Cover::Nothing,
     };
-    if ground_takes_site(world, site_form, anchor, cover, &[], &[]) {
+    let newcomer = Newcomer::in_form(
+        world,
+        Lands::New {
+            def,
+            owner: entity_def::owner(world, entity),
+        },
+        site_form,
+        Posture::Fixed,
+    );
+    // A site past the map's edge is refused by the founding itself.
+    let Some(site_at) = world
+        .resource::<Map>()
+        .checked_location_at(anchor, site_form.extent())
+    else {
+        return InTheWay::Clear;
+    };
+    if ground_takes_site(world, site_at, newcomer, cover, &[], &[]) {
         return InTheWay::Clear;
     }
     let builder_mark: Vec<GridMark> = mark_on_grid(world, entity).into_iter().collect();
-    if ground_takes_site(world, site_form, anchor, cover, &builder_mark, &[entity]) {
+    if ground_takes_site(world, site_at, newcomer, cover, &builder_mark, &[entity]) {
         InTheWay::InItsWay
     } else {
         InTheWay::Clear
     }
 }
 
-/// Whether the ground takes the site `site` anchored at `anchor` with
+/// Whether the ground takes the site `newcomer`, rising, standing `at` with
 /// `cover`'s source, the `marks` and the `bodies` set aside.
 fn ground_takes_site(
     world: &World,
-    site: Form,
-    anchor: CellPos,
+    at: Location,
+    newcomer: Newcomer,
     cover: Cover,
     marks: &[GridMark],
     bodies: &[Entity],
@@ -783,7 +795,7 @@ fn ground_takes_site(
     let (mut lifted, mut ignored) = overbuild::set_aside(world, cover);
     lifted.extend_from_slice(marks);
     ignored.extend_from_slice(bodies);
-    ground::can_place(world, anchor, site, &lifted, &ignored)
+    ground::can_place(world, at, newcomer, &lifted, &ignored)
 }
 
 /// Whether `entity` reaches a site of `type_name` anchored at `anchor` within
@@ -821,12 +833,15 @@ fn cell_off_site(world: &World, entity: Entity, site: CellRect) -> Option<CellPo
     let around = entity_def::standing_rect(world, entity);
     let lifted: Vec<_> = mark_on_grid(world, entity).into_iter().collect();
     let lander = Lander {
-        def: entity_def::of(world, entity),
-        owner: entity_def::owner(world, entity),
+        lands: Lands::Existing {
+            entity,
+            def: entity_def::of(world, entity),
+        },
         from: ComesFrom::of(world, entity),
         bound: Bound::Range { rect: site, range },
         around,
         toward: around,
+        posture: Posture::Resting,
     };
     landing::walk_goal(world, lander, &lifted, |_, footprint| {
         !footprint.intersects(site) && reach::reaches(world, entity, footprint, site, range)

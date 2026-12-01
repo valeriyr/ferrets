@@ -29,8 +29,9 @@ use crate::{
     holder::Holder,
     kinds::{Kind, Kinds},
     layer::{LayerDef, LayerLevel},
-    location::{LocationDef, Solidity},
+    location::{LocationDef, Occupancy, Outline, Solidity},
     morph::{MorphCourse, MorphPlacement, ViaInterrupted},
+    movement::Precedence,
     network::{NetworkDef, NetworkId},
     player_buffs::{PlayerBuffDef, PlayerBuffId},
     player_stats::{PLAYER_BUILTIN_STATS, PlayerStatId},
@@ -1579,6 +1580,34 @@ impl ContentRegistry {
             "entity type '{}' moves but has a non-square footprint",
             def.name
         );
+        // A mover walks as a body on the claim plane: the static plane holds
+        // what stays where the map has it.
+        let occupancy = def
+            .location
+            .expect("checked above: the type has a location")
+            .occupancy();
+        match (def.movement, occupancy) {
+            (Some(_), Occupancy::Static) => {
+                panic!("entity type '{}' moves but is static", def.name)
+            }
+            (Some(_), Occupancy::Claim(Outline::Cells | Outline::Circle { .. }))
+            | (
+                None,
+                Occupancy::Static | Occupancy::Claim(Outline::Cells | Outline::Circle { .. }),
+            ) => {}
+        }
+        if let Some(movement) = def.movement {
+            match movement.precedence() {
+                Precedence::Level(level) => require_stat_carried(def, level, || {
+                    format!(
+                        "entity type '{}' ranks by a precedence read from a stat it does not \
+                         declare",
+                        def.name
+                    )
+                }),
+                Precedence::Absolute => {}
+            }
+        }
     }
 
     /// Checks each transition a type offers: the destination is registered and
@@ -1607,7 +1636,14 @@ impl ContentRegistry {
                     into.can_move(),
                     "{owner} lands nearby, which only a form that can move does"
                 ),
-                MorphPlacement::Reserve | MorphPlacement::Revalidate => {}
+                // A reservation holds the cells the form will claim, so a
+                // form that claims none has nothing to hold ahead.
+                MorphPlacement::Reserve => assert!(
+                    into.location
+                        .is_some_and(|location| location.solidity().claims_cells()),
+                    "{owner} reserves its ground, which a form claiming no cells cannot hold"
+                ),
+                MorphPlacement::Revalidate => {}
             }
             self.validate_requires(&owner, morph.requires());
             assert_whole(morph.time(), &format!("{owner} time"));
@@ -1637,7 +1673,9 @@ impl ContentRegistry {
                 // it holds those cells is its own.
                 if let (Some(from), Some(worn)) = (def.location, interim.location) {
                     assert!(
-                        from.size() == worn.size() && from.occupies() == worn.occupies(),
+                        from.size() == worn.size()
+                            && from.span() == worn.span()
+                            && from.occupies() == worn.occupies(),
                         "{owner} wears a form whose footprint differs from its own"
                     );
                     let (own, worn_terrains) =
@@ -2876,6 +2914,8 @@ impl ContentRegistry {
         let bears_on_its_own = !def.turrets.is_empty();
         for (stat, governs, missing) in [
             (EntityStatId::DAMAGE, def.can_attack(), "has no weapon"),
+            (EntityStatId::SPEED, def.can_move(), "cannot move"),
+            (EntityStatId::WEIGHT, def.can_move(), "cannot move"),
             (EntityStatId::TURN_RATE, def.can_move(), "cannot move"),
             (EntityStatId::PIVOT_ANGLE, def.can_move(), "cannot move"),
             (EntityStatId::ATTACK_ARC, def.can_attack(), "has no weapon"),
@@ -2892,14 +2932,6 @@ impl ContentRegistry {
                 ENTITY_BUILTIN_STATS[stat.index()].name,
             );
         }
-        assert!(
-            def.can_move()
-                || def
-                    .location
-                    .is_none_or(|location| location.radius().is_none()),
-            "entity type '{}' declares radius but cannot move",
-            def.name,
-        );
 
         // A gun sits on the body that carries it, so it has to fit on it — and the
         // stats it reads have to be there to read.
@@ -2910,12 +2942,14 @@ impl ContentRegistry {
         );
         for mount in &def.turrets {
             let turret = self.turret_def(mount.turret());
-            let footprint = def
+            let location = def
                 .location
-                .expect("a type mounting turrets has a footprint")
-                .size();
-            let fits = mount.origin().x + mount.size().width <= footprint.width
-                && mount.origin().y + mount.size().height <= footprint.height;
+                .expect("a type mounting turrets has a footprint");
+            let fits_in = |footprint: CellSize| {
+                mount.origin().x + mount.size().width <= footprint.width
+                    && mount.origin().y + mount.size().height <= footprint.height
+            };
+            let fits = fits_in(location.size()) && fits_in(location.span());
             assert!(
                 fits,
                 "entity type '{}' mounts a turret outside its own footprint",
@@ -2949,13 +2983,20 @@ impl ContentRegistry {
         }
 
         if def.can_move() {
-            // Both rates are read every tick a body walks — one while it is
-            // moving, one while it is standing — and omitting either would leave
-            // the movement rules to guess separately at what the body can do.
-            for stat in [EntityStatId::TURN_RATE, EntityStatId::PIVOT_RATE] {
+            // The speed and both turning rates are read every tick a body
+            // walks — the rates one while it is moving, one while it is
+            // standing — and omitting any would leave the movement rules to
+            // guess at what the body can do. The weight is what the body is
+            // pushed by among bodies of its rank and precedence.
+            for stat in [
+                EntityStatId::SPEED,
+                EntityStatId::TURN_RATE,
+                EntityStatId::PIVOT_RATE,
+                EntityStatId::WEIGHT,
+            ] {
                 assert!(
                     def.base_stat(stat).is_some(),
-                    "entity type '{}' carries the speed stat but is missing {}",
+                    "entity type '{}' moves but is missing {}",
                     def.name,
                     ENTITY_BUILTIN_STATS[stat.index()].name,
                 );
@@ -3877,7 +3918,7 @@ impl ContentRegistry {
             group.slots()
         );
         assert!(
-            location.size() == CellSize::ONE,
+            location.size() == CellSize::ONE && location.span() == CellSize::ONE,
             "{owner} seats a type wider than one cell in a berth"
         );
         self.check_seated_layer(&owner, def, bred);
@@ -3964,16 +4005,12 @@ impl ContentRegistry {
     /// other, take registered annexes, and belong to a primary that stands
     /// still, can raise what it takes and attends the work from where it stands.
     fn validate_docks(&self, def: &EntityTypeDef) {
-        let size = def
-            .location
-            .expect("validated content defines a location")
-            .size();
         // The bond is derived from where the primary stands, so a dock holds
         // still only if its primary does: a moving primary's anchor jumps a
         // whole cell whenever its position crosses a boundary.
         assert!(
-            def.docks.is_empty() || def.base_stat(EntityStatId::SPEED).is_none(),
-            "entity type '{}' offers docks but carries the speed stat",
+            def.docks.is_empty() || !def.can_move(),
+            "entity type '{}' offers docks but moves",
             def.name
         );
 
@@ -4005,11 +4042,6 @@ impl ContentRegistry {
         }
 
         let mut anchors: BTreeSet<CellPos> = BTreeSet::new();
-        // Whatever stands in one dock must leave every other dock free to be
-        // filled, so the footprints an annex could take are compared and not
-        // only the cells their anchors sit on. The types one dock accepts are
-        // alternatives, so only different docks are held against each other.
-        let mut taken: Vec<(CellRect, &str)> = Vec::new();
         for dock in &def.docks {
             assert!(
                 anchors.insert(dock.at()),
@@ -4018,15 +4050,6 @@ impl ContentRegistry {
                 dock.at().x,
                 dock.at().y
             );
-            let at = dock.at();
-            assert!(
-                at.x >= size.width || at.y >= size.height,
-                "entity type '{}' offers a dock at ({}, {}), inside its own footprint",
-                def.name,
-                at.x,
-                at.y
-            );
-
             self.validate_kinds(
                 &format!("entity type '{}'", def.name),
                 "docks",
@@ -4050,31 +4073,12 @@ impl ContentRegistry {
                 }
             }
             let mut fillable = false;
-            let mut this_dock: Vec<(CellRect, &str)> = Vec::new();
             for annex in self
                 .matching(dock.accepts())
                 .filter(|annex| annex.annex.is_some())
             {
                 fillable = true;
                 let type_name = annex.name.as_str();
-                let annex_size = annex
-                    .location
-                    .expect("validated content defines a location")
-                    .size();
-                let rect = CellRect::new(dock.at(), annex_size);
-                if let Some((_, other)) = taken
-                    .iter()
-                    .find(|&&(standing, _)| standing.intersects(rect))
-                {
-                    panic!(
-                        "entity type '{}' docks '{type_name}' at ({}, {}), over the ground '{other}' stands on",
-                        def.name,
-                        dock.at().x,
-                        dock.at().y
-                    );
-                }
-                this_dock.push((rect, type_name));
-
                 assert!(
                     def.builder
                         .as_ref()
@@ -4090,6 +4094,56 @@ impl ContentRegistry {
                 dock.at().x,
                 dock.at().y
             );
+        }
+        // The cells a body spans differ between the movement models where it
+        // declares a circle, so the docks' ground is checked on each.
+        self.validate_dock_ground(def, LocationDef::size);
+        self.validate_dock_ground(def, LocationDef::span);
+    }
+
+    /// Checks that a type's docks stand clear of its own footprint and that
+    /// whatever stands in one dock leaves every other free, each footprint
+    /// spanning the cells `size_of` reads from its location.
+    fn validate_dock_ground(&self, def: &EntityTypeDef, size_of: fn(&LocationDef) -> CellSize) {
+        let size = size_of(&def.location.expect("validated content defines a location"));
+        // The footprints an annex could take are compared, not only the cells
+        // their anchors sit on. The types one dock accepts are alternatives,
+        // so only different docks are held against each other.
+        let mut taken: Vec<(CellRect, &str)> = Vec::new();
+        for dock in &def.docks {
+            let at = dock.at();
+            assert!(
+                at.x >= size.width || at.y >= size.height,
+                "entity type '{}' offers a dock at ({}, {}), inside its own footprint",
+                def.name,
+                at.x,
+                at.y
+            );
+            let mut this_dock: Vec<(CellRect, &str)> = Vec::new();
+            for annex in self
+                .matching(dock.accepts())
+                .filter(|annex| annex.annex.is_some())
+            {
+                let type_name = annex.name.as_str();
+                let rect = CellRect::new(
+                    at,
+                    size_of(
+                        &annex
+                            .location
+                            .expect("validated content defines a location"),
+                    ),
+                );
+                if let Some((_, other)) = taken
+                    .iter()
+                    .find(|&&(standing, _)| standing.intersects(rect))
+                {
+                    panic!(
+                        "entity type '{}' docks '{type_name}' at ({}, {}), over the ground '{other}' stands on",
+                        def.name, at.x, at.y
+                    );
+                }
+                this_dock.push((rect, type_name));
+            }
             taken.extend(this_dock);
         }
     }
@@ -4112,11 +4166,7 @@ impl ContentRegistry {
                 def.name
             );
         }
-        assert!(
-            def.base_stat(EntityStatId::SPEED).is_none(),
-            "annex '{}' carries the speed stat",
-            def.name
-        );
+        assert!(!def.can_move(), "annex '{}' moves", def.name);
         assert!(
             def.location
                 .expect("validated content defines a location")
@@ -4168,9 +4218,14 @@ impl ContentRegistry {
             own.kind(),
             yielded.kind()
         );
+        let (standing, under) = (
+            def.location.expect("validated content defines a location"),
+            source
+                .location
+                .expect("validated content defines a location"),
+        );
         assert!(
-            def.location.map(|location| location.size())
-                == source.location.map(|location| location.size()),
+            standing.size() == under.size() && standing.span() == under.span(),
             "entity type '{}' overbuilds '{over}' on a footprint of another size",
             def.name
         );

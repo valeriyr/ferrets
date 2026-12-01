@@ -5,8 +5,11 @@ mod utils;
 
 use bevy::prelude::{App, World};
 use ferrets_content::{
-    domain::DomainDef, entity_type_def::EntityTypeDef, location::Solidity,
-    player_stats::PlayerStatId, terrains::Terrains,
+    domain::DomainDef,
+    entity_type_def::EntityTypeDef,
+    location::{Occupancy, Solidity},
+    player_stats::PlayerStatId,
+    terrains::Terrains,
 };
 use ferrets_geometry::{cell_pos::CellPos, cell_size::CellSize};
 use ferrets_math::FixedU64;
@@ -206,7 +209,8 @@ fn own_soldiers_around_trainer_make_way_for_trained_one() {
     // from (12, 10) to (19, 10) — every cell the release searches. The
     // finished soldier finds no cell, so the one on (12, 10) is asked off;
     // the soldiers ahead of it step along the corridor in turn, and the new
-    // one stands on the seventh tick.
+    // one stands on the fifteenth tick, once no step lies over a cell it
+    // could take.
     let mut app = utils::orders_app();
     utils::set_all_cells_statically_occupied(app.world_mut(), true);
     {
@@ -228,7 +232,7 @@ fn own_soldiers_around_trainer_make_way_for_trained_one() {
         .add(0, "gold", 100);
     queue_soldier(&mut app, barracks_id);
 
-    utils::run_ticks(&mut app, 6);
+    utils::run_ticks(&mut app, 14);
     assert_eq!(utils::count_of_type(app.world_mut(), "soldier"), 8);
     utils::run_ticks(&mut app, 1);
     assert_eq!(utils::count_of_type(app.world_mut(), "soldier"), 9);
@@ -244,8 +248,8 @@ fn train_of_type_wider_than_map_is_refused_without_payment() {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::new(40, 40),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_price([("gold", 50)])
@@ -256,8 +260,8 @@ fn train_of_type_wider_than_map_is_refused_without_payment() {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::new(2, 2),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_trainer(["colossus"]),

@@ -49,6 +49,31 @@ impl Solidity {
     }
 }
 
+/// Which plane of the navigation grid an entity occupies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Occupancy {
+    /// A footprint on the static plane, the map's own footprints: what
+    /// long-range planning sees.
+    Static,
+    /// A body claiming its cells on the claim plane, at its live place, met
+    /// as its outline says.
+    Claim(Outline),
+}
+
+/// How a body on the claim plane meets other bodies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outline {
+    /// By the cells of its size; a continuous map takes it only on a body
+    /// that never moves and claims no cells.
+    Cells,
+    /// By a circle under the continuous movement model, where contact is
+    /// resolved; by the cells of its size under the cell model.
+    Circle {
+        /// The circle's radius in cells.
+        radius: FixedU64,
+    },
+}
+
 /// Content-defined location properties for an entity type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LocationDef {
@@ -57,11 +82,10 @@ pub struct LocationDef {
     domain: DomainId,
     /// Footprint in whole grid cells.
     size: CellSize,
-    /// The radius of the body's circle in cells, where the continuous movement
-    /// model resolves contact; `None` for a body with no circle.
-    radius: Option<FixedU64>,
     /// Whether the footprint also claims the occupied layers.
     solidity: Solidity,
+    /// Which plane the entity occupies.
+    occupancy: Occupancy,
     /// The layers whose cells the footprint takes, and in which it blocks and
     /// collides: its domain's layer, and any further layers it towers into.
     occupies: LayerMask,
@@ -74,13 +98,13 @@ impl LocationDef {
     /// Creates a new `LocationDef` with the given data.
     ///
     /// Panics if `occupies` is empty, `size` has a zero dimension, or a
-    /// declared `radius` is zero or above [`MAX_RADIUS`].
+    /// body's declared radius is zero or above [`MAX_RADIUS`].
     #[inline]
     pub fn new(
         domain: DomainId,
         size: CellSize,
-        radius: Option<FixedU64>,
         solidity: Solidity,
+        occupancy: Occupancy,
         occupies: impl Into<LayerMask>,
     ) -> Self {
         let occupies = occupies.into();
@@ -90,20 +114,19 @@ impl LocationDef {
             size.width > 0 && size.height > 0,
             "size dimensions must be greater than 0"
         );
-        assert!(
-            radius.is_none_or(|radius| radius > FixedU64::ZERO),
-            "radius must be greater than 0"
-        );
-        assert!(
-            radius.is_none_or(|radius| radius <= MAX_RADIUS),
-            "radius must be at most {MAX_RADIUS}"
-        );
+        match occupancy {
+            Occupancy::Claim(Outline::Circle { radius }) => {
+                assert!(radius > FixedU64::ZERO, "radius must be greater than 0");
+                assert!(radius <= MAX_RADIUS, "radius must be at most {MAX_RADIUS}");
+            }
+            Occupancy::Claim(Outline::Cells) | Occupancy::Static => {}
+        }
 
         Self {
             domain,
             size,
-            radius,
             solidity,
+            occupancy,
             occupies,
         }
     }
@@ -129,16 +152,38 @@ impl LocationDef {
         self.solidity
     }
 
+    /// Returns which plane the entity occupies.
+    #[inline]
+    pub fn occupancy(&self) -> Occupancy {
+        self.occupancy
+    }
+
     /// Returns the entity's footprint size in grid cells.
     #[inline]
     pub fn size(&self) -> CellSize {
         self.size
     }
 
-    /// Returns the radius of the body's circle in cells, or `None` for a body
-    /// with no circle.
+    /// Returns the cells its outline spans on each axis: a circle's square,
+    /// `max(1, ⌈2r⌉)` cells a side; its size for any other body.
+    #[inline]
+    pub fn span(&self) -> CellSize {
+        match self.occupancy {
+            Occupancy::Claim(Outline::Circle { radius }) => {
+                let side = (radius * 2).ceil().to_num::<u32>().max(1);
+                CellSize::new(side, side)
+            }
+            Occupancy::Claim(Outline::Cells) | Occupancy::Static => self.size,
+        }
+    }
+
+    /// Returns the radius of the circle the body is met as, in cells, or
+    /// `None` for a static entity or a body measured by its cells.
     #[inline]
     pub fn radius(&self) -> Option<FixedU64> {
-        self.radius
+        match self.occupancy {
+            Occupancy::Claim(Outline::Circle { radius }) => Some(radius),
+            Occupancy::Claim(Outline::Cells) | Occupancy::Static => None,
+        }
     }
 }

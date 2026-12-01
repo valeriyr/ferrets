@@ -16,7 +16,10 @@ use crate::{
     entity_def,
     entity_index::EntityIndex,
     events::{DeathCause, SpendCause},
-    fields, ground, landing,
+    fields,
+    ground::{self, Lands, Newcomer, Posture},
+    landing,
+    map::Map,
     overbuild::{self, Cover},
     requirements,
     resources::{self, PlayerResources},
@@ -99,7 +102,22 @@ pub fn judge(
         None => Cover::Nothing,
     };
     let (lifted, ignored) = overbuild::set_aside(world, cover);
-    if !ground::can_place(world, anchor, form, &lifted, &ignored) {
+    let newcomer = Newcomer::in_form(
+        world,
+        Lands::New {
+            def: unit,
+            owner: Some(player),
+        },
+        form,
+        Posture::Fixed,
+    );
+    let Some(at) = world
+        .resource::<Map>()
+        .checked_location_at(anchor, form.extent())
+    else {
+        return Err(WarpRefusal::Blocked);
+    };
+    if !ground::can_place(world, at, newcomer, &lifted, &ignored) {
         return Err(WarpRefusal::Blocked);
     }
     if !landing::sees(world, player, warper_def.landing(), footprint) {

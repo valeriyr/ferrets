@@ -25,7 +25,7 @@
 use bevy_ecs::{change_detection::Mut, entity::Entity, world::World};
 use ferrets_content::{
     entity_stats::EntityStatId,
-    entity_type_def::EntityTypeId,
+    entity_type_def::{EntityTypeDef, EntityTypeId},
     location::Solidity,
     morph::{
         MorphCancel, MorphCourse, MorphInterrupted, MorphPlacement, MorphReason, MorphTransition,
@@ -66,12 +66,12 @@ use crate::{
     fields,
     form::Form,
     game_loop::cost,
-    ground,
+    grid_mark::{GridMark, Plane},
+    ground::{self, Lands, Newcomer, Posture},
     landing::{self, Bound, ComesFrom, Lander},
     make_way::{self, Clearance, Shoved},
     map::Map,
     movement_model::{self, MovementModel},
-    occupancy::{GridMark, OccupancyClass},
     order::Order,
     rally, requirements, reservation,
     session::player_id::PlayerId,
@@ -309,10 +309,10 @@ struct Start {
     /// takes the form standing on it through the change; `None` for an entity
     /// already standing.
     step_out: Option<CellPos>,
-    /// The anchor and form a reserving change claims, judged from where
-    /// the entity will stand; `None` for a change that does not reserve, an
-    /// entity off the grid, or a destination that claims no cells.
-    reservation: Option<(CellPos, Form)>,
+    /// Where the destination of a reserving change will stand, and its form,
+    /// judged from where the entity will stand; `None` for a change that does
+    /// not reserve, or an entity off the grid.
+    reservation: Option<(Location, Form)>,
 }
 
 /// Judges a change of `entity` into `type_name` without touching anything, and
@@ -324,14 +324,16 @@ struct Start {
 /// operate, and when the ground refuses: a new form wider or taller than the
 /// map, no cell for an attached entity to step onto, none under the interim
 /// form where it will stand, or none under the footprint a reserving change
-/// would claim, where something holds it. Ground only own and allied movers
-/// that clear stand on is [`Judged::Clears`], with those movers.
+/// would claim, where something holds it or a body the placement may not
+/// clear lies over it by true shape (see [`ground::lies_over`]). Ground only
+/// own and allied movers that clear stand on is [`Judged::Clears`], with
+/// those movers.
 fn judge(world: &World, entity: Entity, type_name: &str) -> Result<Judged, Refusal> {
     let Some(transition) = transition_into(world, entity, type_name) else {
         return Err(Refusal::Incapable);
     };
     let map = world.resource::<Map>();
-    let Some((type_id, to)) = destination(world, map, type_name) else {
+    let Some((type_id, def, to)) = destination(world, map, type_name) else {
         return Err(Refusal::Incapable);
     };
     let Some(from) = entity_def::checked_form_of(world, entity) else {
@@ -345,12 +347,7 @@ fn judge(world: &World, entity: Entity, type_name: &str) -> Result<Judged, Refus
         return Err(Refusal::TargetUnfit);
     }
     if let Some(player) = entity_def::owner(world, entity)
-        && !supply::allows_change(
-            world,
-            player,
-            entity,
-            world.resource::<ContentRegistry>().def(type_id),
-        )
+        && !supply::allows_change(world, player, entity, def)
     {
         return Err(Refusal::NoSupply);
     }
@@ -374,36 +371,40 @@ fn judge(world: &World, entity: Entity, type_name: &str) -> Result<Judged, Refus
     // destination from it, as the landing does.
     let via = match transition.via_type() {
         Some(via) => {
-            let Some((via_id, worn)) = destination(world, map, via) else {
+            let Some((via_id, via_def, worn)) = destination(world, map, via) else {
                 return Err(Refusal::Incapable);
             };
             if !cargo_fits(world, entity, via_id) {
                 return Err(Refusal::TargetUnfit);
             }
-            Some((via_id, worn))
+            Some((via_id, via_def, worn))
         }
         None => None,
     };
-    // The footprint the destination takes, settled from where the entity
-    // stands as the landing settles it.
-    let reserved_at = |standing: Location| {
-        let landed = match via {
-            Some((via_id, _)) => settled(world, type_id, settled(world, via_id, standing)),
-            None => settled(world, type_id, standing),
-        };
-        landed.footprint()
+    // Where the destination stands, settled from where the entity stands as
+    // the landing settles it.
+    let reserved_at = |standing: Location| match via {
+        Some((via_id, _, _)) => settled(world, type_id, settled(world, via_id, standing)),
+        None => settled(world, type_id, standing),
     };
     let owner = entity_def::owner(world, entity);
-    let allowed =
-        |worn_id: EntityTypeId, anchor: CellPos| fields_allow(world, owner, worn_id, anchor);
+    let allowed = |worn: &EntityTypeDef, anchor: CellPos| {
+        fields::allows_placement(world, owner, worn, anchor)
+    };
 
     // The size of the form standing through the change, which a stepped-out
     // body lands as.
     let stands_size = match via {
-        Some((_, worn)) => worn.extent(),
+        Some((_, _, worn)) => worn.extent(),
         None => from.extent(),
     };
 
+    // Through the change the body is fixed on ground it reserves, else at
+    // work.
+    let through = match transition.placement() {
+        MorphPlacement::Reserve => Posture::Fixed,
+        MorphPlacement::Revalidate | MorphPlacement::Nearby => Posture::Working,
+    };
     // An attached entity holds no cells: before it changes it steps onto the
     // nearest cell to its berth that takes the form standing there through the
     // change — the interim form when there is one, its own form otherwise —
@@ -412,36 +413,40 @@ fn judge(world: &World, entity: Entity, type_name: &str) -> Result<Judged, Refus
     // broodling whose change ends early is seated again, so the form it leaves
     // need not stand on the cell an interim form takes.
     let step_out = if entity_def::attached(world, entity) {
-        let registry = world.resource::<ContentRegistry>();
         let stands = match via {
-            Some((via_id, _)) => registry.def(via_id),
+            Some((_, via_def, _)) => via_def,
             None => entity_def::of(world, entity),
         };
         let reserved = match transition.placement() {
-            MorphPlacement::Reserve => Some(to.occupancy()),
+            MorphPlacement::Reserve => Some(to.plane()),
             MorphPlacement::Revalidate | MorphPlacement::Nearby => None,
         };
         // The ground holders are read once, and only where the reserved
         // static footprint asks it.
         let holders = match reserved {
-            Some(OccupancyClass::Static) => ground::ground_holders(world, &[entity]),
-            Some(OccupancyClass::Claim) | None => Vec::new(),
+            Some(Plane::Static) => ground::ground_holders(world, &[entity]),
+            Some(Plane::Claim) | None => Vec::new(),
         };
         let berth = berths::seated_berth(world, entity);
         let around = entity_def::beside_rect(world, entity, berth);
         let lander = Lander {
-            def: stands,
-            owner,
+            lands: Lands::Existing {
+                entity,
+                def: stands,
+            },
             from: ComesFrom::steps_out_of(world, entity, berth),
             bound: Bound::Radius,
             around,
             toward: around,
+            posture: through,
         };
+        let newcomer =
+            Newcomer::in_form(world, Lands::Existing { entity, def }, to, Posture::Fixed);
         let found = landing::set_down(world, lander, &[], &[entity], |cell, _| match reserved {
-            Some(_) => {
-                let footprint = reserved_at(map.location_at(cell, stands_size));
-                allowed(type_id, footprint.origin)
-                    && ground::can_place_clear_of(world, footprint.origin, to, &[], &holders)
+            Some(Plane::Static | Plane::Claim) => {
+                let landed = reserved_at(map.location_at(cell, stands_size));
+                allowed(def, landed.anchor())
+                    && ground::can_place_clear_of(world, landed, newcomer, &[], &holders)
             }
             None => true,
         });
@@ -462,9 +467,9 @@ fn judge(world: &World, entity: Entity, type_name: &str) -> Result<Judged, Refus
     let holder = entity_def::simulation_id(world, entity);
     // The body never stands in its own way, standing or stepped out; the
     // movers whose `marks` are lifted, `bodies`, are set aside with it.
-    let takes = |worn_id: EntityTypeId,
-                 worn: Form,
-                 anchor: CellPos,
+    let takes = |worn: &EntityTypeDef,
+                 newcomer: Newcomer,
+                 at: Location,
                  marks: &[GridMark],
                  bodies: &[Entity]| {
         let lifted: Vec<GridMark> = own
@@ -475,40 +480,48 @@ fn judge(world: &World, entity: Entity, type_name: &str) -> Result<Judged, Refus
         let ignored: Vec<Entity> = std::iter::once(entity)
             .chain(bodies.iter().copied())
             .collect();
-        allowed(worn_id, anchor) && ground::can_place(world, anchor, worn, &lifted, &ignored)
+        allowed(worn, at.anchor()) && ground::can_place(world, at, newcomer, &lifted, &ignored)
     };
     // Own and allied movers on a footprint the change needs are collected to
     // be asked off: `false` when what stands there will not move or the
     // ground refuses it whoever does.
     let mut clears: Vec<(Entity, CellRect)> = Vec::new();
-    let mut cleared =
-        |worn_id: EntityTypeId, worn: Form, footprint: CellRect| match make_way::clearance(
+    let mut cleared = |worn_def: &EntityTypeDef, worn: Form, at: Location| {
+        let newcomer = Newcomer::in_form(
             world,
-            owner,
+            Lands::Existing {
+                entity,
+                def: worn_def,
+            },
             worn,
-            footprint.origin,
-            &[entity],
-            |marks, bodies| takes(worn_id, worn, footprint.origin, marks, bodies),
-        ) {
+            through,
+        );
+        match make_way::clearance(world, newcomer, at, &[entity], |marks, bodies| {
+            takes(worn_def, newcomer, at, marks, bodies)
+        }) {
             Clearance::Clear => true,
             Clearance::Clears(bodies) => {
-                clears.extend(bodies.into_iter().map(|body| (body, footprint)));
+                clears.extend(bodies.into_iter().map(|body| (body, at.footprint())));
                 true
             }
             Clearance::Held => false,
-        };
+        }
+    };
 
     let reservation = match transition.placement() {
         MorphPlacement::Reserve if on_grid => {
-            let footprint = reserved_at(standing);
-            if !cleared(type_id, to, footprint) {
+            // Fixed through the change, the body is judged clear of every body
+            // the placement may not clear, by true shape: the landing then
+            // takes what the reservation holds unjudged.
+            let landed = reserved_at(standing);
+            if !cleared(def, to, landed) {
                 return Err(Refusal::NoRoom);
             }
-            // A form that claims no cells holds none ahead: its ground is
-            // judged again where it lands.
             match to.solidity() {
-                Solidity::Solid => Some((footprint.origin, to)),
-                Solidity::Underfoot | Solidity::Passable => None,
+                Solidity::Solid => Some((landed, to)),
+                Solidity::Underfoot | Solidity::Passable => unreachable!(
+                    "the registry refuses a reserving change into a form that claims no cells"
+                ),
             }
         }
         // Off the grid there is nothing to secure, and the landing asks
@@ -518,14 +531,14 @@ fn judge(world: &World, entity: Entity, type_name: &str) -> Result<Judged, Refus
     // An interim form is judged by the fields where it will stand; one that
     // holds the ground exactly as the origin does takes the origin's own
     // footprint without asking the grid, one that holds it otherwise asks.
-    if let Some((via_id, worn)) = via
+    if let Some((via_id, via_def, worn)) = via
         && on_grid
     {
-        let footprint = settled(world, via_id, standing).footprint();
-        let stands = if holds_ground_as(world.resource::<ContentRegistry>(), from, worn) {
-            allowed(via_id, footprint.origin)
+        let interim_at = settled(world, via_id, standing);
+        let stands = if holds_ground_as(world, from, worn, interim_at) {
+            allowed(via_def, interim_at.anchor())
         } else {
-            cleared(via_id, worn, footprint)
+            cleared(via_def, worn, interim_at)
         };
         if !stands {
             return Err(Refusal::NoRoom);
@@ -548,7 +561,8 @@ fn judge(world: &World, entity: Entity, type_name: &str) -> Result<Judged, Refus
 /// Begins the change `start` settled, in steps none of which can fail: the
 /// cost is drawn, the change is marked under way, the interim form is put
 /// on, an attached entity steps out onto its cell in the form it now wears,
-/// and a reserving change claims its footprint around what the entity marks.
+/// a reserving change holds its footprint around what the entity marks, and
+/// the interim form's brood is set down clear of it.
 /// The landing is [`process`]'s, a change with no time to run landing on its
 /// next process — the same tick for a change begun as the order starts, the
 /// next for one begun after waiting on its ground.
@@ -594,13 +608,14 @@ fn begin(
     // The interim form goes on where the entity is — still in its berth, for
     // one that steps out — so the cell it steps onto takes the form judged
     // to stand there.
-    match transition.course() {
-        MorphCourse::Direct { .. } => {}
+    let interim_brood = match transition.course() {
+        MorphCourse::Direct { .. } => None,
         MorphCourse::Via {
             form,
             enter_pool_carry,
             ..
         } => {
+            let broodlings = seated_brood(world, entity);
             let worn = land(
                 world,
                 entity,
@@ -615,8 +630,9 @@ fn begin(
                 worn,
                 "the interim form was judged to stand where the change begins"
             );
+            Some(broodlings)
         }
-    }
+    };
     if let Some(cell) = step_out {
         spawn::step_out(world, entity, cell);
         brood::uncount(world, entity);
@@ -628,9 +644,10 @@ fn begin(
         ) || !movement_model::is_mid_crossing(world, entity),
         "a cell-model mover finishes its crossing before another order starts"
     );
-    // The ground ahead is claimed last, around what the entity now marks.
-    if let Some((anchor, to)) = reservation {
-        let held = reservation::reserve(world, entity, to, anchor);
+    // The ground ahead is held around what the entity now marks, before the
+    // brood is set down, so none of it is set down there.
+    if let Some((landed, to)) = reservation {
+        let held = reservation::reserve(world, entity, to, landed);
         let mut morph = world
             .get_mut::<MorphComponent>(entity)
             .expect("the change was put on above");
@@ -639,6 +656,9 @@ fn begin(
             MorphStage::Clearing(_) => unreachable!("the change was put on under way above"),
         };
         under_way.reservation = Some(held);
+    }
+    if let Some(broodlings) = interim_brood {
+        spawn::align_broodlings(world, entity, &broodlings, from);
     }
     OrderState::InProcessing
 }
@@ -661,12 +681,11 @@ enum Finish {
 
 /// Ends the change `under_way` of `from` into `into`, whose progress has run
 /// out: a reserving change lets go of its reservation and takes the ground it
-/// held, judged again where it settles, a revalidating one re-checks the
-/// destination and its fields, a nearby one searches for it. A refused
-/// landing is a fizzle: the entity meets the transition's terms for an early
-/// end — back in the form it started from, or dead in the one it wore — and
-/// a refundable transition's payment goes back the same way its owner calling
-/// it off returns it.
+/// held, a revalidating one re-checks the destination and its fields, a nearby
+/// one searches for it. A refused landing is a fizzle: the entity meets the
+/// transition's terms for an early end — back in the form it started from, or
+/// dead in the one it wore — and a refundable transition's payment goes back
+/// the same way its owner calling it off returns it.
 fn finish(
     world: &mut World,
     entity: Entity,
@@ -675,11 +694,28 @@ fn finish(
     under_way: &MorphUnderWay,
     transition: &MorphTransition,
 ) -> Finish {
+    debug_assert!(
+        under_way.reservation.as_ref().is_none_or(|held| {
+            match destination(world, world.resource::<Map>(), into) {
+                Some((type_id, _, _)) => {
+                    settled(world, type_id, entity_def::location(world, entity)) == held.location()
+                }
+                None => true,
+            }
+        }),
+        "a reserving change lands where its reservation stands"
+    );
     // Between the release and the landing nothing else runs, so the ground a
     // reservation held passes to the new footprint atomically.
     release_reservation(world, under_way);
     let landing = match transition.placement() {
-        MorphPlacement::Reserve => Landing::Reserved,
+        MorphPlacement::Reserve => {
+            assert!(
+                under_way.reservation.is_some() || !entity_def::stands_on_grid(world, entity),
+                "a reserving change lands on the grid only on ground it held"
+            );
+            Landing::Reserved
+        }
         MorphPlacement::Revalidate => Landing::Revalidated,
         MorphPlacement::Nearby => Landing::Nearby,
     };
@@ -762,10 +798,9 @@ struct Trade {
 /// What a landing checks before it takes the ground.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Landing {
-    /// Onto ground judged as the change began, and claimed then for a form
-    /// that claims its cells: the ground is tested again where the entity
-    /// settles, which is what it held unless it was moved during the change
-    /// or the form claims none.
+    /// Onto ground judged and held as the change began, or off the grid for
+    /// an entity off it then and now: the entity settles on what it held,
+    /// and nothing is tested again.
     Reserved,
     /// Onto ground last judged when the change was ordered: the fields and
     /// the footprint are tested again, and the landing is refused if either
@@ -777,7 +812,8 @@ enum Landing {
     Nearby,
     /// Into the interim form as the change begins, where the entity is: the
     /// change's judge took the form's ground and cargo there, and nothing is
-    /// tested again.
+    /// tested again. Its brood stays seated for the change's start to set
+    /// down.
     Interim,
     /// Back into the form the change started from, where it stands now: the
     /// footprint is tested, and the return refused if the ground no longer
@@ -804,7 +840,7 @@ fn land(
     origin: EntityTypeId,
     interim: Option<EntityTypeId>,
 ) -> bool {
-    let Some((type_id, to)) = destination(world, world.resource::<Map>(), type_name) else {
+    let Some((type_id, _, to)) = destination(world, world.resource::<Map>(), type_name) else {
         return false;
     };
     let Some(from) = entity_def::checked_form_of(world, entity) else {
@@ -850,19 +886,9 @@ fn land(
     let Some(settled_at) = reoccupy(world, entity, settled_at, from, to, type_id, landing) else {
         return false;
     };
-    // The brood seated on the old form, to be aligned with the new, each with
-    // the berth it sits at there — read now, since the world changes under it
-    // first.
-    let broodlings: Vec<(SimulationId, Beside)> = brood::broodlings(world, entity)
-        .iter()
-        .map(|&id| {
-            let broodling = world
-                .resource::<EntityIndex>()
-                .alive(id)
-                .expect("a counted broodling is alive");
-            (id, berths::seated_berth(world, broodling))
-        })
-        .collect();
+    // The brood seated on the old form, to be aligned with the new — read
+    // now, since the world changes under it first.
+    let broodlings = seated_brood(world, entity);
 
     // A gateway whose new form leaves its link loses it under the old form.
     spawn::keep_or_leave_link(world, entity, type_id, Lean::Nothing);
@@ -931,7 +957,14 @@ fn land(
             spawn::Wearing::Own
         },
     );
-    spawn::align_broodlings(world, entity, &broodlings, origin);
+    // An interim form's brood is set down by the change's start, once the
+    // destination's ground is held.
+    match landing {
+        Landing::Interim => {}
+        Landing::Reserved | Landing::Revalidated | Landing::Nearby | Landing::Return => {
+            spawn::align_broodlings(world, entity, &broodlings, origin);
+        }
+    }
 
     // The old form's passives go, and every buff the new form cannot carry,
     // and the new form's passives come before the pools are
@@ -1089,12 +1122,12 @@ fn land(
 /// one, returning the position the new form takes, or `None` with the old
 /// footprint untouched when the new one does not fit.
 ///
-/// The decision comes before anything moves: a revalidated landing asks the
-/// fields and the grid about its anchor, a reserved one and a return the grid
-/// alone, each looking past the footprint the entity holds now; a nearby
-/// landing searches out from the footprint for ground that takes the form,
-/// looking past it the same way. Only then is the old mark displaced and the
-/// new one placed.
+/// The decision comes before anything moves: a reserved landing takes the
+/// ground it held, a revalidated one asks the fields and the grid about its
+/// anchor, a return the grid alone, each looking past the footprint the
+/// entity holds now; a nearby landing searches out from the footprint for
+/// ground that takes the form, looking past it the same way. Only then is the
+/// old mark displaced and the new one placed.
 #[allow(clippy::too_many_arguments)]
 fn reoccupy(
     world: &mut World,
@@ -1111,36 +1144,32 @@ fn reoccupy(
     }
     // Unchanged presence — the same cells on the same plane, the same way —
     // has nothing to swap; a nearby landing may still move.
-    let unchanged = marks_as(from, to) && landing != Landing::Nearby;
-    // The same marks on ground the new form may also stand on: a form over
-    // other terrains is judged on its own, whatever it marks.
-    let same_ground = landing != Landing::Nearby
-        && holds_ground_as(world.resource::<ContentRegistry>(), from, to);
+    let unchanged = from.marks_as(to) && landing != Landing::Nearby;
+    // The same marks and shape, on ground the new form may also stand on: a
+    // form of another shape or over other terrains is judged on its own.
+    let same_ground = landing != Landing::Nearby && holds_ground_as(world, from, to, settled_at);
 
     let standing = entity_def::location(world, entity).anchor();
     let settled_anchor = settled_at.anchor();
     let owner = entity_def::owner(world, entity);
     let holder = entity_def::simulation_id(world, entity);
-
-    // Whether the ground takes the new form at `settled_anchor`, looking past
-    // the footprint the entity holds now: its own presence never stands in its
+    let def = world.resource::<ContentRegistry>().def(type_id);
+    let newcomer = Newcomer::in_form(world, Lands::Existing { entity, def }, to, Posture::Resting);
+    // Whether the ground takes the new form at `settled_at`, looking past the
+    // footprint the entity holds now: its own presence never stands in its
     // way.
     let ground_takes = |world: &World| {
-        same_ground
-            || ground::can_place(
-                world,
-                settled_anchor,
-                to,
-                from.mark_at(holder, standing).as_slice(),
-                &[entity],
-            )
+        let lifted = from.mark_at(holder, standing);
+        same_ground || ground::can_place(world, settled_at, newcomer, lifted.as_slice(), &[entity])
     };
 
     let (settled_at, settled_anchor) = match landing {
-        // What it held passes to it only where it still stands: a body moved
-        // off it during the change, like one going back to the form it
-        // started from, is judged where it settles now.
-        Landing::Reserved | Landing::Return => {
+        // Ground it reserved is taken unjudged: the change lands on the cells
+        // its reservation held.
+        Landing::Reserved => (settled_at, settled_anchor),
+        // A body going back to the form it started from is judged where it
+        // settles now.
+        Landing::Return => {
             if !ground_takes(world) {
                 return None;
             }
@@ -1148,7 +1177,8 @@ fn reoccupy(
         }
         Landing::Interim => (settled_at, settled_anchor),
         Landing::Revalidated => {
-            if !(fields_allow(world, owner, type_id, settled_anchor) && ground_takes(world)) {
+            if !(fields::allows_placement(world, owner, def, settled_anchor) && ground_takes(world))
+            {
                 return None;
             }
             (settled_at, settled_anchor)
@@ -1159,12 +1189,12 @@ fn reoccupy(
             let standing_mark = from.mark_at(holder, standing);
             let around = entity_def::standing_rect(world, entity);
             let lander = Lander {
-                def: world.resource::<ContentRegistry>().def(type_id),
-                owner,
+                lands: Lands::Existing { entity, def },
                 from: ComesFrom::of(world, entity),
                 bound: Bound::Radius,
                 around,
                 toward: around,
+                posture: Posture::Resting,
             };
             let cell = landing::set_down(
                 world,
@@ -1367,7 +1397,12 @@ fn return_to_origin(
     if !left_its_form {
         return Returned::Back;
     }
-    let origin = world.resource::<ContentRegistry>().def(from).name.clone();
+    // What the entity goes back to, read before any landing moves it.
+    let (origin, newcomer) = {
+        let def = world.resource::<ContentRegistry>().def(from);
+        let newcomer = Newcomer::new(world, Lands::Existing { entity, def }, Posture::Resting);
+        (def.name.clone(), newcomer)
+    };
     let interim = interim_of(world, transition);
     let fills: Vec<(PoolId, PoolFill)> = revert
         .map(|(pool, revert)| {
@@ -1403,9 +1438,7 @@ fn return_to_origin(
     // Own and allied movers that clear, standing where the origin goes back,
     // are set down off it at once: a cancel never waits on them.
     let worn = entity_def::form_of(world, entity);
-    let to = entity_def::form(world, world.resource::<ContentRegistry>().def(from));
-    let footprint = settled(world, from, entity_def::location(world, entity)).footprint();
-    let owner = entity_def::owner(world, entity);
+    let back_at = settled(world, from, entity_def::location(world, entity));
     let standing = entity_def::location(world, entity).anchor();
     let holder = entity_def::simulation_id(world, entity);
     let takes = |world: &World, marks: &[GridMark], bodies: &[Entity]| {
@@ -1417,9 +1450,9 @@ fn return_to_origin(
         let ignored: Vec<Entity> = std::iter::once(entity)
             .chain(bodies.iter().copied())
             .collect();
-        ground::can_place(world, footprint.origin, to, &lifted, &ignored)
+        ground::can_place(world, back_at, newcomer, &lifted, &ignored)
     };
-    match make_way::shove_off(world, owner, to, footprint.origin, &[entity], takes) {
+    match make_way::shove_off(world, newcomer, back_at, &[entity], takes) {
         Shoved::Cleared if returns(world) => Returned::Back,
         Shoved::Cleared | Shoved::Held => Returned::Refused,
     }
@@ -1436,6 +1469,20 @@ fn release_reservation(world: &mut World, under_way: &MorphUnderWay) {
 //
 // ─── The transition's terms and the ground ──────────────────────────────────
 //
+
+/// The brood seated on `entity`, each with the berth it sits at.
+fn seated_brood(world: &World, entity: Entity) -> Vec<(SimulationId, Beside)> {
+    brood::broodlings(world, entity)
+        .iter()
+        .map(|&id| {
+            let broodling = world
+                .resource::<EntityIndex>()
+                .alive(id)
+                .expect("a counted broodling is alive");
+            (id, berths::seated_berth(world, broodling))
+        })
+        .collect()
+}
 
 /// Whether `entity`'s owner meets the requirements of its transition into
 /// `type_name` and can pay its cost.
@@ -1475,15 +1522,17 @@ fn transition_into(world: &World, entity: Entity, type_name: &str) -> Option<Mor
         .cloned()
 }
 
-/// The destination type's handle and form, or `None` when it is not
-/// something an entity could stand as.
-fn destination(world: &World, map: &Map, type_name: &str) -> Option<(EntityTypeId, Form)> {
+/// The destination type's handle, definition and form, or `None` when it is
+/// not something an entity could stand as.
+fn destination<'w>(
+    world: &'w World,
+    map: &Map,
+    type_name: &str,
+) -> Option<(EntityTypeId, &'w EntityTypeDef, Form)> {
     let registry = world.resource::<ContentRegistry>();
     let type_id = registry.type_id(type_name)?;
-    Some((
-        type_id,
-        Form::checked(registry.def(type_id), map.movement_model())?,
-    ))
+    let def = registry.def(type_id);
+    Some((type_id, def, Form::checked(def, map.movement_model())?))
 }
 
 /// The interim form `transition` passes through, as a handle, if it has one.
@@ -1537,18 +1586,6 @@ fn cargo_fits(world: &World, entity: Entity, type_id: EntityTypeId) -> bool {
 fn settled(world: &World, type_id: EntityTypeId, from: Location) -> Location {
     let def = world.resource::<ContentRegistry>().def(type_id);
     entity_def::settled(world, def, from.middle(), from.anchor())
-}
-
-/// Whether the fields let `owner` put a body of `type_id` anchored at
-/// `anchor`.
-fn fields_allow(
-    world: &World,
-    owner: Option<PlayerId>,
-    type_id: EntityTypeId,
-    anchor: CellPos,
-) -> bool {
-    let def = world.resource::<ContentRegistry>().def(type_id);
-    fields::allows_placement(world, owner, def, anchor)
 }
 
 /// Writes `value` into `entity`'s `pool` through the checked fold write,
@@ -1650,18 +1687,16 @@ fn declared_initial(world: &World, type_id: EntityTypeId, pool: PoolId) -> PoolI
         .initial()
 }
 
-/// Whether a body of `to` holds the ground exactly as one of `from` does: it
-/// [`marks_as`] one, over ground of the same shape.
-fn holds_ground_as(registry: &ContentRegistry, from: Form, to: Form) -> bool {
-    marks_as(from, to)
+/// Whether a body of `to` standing `at` holds the ground exactly as one of
+/// `from` does there: it [marks the grid as](Form::marks_as) one, stands as
+/// the same shape on the game's map ([`Form::shape_at`]), and moves over the
+/// same ground as the same mover ([`entity_def::mover_shape`]).
+fn holds_ground_as(world: &World, from: Form, to: Form, at: Location) -> bool {
+    let (registry, model) = (
+        world.resource::<ContentRegistry>(),
+        world.resource::<Map>().movement_model(),
+    );
+    from.marks_as(to)
+        && from.shape_at(model, at) == to.shape_at(model, at)
         && entity_def::mover_shape(registry, from) == entity_def::mover_shape(registry, to)
-}
-
-/// Whether a body of `to` marks the grid exactly as one of `from` does: the
-/// same cells on the same planes, held the same way.
-fn marks_as(from: Form, to: Form) -> bool {
-    from.occupies() == to.occupies()
-        && from.extent() == to.extent()
-        && from.occupancy() == to.occupancy()
-        && from.solidity() == to.solidity()
 }

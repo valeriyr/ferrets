@@ -4,8 +4,16 @@
 
 use bevy_ecs::{entity::Entity, world::World};
 use ferrets_content::{
-    domain::DomainDef, entity_type_def::EntityTypeDef, layer::LayerLevel, location::Solidity,
-    pool::Pool, registry::ContentRegistry, terrains::Terrains,
+    domain::DomainDef,
+    entity_type_def::EntityTypeDef,
+    layer::LayerLevel,
+    location::{Occupancy, Solidity},
+    movement::{MovementDef, Precedence},
+    pool::Pool,
+    quantity::Quantity,
+    registry::ContentRegistry,
+    relation::{Relation, Relations},
+    terrains::Terrains,
 };
 use ferrets_geometry::{cell_pos::CellPos, cell_size::CellSize, projection::Projection};
 use ferrets_math::FixedU64;
@@ -48,8 +56,8 @@ pub fn world(pools: impl IntoIterator<Item = Pool>) -> World {
         EntityTypeDef::new("unit").with_location(
             domain,
             CellSize::ONE,
-            None,
             Solidity::Solid,
+            Occupancy::Static,
             ground,
         ),
         EntityTypeDef::with_pool,
@@ -109,4 +117,12 @@ pub fn spawn_unit(world: &mut World, x: u32, y: u32) -> Entity {
 pub fn fixed(text: &str) -> FixedU64 {
     text.parse()
         .unwrap_or_else(|_| panic!("'{text}' is a value"))
+}
+
+/// Movement at precedence 0, jostling own, allied and nobody's bodies.
+pub fn movement() -> MovementDef {
+    MovementDef::new(
+        Precedence::Level(Quantity::from(0)),
+        Relations::FRIENDLY | Relation::Neutral,
+    )
 }

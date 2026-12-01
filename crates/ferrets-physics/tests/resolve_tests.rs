@@ -6,7 +6,7 @@ use ferrets_geometry::{cell_pos::CellPos, cell_size::CellSize, location::Locatio
 use ferrets_math::{FixedI64, fixed_vec2::FixedVec2};
 use ferrets_nav_grid::nav_grid::NavGrid;
 use ferrets_physics::{
-    body::{Bearing, Body, Heading},
+    body::{Body, Heading, State},
     contact::Meeting,
 };
 
@@ -16,7 +16,7 @@ use ferrets_physics::{
 
 /// A body is never pushed toward what cannot make way, judged all along the
 /// line: in a corridor one cell high, a walker 0.125 into an idle body that
-/// touches another idle body that touches an idle body it meets unyielding
+/// touches another idle body that touches an idle body it meets neither way
 /// takes the whole 0.125 back, and nothing ahead of it moves.
 #[test]
 fn walker_into_shut_chain_takes_whole_overlap() {
@@ -28,7 +28,7 @@ fn walker_into_shut_chain_takes_whole_overlap() {
             utils::resting("3.875", "5.5"),
             utils::resting("4.875", "5.5"),
         ],
-        |_, second| unyielding_with(3, second),
+        |_, second| neither_way_with(3, second),
     );
 
     // 2.875 − 2 = 0.875 apart, 0.125 inside the touching 0.5 + 0.5 = 1; its
@@ -58,7 +58,7 @@ fn body_against_wall_leaves_walker_whole_overlap() {
             utils::walking("4.625", "5.5", "1", "0"),
             utils::resting("5.5", "5.5"),
         ],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     // The idle body spans 5–6, its edge on the wall at x 6; the walker,
@@ -85,7 +85,7 @@ fn body_against_map_edge_leaves_walker_whole_overlap() {
             utils::walking("1.375", "5.5", "-1", "0"),
             utils::resting("0.5", "5.5"),
         ],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     // 0.125 back, leaning clockwise of its way out (+x) by a quarter of the
@@ -112,7 +112,7 @@ fn body_against_planted_body_leaves_walker_whole_overlap() {
             utils::resting("3.875", "5.5"),
             utils::planted("4.875", "5.5"),
         ],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     // 3.875 − 3 = 0.875 apart, 0.125 inside the touching 1; its clockwise
@@ -125,17 +125,17 @@ fn body_against_planted_body_leaves_walker_whole_overlap() {
 
 /// A body pressed dead into one that will not give way, with room around it,
 /// makes no way along the line: in open ground an idle body touching a body
-/// it meets unyielding moves only aside, and the walker takes back what it
+/// it meets neither way moves only aside, and the walker takes back what it
 /// cannot move.
 #[test]
-fn body_sliding_around_unyielding_body_leaves_walker_whole_overlap() {
+fn body_sliding_around_body_met_neither_way_leaves_walker_whole_overlap() {
     let pushes = utils::pushes(
         &[
             utils::walking("2", "5.5", "1", "0"),
             utils::resting("2.875", "5.5"),
             utils::resting("3.875", "5.5"),
         ],
-        |_, second| unyielding_with(2, second),
+        |_, second| neither_way_with(2, second),
     );
 
     // The walker presses, three times as stiff: a quarter of 0.125 back,
@@ -145,16 +145,41 @@ fn body_sliding_around_unyielding_body_leaves_walker_whole_overlap() {
     assert_eq!(pushes[0], utils::push("-0.125", "0.0234375"));
     // The idle body makes nothing along the line: the ground is the tighter
     // limit, so it is pushed its whole 0.09375, nudged a quarter of that,
-    // 0.0234375, toward −y (pressed dead-on); the push meets the unyielding
-    // body at once and slides along its rim by a quarter of its length,
+    // 0.0234375, toward −y (pressed dead-on); the push meets the body it meets
+    // neither way at once and slides along its rim by a quarter of its length,
     // √(0.09375² + 0.0234375²) / 4 ≈ 0.0242, toward −y.
     assert_eq!(pushes[1], utils::push("0", "-0.024158822"));
     assert_eq!(pushes[2], FixedVec2::ZERO);
 }
 
+/// A body jostled one way against a wall does not hand its share back to its
+/// jostler: the walker may displace the idle body but the idle body may not
+/// displace the walker, so the walker keeps its place along the line.
+#[test]
+fn body_jostled_one_way_against_wall_hands_jostler_nothing() {
+    let mut grid = utils::open_grid();
+    grid.set_occupied(utils::GROUND, CellPos::new(6, 5), true);
+
+    let pushes = utils::pushes_over(
+        &grid,
+        &[
+            utils::resting("5.5", "5.5"),
+            utils::walking("4.625", "5.5", "1", "0"),
+        ],
+        |_, _| Meeting::JostledBy,
+    );
+
+    // The idle body spans 5–6, its edge on the wall at x 6; 0.875 from the
+    // walker it overlaps by 1 − 0.875 = 0.125, all of it its own share. It
+    // moves nothing along the line and is nudged aside a quarter of that,
+    // 0.03125, along the wall; the walker, which only pushes it, takes none
+    // of it back.
+    assert_eq!(pushes, vec![utils::push("0", "-0.03125"), FixedVec2::ZERO]);
+}
+
 /// A planted body never gives way to a body squeezed against it: planted P
 /// overlapping idle B by 0.125, B overlapping by 0.125 an idle body it meets
-/// unyielding — B makes nothing along either line and slides out aside, P
+/// neither way — B makes nothing along either line and slides out aside, P
 /// stays, and the third body takes only its own half of its overlap with B,
 /// 0.0625.
 #[test]
@@ -165,7 +190,7 @@ fn planted_body_never_gives_way_to_squeezed_one() {
             utils::resting("6.5", "5.5"),
             utils::resting("7.375", "5.5"),
         ],
-        |_, second| unyielding_with(2, second),
+        |_, second| neither_way_with(2, second),
     );
 
     // B takes P's whole 0.125 east and its own half of its overlap with the
@@ -182,13 +207,13 @@ fn planted_body_never_gives_way_to_squeezed_one() {
     );
 }
 
-/// Two idle bodies meeting unyielding halve an overlap, neither shut toward
+/// Two idle bodies meeting neither way halve an overlap, neither shut toward
 /// the other.
 #[test]
-fn idle_unyielding_pair_halves_overlap() {
+fn idle_pair_meeting_neither_way_halves_overlap() {
     let pushes = utils::pushes(
         &[utils::resting("5", "5.5"), utils::resting("5.75", "5.5")],
-        |_, _| Meeting::Unyielding,
+        |_, _| Meeting::Neither,
     );
 
     // 1 − 0.75 = 0.25, 0.125 each.
@@ -216,7 +241,7 @@ fn walker_leans_past_shut_body_way_it_heads() {
             utils::walking("3.625", "5.5", "1", "-1"),
             utils::resting("4.5", "5.5"),
         ],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     assert_eq!(
@@ -226,23 +251,23 @@ fn walker_leans_past_shut_body_way_it_heads() {
 }
 
 /// What a body cannot move along the line goes back to its walker in part
-/// too: an idle body touching, at an angle, an idle body it meets unyielding
+/// too: an idle body touching, at an angle, an idle body it meets neither way
 /// — that one 0.6 along and 0.8 across the walker's line from it — makes
 /// 0.625 of a step along the line, sliding along the other's rim, so the
 /// walker takes back the rest of the idle body's share as well as its own.
 #[test]
-fn body_leaning_on_unyielding_body_at_angle_hands_walker_what_it_cannot_move() {
+fn body_leaning_at_angle_on_body_met_neither_way_hands_walker_what_it_cannot_move() {
     let pushes = utils::pushes(
         &[
             utils::walking("2", "5.5", "1", "0"),
             utils::resting("2.875", "5.5"),
             utils::resting("3.475", "6.3"),
         ],
-        |_, second| unyielding_with(2, second),
+        |_, second| neither_way_with(2, second),
     );
 
     // The walker keeps its quarter of 0.125, 0.03125. The idle body's sliver
-    // toward the unyielding body slides along its rim, the tangent (−0.8, 0.6)
+    // toward the body met neither way slides along its rim, the tangent (−0.8, 0.6)
     // carrying 0.8 of it, 0.64 along the line. The walker takes back the idle
     // body's 0.09375 × 0.36 = 0.03375 too, 0.065 in all, and leans clockwise
     // by a quarter of what it took, 0.0084375.
@@ -270,7 +295,7 @@ fn walker_into_chain_whose_front_only_slides_takes_whole_overlap() {
             utils::resting("3.875", "5.5"),
             utils::planted("4.875", "5.5"),
         ],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     // The walker keeps its quarter, 0.03125, and takes B's 0.09375, 0.125 in
@@ -303,7 +328,7 @@ fn walker_taking_partner_share_keeps_its_swerve() {
             utils::walking("4.75", "5.5", "1", "0"),
             utils::walking("5.5", "5.5", "-1", "0"),
         ],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     // 0.125 each; the first keeps its 0.125 and takes the second's 0.125,
@@ -330,14 +355,14 @@ fn lean_holds_for_bit_long_heading_and_line() {
             CellSize::ONE,
             utils::MAP_SIZE,
         ),
-        bearing: Bearing::Walking(Heading::Toward(FixedVec2::new(
+        bearing: utils::movable(State::Walking(Heading::Toward(FixedVec2::new(
             FixedI64::ZERO,
             FixedI64::from_bits(1),
-        ))),
+        )))),
         ..utils::resting("5.5", "5.5")
     };
 
-    let pushes = utils::pushes_over(&grid, &[walker, idle], |_, _| Meeting::Yielding);
+    let pushes = utils::pushes_over(&grid, &[walker, idle], |_, _| Meeting::Both);
 
     // The pair overlaps by all but a bit; the walker keeps its quarter and
     // takes the idle body's three quarters, and its heading, square to the
@@ -361,7 +386,7 @@ fn body_sliding_on_edge_leaves_no_overlap() {
             utils::walking("1.0656854249", "4.9343145751", "-1", "1"),
             utils::resting("0.5", "5.5"),
         ],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     // 0.8 apart, 0.2 inside touching: the walker keeps 0.05 (three times as
@@ -395,7 +420,7 @@ fn partner_barely_ahead_caps_nothing() {
             utils::resting("5.01", "6.4999500012"),
             utils::planted("5.02", "7.4999000024"),
         ],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     // The cap, 1 − 0.01 × (1 − 0) = 0.99, rounds up to the whole way: the
@@ -417,7 +442,7 @@ fn taken_share_is_held_to_taker_way() {
             utils::resting("5.125", "5.5"),
             utils::planted("6.125", "5.5"),
         ],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     // A takes P1's whole 0.125 east, none of which it makes (B ahead makes
@@ -451,7 +476,7 @@ fn body_pressed_into_wedge_is_capped_by_each_partner() {
             utils::planted("6.9142135624", "4.0857864376"),
             utils::planted("6.9142135624", "6.9142135624"),
         ],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     // Each allows 1 − 0.7071 ≈ 0.2929, rounded up to 19/64 = 0.296875; B
@@ -485,7 +510,7 @@ fn oblique_partner_caps_way_by_cosine() {
             utils::resting("5.5", "6.3660254037"),
             utils::planted("6", "7.2320508074"),
         ],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     // The walker keeps 0.03125 and takes back B's 0.09375 × 0.5 = 0.046875,
@@ -501,12 +526,12 @@ fn unaimed_taker_leans_nowhere() {
     let mut grid = utils::open_grid();
     grid.set_occupied(utils::GROUND, CellPos::new(6, 5), true);
     let walker = Body {
-        bearing: Bearing::Walking(Heading::Unaimed),
+        bearing: utils::movable(State::Walking(Heading::Unaimed)),
         ..utils::resting("4.625", "5.5")
     };
 
     let pushes = utils::pushes_over(&grid, &[walker, utils::resting("5.5", "5.5")], |_, _| {
-        Meeting::Yielding
+        Meeting::Both
     });
 
     // Not pressing, it halves the 0.125 overlap with the idle body, 0.0625
@@ -528,7 +553,7 @@ fn body_never_moved_into_shut_neighbor() {
         utils::resting("6.5", "5.5"),
     ];
 
-    let pushes = utils::pushes_over(&grid, &bodies, |_, _| Meeting::Yielding);
+    let pushes = utils::pushes_over(&grid, &bodies, |_, _| Meeting::Both);
 
     // A's sliver north-east makes half its way along the line; the ground is
     // the tighter limit, so A is pushed its whole 0.09375 north-east, nudged
@@ -571,7 +596,7 @@ fn way_keeps_its_parts_when_partner_turns_shut() {
         utils::planted("8.3660254038", "6"),
     ];
 
-    let pushes = utils::pushes_over(&grid, &bodies, |_, _| Meeting::Yielding);
+    let pushes = utils::pushes_over(&grid, &bodies, |_, _| Meeting::Both);
 
     // 0.875 apart, 0.125 inside touching; the walker, pressing, keeps 0.03125
     // and B's share is 0.09375. D slides a quarter of its way east, so B's
@@ -602,7 +627,7 @@ fn way_keeps_its_parts_when_partner_turns_shut() {
 /// and B's way, judged against those final walls, slides along C's rim.
 #[test]
 fn way_reads_partner_turned_wall() {
-    let pushes = utils::pushes_over(&walled_pocket(), &pocket_bodies(), |_, _| Meeting::Yielding);
+    let pushes = utils::pushes_over(&walled_pocket(), &pocket_bodies(), |_, _| Meeting::Both);
 
     // W, pressing, keeps 0.03125 of the 0.125 overlap; B's share is 0.09375.
     // D and C stand, so B slides along C's rim, 60° off its line, making
@@ -636,7 +661,7 @@ fn cap_one_link_removed_reads_final_walls() {
     );
     bodies.push(utils::inert("5.2238644179", "4.328898819"));
 
-    let pushes = utils::pushes_over(&walled_pocket(), &bodies, |_, _| Meeting::Yielding);
+    let pushes = utils::pushes_over(&walled_pocket(), &bodies, |_, _| Meeting::Both);
 
     // A, 0.125 inside touching W, has the 0.09375 share; B dead ahead caps
     // it at what B makes, 1 − 1 × (1 − made), with C a wall: B's rim
@@ -673,7 +698,7 @@ fn shut_partner_beyond_sliver_is_no_wall() {
                 b,
                 utils::resting("6.5", "5.5"),
             ],
-            |_, _| Meeting::Yielding,
+            |_, _| Meeting::Both,
         )
     };
 
@@ -700,6 +725,36 @@ fn shut_partner_beyond_sliver_is_no_wall() {
     );
 }
 
+/// A push passes through a one-way pair the way its pusher may push: C walks
+/// into A, and A, which may displace B while B may not displace A, carries
+/// the push on into B rather than meeting B as a wall.
+#[test]
+fn push_passes_on_through_body_that_may_displace_next() {
+    let bodies = [
+        utils::resting("3", "5.5"),
+        utils::resting("3.9", "5.5"),
+        utils::walking("2.1", "5.5", "1", "0"),
+    ];
+    let pushes = utils::pushes(&bodies, |first, second| match (first, second) {
+        (0, 1) => Meeting::Jostles,
+        _ => Meeting::Both,
+    });
+
+    // C overlaps A by 0.1 and A overlaps B by 0.1. B, which only A may
+    // displace, takes all of A's overlap: 0.1. A and C split theirs by
+    // weight, C pressing three times as hard: A takes 0.075 — nudged a
+    // quarter of that aside, 0.01875 — and C 0.025. Were B a wall to A, A
+    // would make nothing along the line and C take the whole 0.1.
+    assert_eq!(
+        pushes,
+        vec![
+            utils::push("0.0750000002", "-0.01875"),
+            utils::push("0.1", "0"),
+            utils::push("-0.025", "0"),
+        ]
+    );
+}
+
 //
 // ─── Drift and bounds ─────────────────────────────────────────────────────────
 //
@@ -720,7 +775,7 @@ fn drift_toward_shut_side_is_dropped() {
             utils::resting("5.5", "5.5"),
             utils::resting("6.5", "4.5"),
         ],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     // Touching, 0.25 short of the spacing: one pass's drift, 0.125 each.
@@ -750,7 +805,7 @@ fn body_drifted_from_both_sides_is_squeezed_though_one_is_shut() {
             utils::resting("6.5", "5.5"),
             utils::resting("7.5", "5.5"),
         ],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     // Touching, 0.25 short of the spacing: 0.125 each a pass. C is shut
@@ -775,7 +830,7 @@ fn drift_is_held_to_its_way() {
             utils::inert("6.5", "5.5"),
             utils::planted("7.5", "5.5"),
         ],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     // X and Y touch, 0.25 short of the spacing: 0.125 each. Z, pressed
@@ -806,7 +861,7 @@ fn drift_is_held_to_its_way_at_any_spacing() {
             utils::inert("6.5", "5.5"),
             utils::planted("7.5", "5.5"),
         ],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     // 0.1 apart, 0.25 − 0.1 = 0.15 short of the spacing: 0.075 each. Z makes
@@ -833,7 +888,7 @@ fn drifts_108_degrees_apart_are_taken() {
             utils::resting("9.4115", "9.1905"),
             utils::resting("9.4115", "10.8095"),
         ],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     // Each neighbor 1.0008 away, 0.2492 short of the spacing, 0.1246 each;
@@ -852,7 +907,7 @@ fn drifts_130_degrees_apart_squeeze_body() {
             utils::resting("9.577", "9.0927"),
             utils::resting("9.577", "10.9073"),
         ],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     // Each neighbor at (−0.423, ∓0.9073), √(0.423² + 0.9073²) ≈ 1.0011 away,
@@ -875,7 +930,7 @@ fn weightless_neighbor_takes_whole_drift() {
             utils::resting("4", "5.5"),
             utils::resting("5.125", "5.5"),
         ],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     // Shortfall 1 + 0.25 − 1.125 = 0.125 on each side.
@@ -894,7 +949,7 @@ fn weightless_neighbor_takes_whole_drift() {
 fn bodies_on_disjoint_layers_never_meet() {
     let pushes = utils::pushes(
         &[utils::resting("5", "5.5"), utils::flying("5.25", "5.5")],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     assert_eq!(pushes, vec![FixedVec2::ZERO, FixedVec2::ZERO]);
@@ -906,7 +961,7 @@ fn bodies_on_disjoint_layers_never_meet() {
 fn coincident_bodies_part_along_x_by_index() {
     let pushes = utils::pushes(
         &[utils::resting("5", "5.5"), utils::resting("5", "5.5")],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     // Overlap 1, half each, held at the 0.5 cap.
@@ -929,7 +984,7 @@ fn bodies_bit_apart_part_by_their_shares() {
                 "5.50000000023283064365386962890625",
             ),
         ],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     // Overlap 1 less a speck, half each, along 45°: 0.5 × √2 / 2 ≈ 0.35355
@@ -949,7 +1004,7 @@ fn bodies_bit_apart_part_by_their_shares() {
 //
 
 /// The rules hold at any radius: two idle radius-0.05 specks 0.0375 apart,
-/// meeting unyielding, halve their 0.1 − 0.0375 = 0.0625 overlap, 0.03125
+/// meeting neither way, halve their 0.1 − 0.0375 = 0.0625 overlap, 0.03125
 /// each.
 #[test]
 fn specks_halve_overlap() {
@@ -957,7 +1012,7 @@ fn specks_halve_overlap() {
         radius: utils::cells("0.05"),
         ..utils::resting(x, "5.5")
     };
-    let pushes = utils::pushes(&[speck("5"), speck("5.0375")], |_, _| Meeting::Unyielding);
+    let pushes = utils::pushes(&[speck("5"), speck("5.0375")], |_, _| Meeting::Neither);
 
     assert_eq!(
         pushes,
@@ -971,7 +1026,7 @@ fn specks_halve_overlap() {
 fn giant_and_small_body_halve_overlap() {
     let pushes = utils::pushes(
         &[utils::wide("20", "20", 8), utils::resting("24", "20")],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     assert_eq!(
@@ -985,11 +1040,11 @@ fn giant_and_small_body_halve_overlap() {
 #[test]
 fn small_walker_takes_whole_overlap_from_planted_giant() {
     let giant = Body {
-        bearing: Bearing::Planted,
+        bearing: utils::movable(State::Planted),
         ..utils::wide("20", "20", 8)
     };
     let pushes = utils::pushes(&[giant, utils::walking("16", "20", "1", "0")], |_, _| {
-        Meeting::Yielding
+        Meeting::Both
     });
 
     // 20 − 16 = 4 apart, 0.5 inside the touching 4 + 0.5 = 4.5.
@@ -1027,12 +1082,12 @@ fn pocket_bodies() -> [Body; 4] {
     ]
 }
 
-/// How a pair meets when only the body at index `unyielding` meets its
-/// partners unyielding: so with it, yielding otherwise.
-fn unyielding_with(unyielding: usize, second: usize) -> Meeting {
-    if second == unyielding {
-        Meeting::Unyielding
+/// How a pair meets when only the body at index `apart` meets its partners
+/// neither way: so with it, both ways otherwise.
+fn neither_way_with(apart: usize, second: usize) -> Meeting {
+    if second == apart {
+        Meeting::Neither
     } else {
-        Meeting::Yielding
+        Meeting::Both
     }
 }

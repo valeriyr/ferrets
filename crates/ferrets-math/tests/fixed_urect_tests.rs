@@ -132,6 +132,27 @@ fn separate_rectangles_do_not_intersect() {
     assert!(!a.intersects(b));
 }
 
+#[test]
+fn overlapping_rectangles_overlap() {
+    let a = FixedURect::from_corners(utils::uvec2(0, 0), utils::uvec2(5, 5));
+    let b = FixedURect::from_corners(utils::uvec2(3, 3), utils::uvec2(8, 8));
+
+    assert!(a.overlaps(b));
+    assert!(b.overlaps(a));
+}
+
+#[test]
+fn touching_rectangles_do_not_overlap() {
+    // +-------+-------+
+    // |   a   |   b   |
+    // +-------+-------+
+    let a = FixedURect::from_corners(utils::uvec2(0, 0), utils::uvec2(5, 5));
+    let b = FixedURect::from_corners(utils::uvec2(5, 0), utils::uvec2(10, 5));
+
+    assert!(!a.overlaps(b));
+    assert!(!b.overlaps(a));
+}
+
 //
 // ─── Serialization ──────────────────────────────────────────────────────────
 //

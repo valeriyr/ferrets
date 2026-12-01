@@ -4,7 +4,7 @@
 use ferrets_content::{
     entity_type_def::EntityTypeDef,
     kinds::{Kind, Kinds},
-    location::Solidity,
+    location::{Occupancy, Solidity},
 };
 use ferrets_geometry::cell_size::CellSize;
 
@@ -111,8 +111,8 @@ fn standing(name: &str, tags: impl IntoIterator<Item = &'static str>) -> EntityT
         .with_location(
             utils::GROUND_DOMAIN,
             CellSize::ONE,
-            None,
             Solidity::Solid,
+            Occupancy::Static,
             utils::GROUND,
         )
         .with_tags(tags)

@@ -7,7 +7,7 @@ use ferrets_nav_grid::{
     terrain_mask::TerrainMask,
 };
 use ferrets_physics::{
-    body::{Bearing, Body, Heading},
+    body::{Bearing, Body, Heading, Precedence, State},
     contact::Meeting,
     resolve,
 };
@@ -60,23 +60,31 @@ pub fn heading(x: &str, y: &str) -> Heading {
     Heading::Toward(FixedVec2::new(signed_cells(x), signed_cells(y)))
 }
 
+/// A movable bearing in `state`, of the baseline weight and precedence every
+/// test body carries unless it says otherwise.
+pub fn movable(state: State) -> Bearing {
+    Bearing::Movable {
+        state,
+        weight: FixedU64::ONE,
+        precedence: Precedence::Level(FixedU64::ZERO),
+    }
+}
+
 /// A half-cell-radius body standing idle with its middle at `(x, y)`,
-/// filling a single cell, of the baseline weight every test body carries
-/// unless it says otherwise.
+/// filling a single cell, of the baseline weight.
 pub fn resting(x: &str, y: &str) -> Body {
     Body {
         location: location(x, y, CellSize::ONE),
         radius: cells("0.5"),
-        weight: FixedU64::ONE,
         mover: ground_shape(),
-        bearing: Bearing::Idle,
+        bearing: movable(State::Idle),
     }
 }
 
 /// A half-cell-radius working body with its middle at `(x, y)`.
 pub fn working(x: &str, y: &str) -> Body {
     Body {
-        bearing: Bearing::Working,
+        bearing: movable(State::Working),
         ..resting(x, y)
     }
 }
@@ -84,7 +92,7 @@ pub fn working(x: &str, y: &str) -> Body {
 /// A half-cell-radius inert body with its middle at `(x, y)`.
 pub fn inert(x: &str, y: &str) -> Body {
     Body {
-        bearing: Bearing::Inert,
+        bearing: movable(State::Inert),
         ..resting(x, y)
     }
 }
@@ -92,7 +100,7 @@ pub fn inert(x: &str, y: &str) -> Body {
 /// A half-cell-radius planted body with its middle at `(x, y)`.
 pub fn planted(x: &str, y: &str) -> Body {
     Body {
-        bearing: Bearing::Planted,
+        bearing: movable(State::Planted),
         ..resting(x, y)
     }
 }
@@ -106,10 +114,38 @@ pub fn fixed(x: &str, y: &str) -> Body {
 }
 
 /// The same body, weighing `weight` against whatever it meets.
+///
+/// Panics for a fixed body.
 pub fn weighing(body: Body, weight: &str) -> Body {
-    Body {
-        weight: cells(weight),
-        ..body
+    match body.bearing {
+        Bearing::Movable {
+            state, precedence, ..
+        } => Body {
+            bearing: Bearing::Movable {
+                state,
+                weight: cells(weight),
+                precedence,
+            },
+            ..body
+        },
+        Bearing::Fixed => panic!("a fixed body weighs nothing"),
+    }
+}
+
+/// The same body, ranked at `precedence` among the movable bodies it meets.
+///
+/// Panics for a fixed body.
+pub fn preceding(body: Body, precedence: Precedence) -> Body {
+    match body.bearing {
+        Bearing::Movable { state, weight, .. } => Body {
+            bearing: Bearing::Movable {
+                state,
+                weight,
+                precedence,
+            },
+            ..body
+        },
+        Bearing::Fixed => panic!("a fixed body has no precedence"),
     }
 }
 
@@ -132,7 +168,7 @@ pub fn wide(x: &str, y: &str, size: u32) -> Body {
 /// A half-cell-radius body walking toward the given heading.
 pub fn walking(x: &str, y: &str, toward_x: &str, toward_y: &str) -> Body {
     Body {
-        bearing: Bearing::Walking(heading(toward_x, toward_y)),
+        bearing: movable(State::Walking(heading(toward_x, toward_y))),
         ..resting(x, y)
     }
 }

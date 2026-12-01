@@ -12,10 +12,9 @@ use crate::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MorphPlacement {
     /// The destination footprint is judged when the transition starts, a
-    /// start refused unless it fits, and claimed then when the destination
-    /// form claims its cells; at completion the ground is judged again where
-    /// the entity settles — what it held, unless it was moved off it — and
-    /// the transition fizzles if the footprint no longer fits.
+    /// start refused unless it fits, and held from then on the plane the
+    /// destination stands on — a form claiming no cells cannot reserve; at
+    /// completion the entity lands on what it held, unjudged.
     Reserve,
     /// The destination footprint is checked only at completion: the
     /// transition always starts, and fizzles if the footprint no longer fits

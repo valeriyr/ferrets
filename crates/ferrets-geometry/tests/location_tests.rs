@@ -60,6 +60,33 @@ fn anchor_past_far_edge_is_clamped_onto_map() {
 }
 
 #[test]
+fn anchor_past_far_edge_has_no_checked_place() {
+    // A 2×2 anchored at (15, 3) covers column 16, past a 16-wide map; at
+    // (u32::MAX, 3) its far edge overflows.
+    assert_eq!(
+        Location::checked_at(utils::nav(15, 3), CellSize::new(2, 2), MAP_SIZE),
+        None
+    );
+    assert_eq!(
+        Location::checked_at(utils::nav(u32::MAX, 3), CellSize::new(2, 2), MAP_SIZE),
+        None
+    );
+}
+
+#[test]
+fn anchor_on_map_has_checked_place() {
+    // A 2×2 at (14, 14) reaches the far corner and no further.
+    assert_eq!(
+        Location::checked_at(utils::nav(14, 14), CellSize::new(2, 2), MAP_SIZE),
+        Some(Location::at(
+            utils::nav(14, 14),
+            CellSize::new(2, 2),
+            MAP_SIZE
+        ))
+    );
+}
+
+#[test]
 fn anchor_on_map_is_not_clamped() {
     // A 2×2 at (14, 14) already lies on the map: the place anchored there.
     assert_eq!(

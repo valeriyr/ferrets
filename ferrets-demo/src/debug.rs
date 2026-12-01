@@ -6,10 +6,11 @@ use ferrets_geometry::{
     cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize, projection::Projection,
     shape::Shape,
 };
-use ferrets_math::fixed_uvec2::FixedUVec2;
+use ferrets_math::{FixedU64, fixed_uvec2::FixedUVec2};
 
 use ferrets_content::registry::ContentRegistry;
-use ferrets_nav_grid::slope::Slope;
+use ferrets_nav_grid::{layer_id::LayerId, layer_mask::LayerMask, slope::Slope};
+use ferrets_physics::body::{Bearing, Precedence, Rank};
 use ferrets_simulation::{
     command::{PlayerCommand, SkillTarget},
     components::{
@@ -18,9 +19,10 @@ use ferrets_simulation::{
     },
     entity_def,
     entity_index::EntityIndex,
+    form::Form,
+    grid_mark::Plane,
     map::Map,
     movement_model::MovementModel,
-    occupancy::OccupancyClass,
     order::{AttackTarget, BuildTask, MoveGoal, Order},
     selection::Selection,
     session::GameSession,
@@ -28,7 +30,7 @@ use ferrets_simulation::{
 };
 
 use crate::{
-    hud,
+    content, hud,
     input::{self, Clicked, InputMode},
     map,
     render::{self, CELL_PX, FogReveal, Smoothing},
@@ -63,6 +65,20 @@ impl Default for DebugState {
 /// How many selected entities the readout names outright before it falls back to
 /// counting them.
 const NAMED_SELECTION: usize = 6;
+
+/// The overlay's color for a free or working body at the demo's default
+/// precedence or below.
+pub const FREE_BODY: Color = Color::srgb(0.35, 0.9, 1.0);
+
+/// The overlay's color for a free or working body above the demo's default
+/// precedence: the boss.
+pub const ABOVE_BODY: Color = Color::srgb(0.7, 0.45, 1.0);
+
+/// The overlay's color for a body standing its ground.
+pub const PLANTED_BODY: Color = Color::srgb(0.8, 0.4, 0.1);
+
+/// The overlay's color for a body contact moves by nothing.
+pub const FIXED_BODY: Color = Color::srgb(0.6, 0.6, 0.6);
 
 #[derive(Component)]
 pub struct DebugText;
@@ -245,9 +261,10 @@ enum Marked {
 }
 
 /// Draws a faint grid over the playable area, tinting the occupied cells of
-/// the chosen layer that the perspective sees (run in `Update`), when
-/// enabled. A cell only a body the perspective does not make out marks stays
-/// untinted, as if that body were not there.
+/// the chosen layer that the perspective sees and outlining among them the
+/// ground changes of form hold ahead (run in `Update`), when enabled. A cell
+/// only a body the perspective does not make out marks or holds ahead stays
+/// unmarked, as if that body were not there.
 pub fn draw_grid(world: &World, mut draw: Gizmos) {
     if !world.resource::<DebugState>().grid {
         return;
@@ -267,11 +284,18 @@ pub fn draw_grid(world: &World, mut draw: Gizmos) {
             let index = |cell: CellPos| (cell.y * width + cell.x) as usize;
             let mut marked = vec![Marked::Nobody; (width * height) as usize];
             for (_, entity) in world.resource::<EntityIndex>().all_entries() {
-                let Some(mark) = entity_def::claim_on(world, entity, layer.into()) else {
+                // What the body marks where it stands, and the ground a change
+                // of form under way holds ahead for it.
+                let held: Vec<CellPos> = entity_def::claim_on(world, entity, layer.into())
+                    .into_iter()
+                    .flat_map(|mark| mark.cells())
+                    .chain(reserved_on(world, entity, layer))
+                    .collect();
+                if held.is_empty() {
                     continue;
-                };
+                }
                 let made = made_out(world, entity);
-                for cell in mark.cells() {
+                for cell in held {
                     let by = &mut marked[index(cell)];
                     *by = if made {
                         Marked::MadeOut
@@ -302,6 +326,22 @@ pub fn draw_grid(world: &World, mut draw: Gizmos) {
     for cell in filled {
         fill_cell(&mut draw, cell.x, cell.y);
     }
+    // The ground changes of form hold ahead, outlined apart from what bodies
+    // stand on, for reservers the perspective makes out, where it sees.
+    if let Some(layer) = world
+        .resource::<ContentRegistry>()
+        .layer(&world.resource::<DebugState>().layer)
+    {
+        let seen = perspective_sees(world);
+        for (_, entity) in world.resource::<EntityIndex>().all_entries() {
+            if !made_out(world, entity) {
+                continue;
+            }
+            for cell in reserved_on(world, entity, layer).filter(|cell| seen(cell)) {
+                outline_cell(&mut draw, cell);
+            }
+        }
+    }
     let (width_px, height_px) = (width as f32 * CELL_PX, height as f32 * CELL_PX);
     for x in 0..=width {
         let x_px = x as f32 * CELL_PX;
@@ -317,19 +357,22 @@ pub fn draw_grid(world: &World, mut draw: Gizmos) {
 struct BodyOutline {
     /// Its exact shape.
     shape: Shape,
+    /// How contact may displace it.
+    bearing: Bearing,
     /// The cells it stands on for the grid that the perspective sees.
     cells: Vec<CellPos>,
     /// The cells it claims on the claim plane that the perspective sees.
     claim: Vec<CellPos>,
 }
 
-/// Draws, while the debug overlay is on, each body's exact shape, the cells it
-/// stands on for the grid and the cells it claims, under either movement
-/// model, as the engine's own readers give them (run in `Update`). Bodies the
-/// perspective does not make out stay undrawn, and a drawn body's cells are
-/// drawn only where it sees, like the grid's occupancy fill.
+/// Draws, while the debug overlay is on, each body's exact shape in the color
+/// of its contact rank — a free or working one above the demo's default
+/// precedence apart, the boss — the cells it stands on for the grid and the
+/// cells it claims, under either movement model, as the engine's own readers
+/// give them (run in `Update`). Bodies the perspective does not make out stay
+/// undrawn, and a drawn body's cells are drawn only where it sees, like the
+/// grid's occupancy fill.
 pub fn draw_bodies(world: &World, mut draw: Gizmos) {
-    const SHAPE: Color = Color::srgb(0.35, 0.9, 1.0);
     const CELLS: Color = Color::srgba(0.35, 0.9, 1.0, 0.35);
     const CLAIM: Color = Color::srgba(1.0, 0.8, 0.2, 0.6);
 
@@ -349,13 +392,14 @@ pub fn draw_bodies(world: &World, mut draw: Gizmos) {
             .filter_map(|(_, entity)| {
                 entity_def::body_cells(world, entity).map(|cells| BodyOutline {
                     shape: entity_def::shape(world, entity),
+                    bearing: entity_def::bearing(world, entity),
                     cells: cells.into_iter().filter(|cell| seen(cell)).collect(),
                     claim: match entity_def::grid_mark(world, entity) {
-                        Some(mark) => match mark.class {
-                            OccupancyClass::Claim => {
+                        Some(mark) => match mark.plane {
+                            Plane::Claim => {
                                 mark.footprint.cells().filter(|cell| seen(cell)).collect()
                             }
-                            OccupancyClass::Static => Vec::new(),
+                            Plane::Static => Vec::new(),
                         },
                         None => Vec::new(),
                     },
@@ -365,20 +409,21 @@ pub fn draw_bodies(world: &World, mut draw: Gizmos) {
     };
 
     for outline in outlines {
+        let shape = rank_color(outline.bearing);
         match outline.shape {
             Shape::Box(bounds) => {
                 let rect = render::world_rect(bounds);
                 draw.rect_2d(
                     Isometry2d::from_translation(rect.center()),
                     rect.size(),
-                    SHAPE,
+                    shape,
                 );
             }
             Shape::Circle { middle, radius } => {
                 draw.circle_2d(
                     render::world_point(middle).truncate(),
                     radius.to_num::<f32>() * CELL_PX,
-                    SHAPE,
+                    shape,
                 );
             }
         }
@@ -396,6 +441,25 @@ pub fn draw_bodies(world: &World, mut draw: Gizmos) {
                 CLAIM,
             );
         }
+    }
+}
+
+/// The color the overlay draws a body of `bearing` in: by its contact rank,
+/// a free or working one above the demo's default precedence apart.
+pub fn rank_color(bearing: Bearing) -> Color {
+    match bearing.rank() {
+        Rank::Free | Rank::Working => match bearing {
+            Bearing::Movable { precedence, .. }
+                if precedence
+                    > Precedence::Level(FixedU64::from_num(content::DEFAULT_PRECEDENCE)) =>
+            {
+                ABOVE_BODY
+            }
+            Bearing::Movable { .. } => FREE_BODY,
+            Bearing::Fixed => unreachable!("a free or working body is movable"),
+        },
+        Rank::Planted => PLANTED_BODY,
+        Rank::Fixed => FIXED_BODY,
     }
 }
 
@@ -551,8 +615,8 @@ pub fn draw_orders(
                 BuildTask::Found { type_name, anchor } => {
                     let size = registry
                         .entity(type_name)
-                        .and_then(|def| def.location)
-                        .map_or(CellSize::ONE, |location| location.size());
+                        .and_then(|def| Form::checked(def, map.movement_model()))
+                        .map_or(CellSize::ONE, Form::extent);
                     to(footprint_middle(*anchor, size), BUILD)
                 }
                 BuildTask::Join { site } => line(entity_center(*site), BUILD),
@@ -685,6 +749,28 @@ enum OrderLine {
         /// The order kind's color.
         color: Color,
     },
+}
+
+/// The cells the change of form under way on `entity` holds ahead on `layer`,
+/// on either plane.
+fn reserved_on(world: &World, entity: Entity, layer: LayerId) -> impl Iterator<Item = CellPos> {
+    entity_def::reservation(world, entity)
+        .into_iter()
+        .flat_map(|reservation| reservation.marks().collect::<Vec<_>>())
+        .filter(move |mark| mark.layers & LayerMask::from(layer) != LayerMask::EMPTY)
+        .flat_map(|mark| mark.footprint.cells())
+}
+
+/// Outlines `cell` in the color of ground held ahead.
+fn outline_cell(gizmos: &mut Gizmos, cell: CellPos) {
+    const RESERVED: Color = Color::srgba(1.0, 0.65, 0.0, 0.9);
+    let left = cell.x as f32 * CELL_PX;
+    let top = -(cell.y as f32) * CELL_PX;
+    gizmos.rect_2d(
+        Isometry2d::from_translation(Vec2::new(left + CELL_PX / 2.0, top - CELL_PX / 2.0)),
+        Vec2::splat(CELL_PX - 2.0),
+        RESERVED,
+    );
 }
 
 /// Tints a single cell red by stacking translucent lines (gizmos have no fill).

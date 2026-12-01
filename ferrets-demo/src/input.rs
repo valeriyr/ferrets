@@ -25,6 +25,7 @@ use ferrets_simulation::{
         entity_info::EntityInfoComponent,
         field_source::{Emitted, FieldSourcesComponent},
         location::LocationComponent,
+        morph::MorphComponent,
         owner::OwnerComponent,
         rally::{RallyPointComponent, RallyTarget},
         rise::RisingComponent,
@@ -40,11 +41,12 @@ use ferrets_simulation::{
         cast::{self, AimRefusal},
         warp,
     },
-    ground,
+    grid_mark::Plane,
+    ground::{self, Lands, Newcomer, Parting, Posture},
     input::SYNC_LATENCY,
     landing, make_way,
     map::Map,
-    occupancy::OccupancyClass,
+    movement_model::MovementModel,
     order::AttackTarget,
     player_buffs::PlayerBuffs,
     player_stats::PlayerStats,
@@ -56,7 +58,7 @@ use ferrets_simulation::{
 
 use crate::{
     camera,
-    render::{self, CELL_PX, FogReveal},
+    render::{self, CELL_PX, FogReveal, Holds},
     time::{self, SpeedStep},
 };
 
@@ -638,27 +640,82 @@ pub fn issue_orders_at(
     }
 }
 
-/// The units that would clear ground a building needs for the local player,
-/// in id order.
+/// The units a placement the local player is making may move, or that contact
+/// parts from it, in id order.
 #[derive(Resource, Default)]
-pub struct Yielders(pub Vec<SimulationId>);
+pub struct Yielders {
+    /// Those that would clear its ground when asked (see
+    /// [`make_way::clears`]).
+    pub clearing: Vec<SimulationId>,
+    /// The own and allied bodies contact would part from the body placed (see
+    /// [`ground::parts`]).
+    pub parting: Vec<SimulationId>,
+}
 
-/// Notes, while a building is being placed, which units would clear its
-/// ground for the local player (see [`make_way::clears`]).
+/// Notes, while a building, a warp-in or a summon is being placed, which units
+/// its placement may move for the local player, and which contact parts from
+/// it.
 pub fn note_yielding(world: &mut World) {
-    let ids: Vec<SimulationId> = match *world.resource::<InputMode>() {
-        InputMode::PlacingBuild(_) => {
-            let local = world.resource::<GameSession>().local_player();
-            world
-                .resource::<EntityIndex>()
-                .alive_iter()
-                .filter(|&(_, &entity)| make_way::clears(world, entity, local))
-                .map(|(&id, _)| id)
-                .collect()
+    let registry = world.resource::<ContentRegistry>();
+    let placed = match world.resource::<InputMode>() {
+        InputMode::PlacingBuild(type_name) | InputMode::PlacingWarp(type_name) => {
+            registry.entity(type_name).map(|def| (def, Posture::Fixed))
         }
-        InputMode::Normal | InputMode::PlacingWarp(_) | InputMode::Targeting(_) => Vec::new(),
+        &InputMode::Targeting(TargetedOrder::Skill(skill)) => 'summon: {
+            let Some(SkillCaster::Entity {
+                effect:
+                    EntityCastEffect::Summon {
+                        at: SummonAt::Ground { .. },
+                        entity_type,
+                        arrives,
+                        ..
+                    },
+                ..
+            }) = registry.skill_def(skill).map(|def| &def.caster)
+            else {
+                break 'summon None;
+            };
+            Some((registry.def(*entity_type), Posture::arriving(*arrives)))
+        }
+        InputMode::Targeting(
+            TargetedOrder::Attack
+            | TargetedOrder::Patrol
+            | TargetedOrder::Guard
+            | TargetedOrder::Follow
+            | TargetedOrder::Board
+            | TargetedOrder::Load
+            | TargetedOrder::Unload
+            | TargetedOrder::AttackGround,
+        )
+        | InputMode::Normal => None,
     };
-    world.resource_mut::<Yielders>().0 = ids;
+    let yielders = match placed {
+        Some((def, posture)) => {
+            let session = world.resource::<GameSession>();
+            let local = session.local_player();
+            let model = world.resource::<Map>().movement_model();
+            let newcomer = Newcomer::new(world, Lands::New { def, owner: local }, posture);
+            let alive = world.resource::<EntityIndex>().alive_iter();
+            let mut yielders = Yielders::default();
+            for (&id, &entity) in alive {
+                if make_way::clears(world, entity, local) {
+                    yielders.clearing.push(id);
+                }
+                let allied = session
+                    .relation(local, entity_def::owner(world, entity))
+                    .is_friendly();
+                if allied && entity_def::stands_on_grid(world, entity) {
+                    match ground::parts(world, model, entity, newcomer) {
+                        Parting::Parts => yielders.parting.push(id),
+                        Parting::Stays => {}
+                    }
+                }
+            }
+            yielders
+        }
+        None => Yielders::default(),
+    };
+    *world.resource_mut::<Yielders>() = yielders;
 }
 
 /// Whether the placement ghost reads the cells of the entity `id`, of type
@@ -672,7 +729,7 @@ pub fn ghost_ignores(
     type_id: EntityTypeId,
 ) -> bool {
     (Some(id) == leading && gets_out_of_way(registry.def(type_id)))
-        || yielders.0.binary_search(&id).is_ok()
+        || yielders.clearing.binary_search(&id).is_ok()
 }
 
 /// The local player's leading selected entity — the one hotkeys and panels act on.
@@ -1298,6 +1355,7 @@ pub fn placement_input(
         Option<&OwnerComponent>,
         Option<&FieldSourcesComponent>,
         Option<&AttachedComponent>,
+        Option<&MorphComponent>,
     )>,
 ) {
     let InputMode::PlacingBuild(type_name) = &*mode else {
@@ -1340,14 +1398,17 @@ pub fn placement_input(
     let mut made_out = made_out_footprints(
         &registry,
         &map,
+        &yielders,
         sources
             .iter()
             .filter(|(info, ..)| {
                 !ghost_ignores(&registry, leading.0, &yielders, info.id(), info.type_id())
             })
-            .map(|(info, location, visibility, sighted, _, _, seated)| {
-                (info, location, visibility, sighted, seated)
-            }),
+            .map(
+                |(info, location, visibility, sighted, _, _, seated, morph)| {
+                    (info, location, visibility, sighted, seated, morph)
+                },
+            ),
     );
     made_out.extend(ghosts.remembered_footprints());
     let ghost = GhostView {
@@ -1358,15 +1419,14 @@ pub fn placement_input(
         session: &session,
         player: local,
         made_out: &made_out,
+        posture: Posture::Fixed,
     };
     let (anchor, passable) = ghost.placed(
         def,
         cursor,
         sources
             .iter()
-            .map(|(info, location, visibility, sighted, _, _, _)| {
-                (info, location, visibility, sighted)
-            }),
+            .map(|(info, location, visibility, sighted, ..)| (info, location, visibility, sighted)),
     );
     let (cx, cy) = (anchor.x, anchor.y);
 
@@ -1378,17 +1438,18 @@ pub fn placement_input(
         entity_def::owner_entity_modifiers_of(&registry, &player_buffs, &player_stats, local);
     for source in &def.field_sources {
         let color = render::field_reach_color(&registry, source.field());
+        // Measured from the cells the source will be counted on.
         draw_reach(
             &mut gizmos,
             CellPos::new(cx, cy),
-            size,
+            Form::of(def, map.movement_model()).extent(),
             entity_def::owned_area_reach(&registry, def, &owned, source.area()),
             color,
         );
         // Other sources of the same field, at what they put on the grid: the
         // side's own, allies included — another side's reach is its own to
         // know, whatever the fog shows of the source itself.
-        for (info, location, _, _, owner, states, _) in &sources {
+        for (info, location, _, _, owner, states, ..) in &sources {
             let own_side = session
                 .relation(Some(local), owner.map(OwnerComponent::player))
                 .is_friendly();
@@ -1457,8 +1518,9 @@ pub fn warp_placement_input(
         &Visibility,
         Option<&render::Sighted>,
         Option<&AttachedComponent>,
+        Option<&MorphComponent>,
     )>,
-    ghosts: Res<render::Ghosts>,
+    (ghosts, yielders): (Res<render::Ghosts>, Res<Yielders>),
     interactions: Query<&Interaction>,
     windows: Query<&Window, With<PrimaryWindow>>,
     cameras: Query<(&Camera, &GlobalTransform), With<Camera2d>>,
@@ -1503,7 +1565,7 @@ pub fn warp_placement_input(
         .location
         .expect("validated content defines a location")
         .size();
-    let mut made_out = made_out_footprints(&registry, &map, seen.iter());
+    let mut made_out = made_out_footprints(&registry, &map, &yielders, seen.iter());
     made_out.extend(ghosts.remembered_footprints());
     let ghost = GhostView {
         map: &map,
@@ -1513,6 +1575,7 @@ pub fn warp_placement_input(
         session: &session,
         player: local,
         made_out: &made_out,
+        posture: Posture::Fixed,
     };
     // A type raised over a source snaps to one under the cursor, as a build
     // ghost does.
@@ -1520,7 +1583,7 @@ pub fn warp_placement_input(
         def,
         CellPos::new(cx, cy),
         seen.iter()
-            .map(|(info, location, visibility, sighted, _)| (info, location, visibility, sighted)),
+            .map(|(info, location, visibility, sighted, ..)| (info, location, visibility, sighted)),
     );
     // Drawn at the declared look, judged on the cells the body would hold.
     let footprint = CellRect::new(anchor, size);
@@ -1567,8 +1630,9 @@ pub fn summon_ghost(
         &Visibility,
         Option<&render::Sighted>,
         Option<&AttachedComponent>,
+        Option<&MorphComponent>,
     )>,
-    ghosts: Res<render::Ghosts>,
+    (ghosts, yielders): (Res<render::Ghosts>, Res<Yielders>),
     interactions: Query<&Interaction>,
     windows: Query<&Window, With<PrimaryWindow>>,
     cameras: Query<(&Camera, &GlobalTransform), With<Camera2d>>,
@@ -1584,6 +1648,7 @@ pub fn summon_ghost(
                 placement,
                 landing,
                 within,
+                arrives,
                 ..
             },
         ..
@@ -1623,7 +1688,7 @@ pub fn summon_ghost(
         .location
         .expect("validated content defines a location")
         .size();
-    let mut made_out = made_out_footprints(&registry, &map, seen.iter());
+    let mut made_out = made_out_footprints(&registry, &map, &yielders, seen.iter());
     made_out.extend(ghosts.remembered_footprints());
     let ghost = GhostView {
         map: &map,
@@ -1633,12 +1698,13 @@ pub fn summon_ghost(
         session: &session,
         player: local,
         made_out: &made_out,
+        posture: Posture::arriving(*arrives),
     };
     let (anchor, placed) = ghost.placed(
         def,
         CellPos::new(cx, cy),
         seen.iter()
-            .map(|(info, location, visibility, sighted, _)| (info, location, visibility, sighted)),
+            .map(|(info, location, visibility, sighted, ..)| (info, location, visibility, sighted)),
     );
     // Drawn at the declared look, judged on the cells the body would hold.
     let footprint = CellRect::new(anchor, size);
@@ -1796,6 +1862,8 @@ pub struct GhostView<'a> {
     pub player: PlayerId,
     /// The footprints the player makes out or remembers.
     pub made_out: &'a [render::MadeOutFootprint],
+    /// How the body placed stands as it arrives.
+    pub posture: Posture,
 }
 
 impl GhostView<'_> {
@@ -1803,52 +1871,63 @@ impl GhostView<'_> {
     /// footprint on the map, over ground the simulation's [`ground::takes`]
     /// says it takes wherever the side has explored it; clear, on a layer it
     /// occupies, of every footprint made out that claims its cells — of
-    /// standing ones alone for a body that claims none — and, for a footprint
-    /// on the static plane, of every ground holder that keeps it off; and its
-    /// type's field rules met.
+    /// standing ones alone for a body that claims none — and of every
+    /// reservation, each measured as a placement measures it
+    /// ([`measured`](Self::measured)); for a footprint on the static plane,
+    /// clear of every ground holder that keeps it off; and its type's field
+    /// rules met.
     pub fn fits(&self, def: &EntityTypeDef, anchor: CellPos) -> bool {
         let form = Form::of(def, self.map.movement_model());
         let shape = entity_def::mover_shape(self.registry, form);
         let placed = form.rect_at(anchor);
-        let class = form.occupancy();
+        let plane = form.plane();
         placed.cells().all(|cell| self.map.contains(cell))
-            && self.takes_explored(anchor, shape, class)
+            && self.takes_explored(anchor, shape, plane)
             && !self.made_out.iter().any(|footprint| {
                 footprint.layers & shape.layers != LayerMask::EMPTY
-                    && footprint.rect.intersects(placed)
-                    && match (footprint.solidity, footprint.class) {
+                    && self.measured(footprint, def, form).intersects(placed)
+                    && match footprint.holds {
                         // A body claiming its cells needs them clear of every
                         // claim; one claiming none, of standing claims alone.
-                        (Solidity::Solid, OccupancyClass::Static) => true,
-                        (Solidity::Solid, OccupancyClass::Claim) => match form.solidity() {
+                        Holds::Body {
+                            solidity: Solidity::Solid,
+                            plane: Plane::Static,
+                            ..
+                        } => true,
+                        Holds::Body {
+                            solidity: Solidity::Solid,
+                            plane: Plane::Claim,
+                            ..
+                        } => match form.solidity() {
                             Solidity::Solid => true,
                             Solidity::Underfoot | Solidity::Passable => false,
                         },
-                        // A mover claiming nothing keeps solid standing
-                        // footprints off.
-                        (Solidity::Underfoot | Solidity::Passable, OccupancyClass::Claim) => {
-                            match (class, form.solidity()) {
-                                (OccupancyClass::Static, Solidity::Solid) => true,
-                                (
-                                    OccupancyClass::Static,
-                                    Solidity::Underfoot | Solidity::Passable,
-                                )
-                                | (
-                                    OccupancyClass::Claim,
-                                    Solidity::Solid | Solidity::Underfoot | Solidity::Passable,
-                                ) => false,
-                            }
-                        }
+                        // A body on the claim plane claiming nothing keeps
+                        // solid standing footprints off.
+                        Holds::Body {
+                            solidity: Solidity::Underfoot | Solidity::Passable,
+                            plane: Plane::Claim,
+                            ..
+                        } => match (plane, form.solidity()) {
+                            (Plane::Static, Solidity::Solid) => true,
+                            (Plane::Static, Solidity::Underfoot | Solidity::Passable)
+                            | (
+                                Plane::Claim,
+                                Solidity::Solid | Solidity::Underfoot | Solidity::Passable,
+                            ) => false,
+                        },
                         // A standing ground holder keeps off what its
                         // solidity keeps off.
-                        (Solidity::Underfoot | Solidity::Passable, OccupancyClass::Static) => {
-                            match class {
-                                OccupancyClass::Static => {
-                                    footprint.solidity.keeps_off(form.solidity())
-                                }
-                                OccupancyClass::Claim => false,
-                            }
-                        }
+                        Holds::Body {
+                            solidity: solidity @ (Solidity::Underfoot | Solidity::Passable),
+                            plane: Plane::Static,
+                            ..
+                        } => match plane {
+                            Plane::Static => solidity.keeps_off(form.solidity()),
+                            Plane::Claim => false,
+                        },
+                        // Reserved ground keeps every newcomer off.
+                        Holds::Reserved => true,
                     }
             })
             && self.allows(&def.field_placement, placed)
@@ -1877,10 +1956,7 @@ impl GhostView<'_> {
         let Some(over) = def.overbuilds.as_deref() else {
             return (cursor, self.fits(def, cursor));
         };
-        let size = def
-            .location
-            .expect("validated content defines a location")
-            .size();
+        let size = Form::of(def, self.map.movement_model()).extent();
         let under = sources
             .into_iter()
             .find_map(|(info, location, visibility, sighted)| {
@@ -1922,17 +1998,77 @@ impl GhostView<'_> {
         )
     }
 
-    /// Whether the ground the side has explored takes a footprint of `shape`
-    /// at `anchor` on the plane `occupancy` selects, as [`ground::takes`]
-    /// judges it, a cell never explored read as taking it: the whole
-    /// footprint when every cell is explored, else each explored cell alone,
-    /// on one level for a static footprint.
-    fn takes_explored(
+    /// The cells a placement of a body of `def` in `form`, arriving in this
+    /// view's posture, measures `footprint` by: as the simulation's placement
+    /// measures a body it can see, or more strictly. On the cell model, where
+    /// contact parts no bodies, a body on the claim plane and reserved ground
+    /// by every cell they lie over. On the continuous model, a body on the
+    /// claim plane by the cells its true shape lies over for a newcomer on the
+    /// static plane; for a solid one on the claim plane by its claim where
+    /// contact parts the two as the placement may, else by its true shape as
+    /// well — an own or allied body as the simulation parts it from this
+    /// newcomer, every other body as one that stays; reserved ground by its
+    /// true shape for a solid newcomer arriving fixed or of a type that never
+    /// walks, else by its claim.
+    fn measured(
         &self,
-        anchor: CellPos,
-        shape: MoverShape,
-        occupancy: OccupancyClass,
-    ) -> bool {
+        footprint: &render::MadeOutFootprint,
+        def: &EntityTypeDef,
+        form: Form,
+    ) -> CellRect {
+        let fixed = match self.posture {
+            Posture::Fixed => true,
+            Posture::Resting | Posture::Working => !def.can_move(),
+        };
+        let solid = match form.solidity() {
+            Solidity::Solid => true,
+            Solidity::Underfoot | Solidity::Passable => false,
+        };
+        let stays = fixed && solid;
+        match (self.map.movement_model(), footprint.holds) {
+            (
+                MovementModel::Cell | MovementModel::Continuous,
+                Holds::Body {
+                    plane: Plane::Static,
+                    ..
+                },
+            ) => footprint.rect,
+            (
+                MovementModel::Cell,
+                Holds::Body {
+                    plane: Plane::Claim,
+                    ..
+                }
+                | Holds::Reserved,
+            ) => footprint.rect.union(footprint.bounds),
+            (
+                MovementModel::Continuous,
+                Holds::Body {
+                    plane: Plane::Claim,
+                    parting,
+                    ..
+                },
+            ) => match (form.plane(), parting) {
+                (Plane::Static, Parting::Parts | Parting::Stays) => footprint.bounds,
+                (Plane::Claim, Parting::Stays) if solid => footprint.rect.union(footprint.bounds),
+                (Plane::Claim, Parting::Parts | Parting::Stays) => footprint.rect,
+            },
+            (MovementModel::Continuous, Holds::Reserved) => {
+                if stays {
+                    footprint.rect.union(footprint.bounds)
+                } else {
+                    footprint.rect
+                }
+            }
+        }
+    }
+
+    /// Whether the ground the side has explored takes a footprint of `shape` at
+    /// `anchor` on `plane`, as [`ground::takes`] judges it, a cell never
+    /// explored read as taking it: the whole footprint when every cell is
+    /// explored, else each explored cell alone, on one level for a static
+    /// footprint.
+    fn takes_explored(&self, anchor: CellPos, shape: MoverShape, plane: Plane) -> bool {
         let footprint = CellRect::new(anchor, shape.size);
         let explored =
             |cell: CellPos| match self
@@ -1943,7 +2079,7 @@ impl GhostView<'_> {
                 CellVisibility::Explored | CellVisibility::Visible => true,
             };
         if footprint.cells().all(explored) {
-            return ground::takes(self.map, anchor, shape, occupancy);
+            return ground::takes(self.map, anchor, shape, plane);
         }
         let single = MoverShape {
             size: CellSize::ONE,
@@ -1952,23 +2088,26 @@ impl GhostView<'_> {
         let grid = self.map.nav_grid();
         let level = |cell: CellPos| grid.relief(shape.layer, cell).map(|relief| relief.level);
         let known: Vec<CellPos> = footprint.cells().filter(|&cell| explored(cell)).collect();
-        let one_level = match occupancy {
-            OccupancyClass::Static => known.iter().all(|&cell| level(cell) == level(known[0])),
-            OccupancyClass::Claim => true,
+        let one_level = match plane {
+            Plane::Static => known.iter().all(|&cell| level(cell) == level(known[0])),
+            Plane::Claim => true,
         };
         one_level
             && known
                 .iter()
-                .all(|&cell| ground::takes(self.map, cell, single, occupancy))
+                .all(|&cell| ground::takes(self.map, cell, single, plane))
     }
 }
 
 /// The footprint of every entity the perspective makes out standing on the
-/// map — a mover claiming no cells over every cell it stands across — but
-/// those seated in a berth.
+/// map — a body on the claim plane claiming no cells over every cell it
+/// stands across — but those seated in a berth, and of the ground each change
+/// of form it makes out reserves, with the cells the reserved shape lies
+/// over; a body parts from the body placed when `yielders` notes it so.
 pub fn made_out_footprints<'a>(
     registry: &ContentRegistry,
     map: &Map,
+    yielders: &Yielders,
     entities: impl Iterator<
         Item = (
             &'a EntityInfoComponent,
@@ -1976,34 +2115,61 @@ pub fn made_out_footprints<'a>(
             &'a Visibility,
             Option<&'a render::Sighted>,
             Option<&'a AttachedComponent>,
+            Option<&'a MorphComponent>,
         ),
     >,
 ) -> Vec<render::MadeOutFootprint> {
+    let model = map.movement_model();
     entities
-        .filter(|&(_, _, visibility, sighted, seated)| {
+        .filter(|&(_, _, visibility, sighted, seated, _)| {
             render::made_out(visibility, sighted) && seated.is_none()
         })
-        .filter_map(|(info, location, _, _, _)| {
+        .flat_map(|(info, location, _, _, _, morph)| {
             let def = registry.def(info.type_id());
-            let form = Form::checked(def, map.movement_model())?;
-            let class = form.occupancy();
-            let placed = map.location(location.position, form.extent());
-            let footprint = match (class, form.solidity()) {
-                (OccupancyClass::Claim, Solidity::Underfoot | Solidity::Passable) => {
-                    body::standing_rect(placed)
-                }
-                (OccupancyClass::Claim, Solidity::Solid)
-                | (
-                    OccupancyClass::Static,
-                    Solidity::Solid | Solidity::Underfoot | Solidity::Passable,
-                ) => placed.footprint(),
+            let reservation = morph
+                .and_then(MorphComponent::as_under_way)
+                .and_then(|under_way| under_way.reservation);
+            let parting = if yielders.parting.binary_search(&info.id()).is_ok() {
+                Parting::Parts
+            } else {
+                Parting::Stays
             };
-            Some(render::MadeOutFootprint {
-                layers: form.occupies(),
-                rect: footprint,
-                solidity: form.solidity(),
-                class,
-            })
+            let standing =
+                Form::checked(def, model).map(|form| {
+                    let plane = form.plane();
+                    let placed = map.location(location.position, form.extent());
+                    let rect = match (plane, form.solidity()) {
+                        (Plane::Claim, Solidity::Underfoot | Solidity::Passable) => {
+                            body::standing_rect(placed)
+                        }
+                        (Plane::Claim, Solidity::Solid)
+                        | (
+                            Plane::Static,
+                            Solidity::Solid | Solidity::Underfoot | Solidity::Passable,
+                        ) => placed.footprint(),
+                    };
+                    let bounds = match plane {
+                        Plane::Claim => form.shape_at(model, placed).cell_bounds(),
+                        Plane::Static => rect,
+                    };
+                    render::MadeOutFootprint {
+                        layers: form.occupies(),
+                        rect,
+                        bounds,
+                        holds: Holds::Body {
+                            solidity: form.solidity(),
+                            plane,
+                            parting,
+                        },
+                    }
+                });
+            let reserved = reservation.map(|reservation| render::MadeOutFootprint {
+                layers: reservation.form().occupies(),
+                rect: reservation.location().footprint(),
+                bounds: reservation.shape(model).cell_bounds(),
+                holds: Holds::Reserved,
+            });
+            standing.into_iter().chain(reserved)
         })
         .collect()
 }

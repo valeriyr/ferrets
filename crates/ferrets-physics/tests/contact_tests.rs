@@ -3,10 +3,10 @@
 
 mod utils;
 
-use ferrets_math::{FixedI64, fixed_vec2::FixedVec2};
+use ferrets_math::{FixedI64, FixedU64, fixed_vec2::FixedVec2};
 use ferrets_physics::{
-    body::{Bearing, Body},
-    contact::{self, Meeting},
+    body::{Bearing, Body, Precedence, State},
+    contact::{self, Meeting, Standing},
 };
 
 //
@@ -24,7 +24,7 @@ fn head_on_pair_swerves_apart() {
             utils::walking("2.5", "5.5", "1", "0"),
             utils::walking("3", "5.5", "-1", "0"),
         ],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     // Overlap one half → a quarter cell radially each, and a quarter of that
@@ -48,7 +48,7 @@ fn walker_pressing_idle_body_nudges_it_aside() {
             utils::walking("2.5", "5.5", "1", "0"),
             utils::resting("3", "5.5"),
         ],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     assert_eq!(
@@ -69,7 +69,7 @@ fn walker_pressing_inert_body_nudges_it_aside() {
             utils::walking("2.5", "5.5", "1", "0"),
             utils::inert("3", "5.5"),
         ],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     // 1 − 0.5 = 0.5 overlap; the walker, pressing (three times as stiff),
@@ -93,7 +93,7 @@ fn nudge_tapers_off_walker_heading() {
                 utils::walking("2.5", "5.5", toward_x, toward_y),
                 utils::resting("3", "5.5"),
             ],
-            |_, _| Meeting::Yielding,
+            |_, _| Meeting::Both,
         )[1]
     };
 
@@ -119,7 +119,7 @@ fn coincident_walkers_separate() {
             utils::walking("2.5", "5.5", "1", "0"),
             utils::walking("2.5", "5.5", "-1", "0"),
         ],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     // A full-body overlap parts along the x axis by pair order, swerving.
@@ -138,7 +138,7 @@ fn converging_walkers_part_without_swerve() {
             utils::walking("2.5", "5.5", "0.25", "0"),
             utils::walking("3", "5.5", "-0.25", "0"),
         ],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     // 0.5 inside the touching 1; 0.25 each, straight.
@@ -163,7 +163,7 @@ fn same_way_pair_parts_radially() {
             utils::walking("2.5", "5.5", "1", "0"),
             utils::walking("3", "5.5", "1", "0"),
         ],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     assert_eq!(
@@ -179,7 +179,7 @@ fn same_way_pair_parts_radially() {
 fn resting_pair_parts_radially() {
     let pushes = utils::pushes(
         &[utils::resting("2.5", "5.5"), utils::resting("3", "5.5")],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     assert_eq!(
@@ -201,7 +201,7 @@ fn heavier_resting_body_yields_less_than_lighter() {
             utils::weighing(utils::resting("2.5", "5.5"), "1"),
             utils::weighing(utils::resting("3", "5.5"), "3"),
         ],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     // Three quarters of the half-cell overlap to the light body, a quarter to
@@ -223,7 +223,7 @@ fn walker_pressing_far_heavier_idle_body_takes_larger_share() {
             utils::weighing(utils::walking("2.5", "5.5", "1", "0"), "1"),
             utils::weighing(utils::resting("3", "5.5"), "9"),
         ],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     assert_eq!(
@@ -244,7 +244,7 @@ fn heavy_walker_plows_light_idle_body_aside() {
             utils::weighing(utils::walking("2.5", "5.5", "1", "0"), "5"),
             utils::resting("3", "5.5"),
         ],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     assert_eq!(
@@ -266,7 +266,7 @@ fn mutual_press_splits_by_weight_alone() {
             utils::weighing(utils::walking("2.5", "5.5", "1", "0"), "1"),
             utils::weighing(utils::walking("3", "5.5", "-1", "0"), "3"),
         ],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     assert_eq!(
@@ -291,7 +291,7 @@ fn truncated_weight_split_parts_by_full_separation() {
             utils::weighing(utils::resting("2.5", "5.5"), "1"),
             utils::weighing(utils::resting("3", "5.5"), "2"),
         ],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     assert_eq!(
@@ -307,11 +307,11 @@ fn truncated_weight_split_parts_by_full_separation() {
 fn equal_weights_part_symmetrically_whichever_order() {
     let pushes = utils::pushes(
         &[utils::resting("2.5", "5.5"), utils::resting("3", "5.5")],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
     let reversed = utils::pushes(
         &[utils::resting("3", "5.5"), utils::resting("2.5", "5.5")],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     assert_eq!(pushes[0], -pushes[1]);
@@ -328,7 +328,7 @@ fn weightless_body_yields_whole_separation() {
             utils::weighing(utils::resting("2.5", "5.5"), "0"),
             utils::weighing(utils::resting("3", "5.5"), "1"),
         ],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     assert_eq!(
@@ -346,7 +346,7 @@ fn weightless_bodies_part_evenly() {
             utils::weighing(utils::resting("2.5", "5.5"), "0"),
             utils::weighing(utils::resting("3", "5.5"), "0"),
         ],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     assert_eq!(
@@ -368,7 +368,7 @@ fn weight_past_stiffening_range_saturates_rather_than_wrapping() {
                 utils::weighing(utils::walking("2.5", "5.5", "1", "0"), weight),
                 utils::resting("3", "5.5"),
             ],
-            |_, _| Meeting::Yielding,
+            |_, _| Meeting::Both,
         )
     };
 
@@ -408,7 +408,7 @@ fn weightless_walker_yields_whole_separation() {
             utils::weighing(utils::walking("2.5", "5.5", "1", "0"), "0"),
             utils::resting("3", "5.5"),
         ],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     assert_eq!(
@@ -428,7 +428,7 @@ fn weightless_walker_yields_whole_separation() {
 fn idle_pair_drifts_toward_its_spacing() {
     let pushes = utils::pushes(
         &[utils::resting("5", "5.5"), utils::resting("6", "5.5")],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     assert_eq!(
@@ -443,7 +443,7 @@ fn idle_pair_drifts_toward_its_spacing() {
 fn idle_drift_stops_at_its_spacing() {
     let pushes = utils::pushes(
         &[utils::resting("5", "5.5"), utils::resting("6.125", "5.5")],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     assert_eq!(
@@ -459,7 +459,7 @@ fn idle_pair_within_its_slack_rests() {
     for far in ["6.25", "6.2421875"] {
         let pushes = utils::pushes(
             &[utils::resting("5", "5.5"), utils::resting(far, "5.5")],
-            |_, _| Meeting::Yielding,
+            |_, _| Meeting::Both,
         );
 
         assert_eq!(pushes, vec![FixedVec2::ZERO, FixedVec2::ZERO], "{far}");
@@ -476,14 +476,14 @@ fn idle_pair_rests_at_its_slack_and_drifts_past_it() {
             utils::resting("5", "5.5"),
             utils::resting("6.234375", "5.5"),
         ],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
     let past_slack = utils::pushes(
         &[
             utils::resting("5", "5.5"),
             utils::resting("6.2333984375", "5.5"),
         ],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     assert_eq!(at_slack, vec![FixedVec2::ZERO, FixedVec2::ZERO]);
@@ -506,7 +506,7 @@ fn idle_sliver_of_overlap_drifts_as_touching_does() {
             utils::resting("5", "5.5"),
             utils::resting("5.9990234375", "5.5"),
         ],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     assert_eq!(
@@ -526,7 +526,7 @@ fn squeezed_idle_body_takes_no_drift() {
             utils::resting("5", "5.5"),
             utils::resting("6.1", "5.5"),
         ],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     assert_eq!(
@@ -549,7 +549,7 @@ fn squeezed_body_still_parts_its_overlap() {
             utils::resting("4.9", "5.5"),
             utils::resting("5.9", "5.5"),
         ],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     // Left pair, 0.9 apart: overlap 0.1 parted half each, 0.05, and drift
@@ -580,7 +580,7 @@ fn drift_never_drives_body_into_overlap() {
             utils::resting("4.95", "5.5"),
             utils::resting("6.05", "5.5"),
         ],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     // Left pair: overlap 0.05, half each, 0.025, no spacing beside an inert
@@ -608,7 +608,7 @@ fn working_pair_parts_only_on_overlap() {
             utils::resting("6", "5.5"),
         ],
     ] {
-        let pushes = utils::pushes(&pair, |_, _| Meeting::Yielding);
+        let pushes = utils::pushes(&pair, |_, _| Meeting::Both);
 
         assert_eq!(pushes, vec![FixedVec2::ZERO, FixedVec2::ZERO]);
     }
@@ -627,7 +627,7 @@ fn walker_pressing_planted_body_takes_whole_separation() {
             utils::walking("2.5", "5.5", "1", "0"),
             utils::planted("3", "5.5"),
         ],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     // Overlap one half, all of it the walker's.
@@ -643,19 +643,19 @@ fn heavier_body_yields_whole_separation_to_planted_one() {
             utils::weighing(utils::resting("2.5", "5.5"), "9"),
             utils::planted("3", "5.5"),
         ],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     assert_eq!(pushes, vec![utils::push("-0.5", "0"), FixedVec2::ZERO]);
 }
 
 /// A planted body never moves for a working one: planted and working
-/// bodies overlapping by 0.5 meeting yielding, the working body takes it all.
+/// bodies overlapping by 0.5 meeting both ways, the working body takes it all.
 #[test]
 fn planted_body_never_moves_for_working_one() {
     let pushes = utils::pushes(
         &[utils::planted("2.5", "5.5"), utils::working("3", "5.5")],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     assert_eq!(pushes, vec![FixedVec2::ZERO, utils::push("0.5", "0")]);
@@ -667,7 +667,7 @@ fn planted_body_never_moves_for_working_one() {
 fn planted_pair_parts_as_working_pair_does() {
     let pushes = utils::pushes(
         &[utils::planted("2.5", "5.5"), utils::planted("3", "5.5")],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     assert_eq!(
@@ -684,20 +684,20 @@ fn planted_body_never_drifts() {
         [utils::planted("5", "5.5"), utils::resting("6", "5.5")],
         [utils::planted("5", "5.5"), utils::planted("6", "5.5")],
     ] {
-        let pushes = utils::pushes(&pair, |_, _| Meeting::Yielding);
+        let pushes = utils::pushes(&pair, |_, _| Meeting::Both);
 
         assert_eq!(pushes, vec![FixedVec2::ZERO, FixedVec2::ZERO]);
     }
 }
 
-/// A planted body outranks the meeting: an idle body meeting it unyielding
+/// A planted body outranks the meeting: an idle body meeting it neither way
 /// and overlapping it by half a cell takes the whole of it, where two idle
-/// bodies meeting unyielding halve.
+/// bodies meeting neither way halve.
 #[test]
-fn planted_body_outranks_unyielding_meeting() {
+fn planted_body_outranks_meeting_neither_way() {
     let pushes = utils::pushes(
         &[utils::resting("2.5", "5.5"), utils::planted("3", "5.5")],
-        |_, _| Meeting::Unyielding,
+        |_, _| Meeting::Neither,
     );
 
     assert_eq!(pushes, vec![utils::push("-0.5", "0"), FixedVec2::ZERO]);
@@ -709,7 +709,7 @@ fn planted_body_outranks_unyielding_meeting() {
 fn planted_body_takes_whole_separation_from_fixed_body() {
     let pushes = utils::pushes(
         &[utils::planted("2.5", "5.5"), utils::fixed("3", "5.5")],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     assert_eq!(pushes, vec![utils::push("-0.5", "0"), FixedVec2::ZERO]);
@@ -720,7 +720,7 @@ fn planted_body_takes_whole_separation_from_fixed_body() {
 fn fixed_pair_takes_nothing() {
     let pushes = utils::pushes(
         &[utils::fixed("2.5", "5.5"), utils::fixed("3", "5.5")],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     assert_eq!(pushes, vec![FixedVec2::ZERO, FixedVec2::ZERO]);
@@ -742,7 +742,7 @@ fn absurd_weights_part_without_overflow() {
         ..utils::weighing(utils::resting("5", "5.5"), "900000000")
     };
 
-    let pushes = utils::pushes(&[heavy, light], |_, _| Meeting::Yielding);
+    let pushes = utils::pushes(&[heavy, light], |_, _| Meeting::Both);
 
     assert_eq!(
         pushes,
@@ -751,35 +751,35 @@ fn absurd_weights_part_without_overflow() {
 }
 
 //
-// ─── Unyielding meetings ──────────────────────────────────────────────────────
+// ─── Meeting neither way ──────────────────────────────────────────────────────
 //
 
 /// A walker meeting a body that will not yield to it takes the whole
 /// separation, straight back, as against a planted body.
 #[test]
-fn walker_meeting_unyielding_body_takes_whole_separation() {
+fn walker_meeting_neither_way_takes_whole_separation() {
     let pushes = utils::pushes(
         &[
             utils::walking("2.5", "5.5", "1", "0"),
             utils::resting("3", "5.5"),
         ],
-        |_, _| Meeting::Unyielding,
+        |_, _| Meeting::Neither,
     );
 
     // Overlap one half, all of it the walker's.
     assert_eq!(pushes, vec![utils::push("-0.5", "0"), FixedVec2::ZERO]);
 }
 
-/// Unyielding walkers halve the separation whatever they weigh: a walker
+/// Walkers meeting neither way halve the separation whatever they weigh: a walker
 /// nine times its rival's weight parts as head-on equals do.
 #[test]
-fn unyielding_walkers_halve_separation_whatever_weights() {
+fn walkers_meeting_neither_way_halve_separation_whatever_weights() {
     let pushes = utils::pushes(
         &[
             utils::weighing(utils::walking("2.5", "5.5", "1", "0"), "9"),
             utils::walking("3", "5.5", "-1", "0"),
         ],
-        |_, _| Meeting::Unyielding,
+        |_, _| Meeting::Neither,
     );
 
     // Overlap one half → a quarter each, a quarter of that sideways:
@@ -793,16 +793,16 @@ fn unyielding_walkers_halve_separation_whatever_weights() {
     );
 }
 
-/// Two working bodies meeting unyielding halve an overlap whatever they
+/// Two working bodies meeting neither way halve an overlap whatever they
 /// weigh.
 #[test]
-fn unyielding_working_pair_halves_separation_whatever_weights() {
+fn working_pair_meeting_neither_way_halves_separation_whatever_weights() {
     let pushes = utils::pushes(
         &[
             utils::weighing(utils::working("2.5", "5.5"), "9"),
             utils::working("3", "5.5"),
         ],
-        |_, _| Meeting::Unyielding,
+        |_, _| Meeting::Neither,
     );
 
     // 0.5 / 2 = 0.25 each.
@@ -812,16 +812,16 @@ fn unyielding_working_pair_halves_separation_whatever_weights() {
     );
 }
 
-/// Two planted bodies meeting unyielding halve an overlap whatever they
+/// Two planted bodies meeting neither way halve an overlap whatever they
 /// weigh.
 #[test]
-fn unyielding_planted_pair_halves_separation_whatever_weights() {
+fn planted_pair_meeting_neither_way_halves_separation_whatever_weights() {
     let pushes = utils::pushes(
         &[
             utils::weighing(utils::planted("2.5", "5.5"), "9"),
             utils::planted("3", "5.5"),
         ],
-        |_, _| Meeting::Unyielding,
+        |_, _| Meeting::Neither,
     );
 
     // 0.5 / 2 = 0.25 each.
@@ -831,15 +831,322 @@ fn unyielding_planted_pair_halves_separation_whatever_weights() {
     );
 }
 
-/// Unyielding idle bodies keep no spacing: touching, neither drifts.
+/// Of two bodies meeting neither way, only one that walks gives way: a walker
+/// to a resting body, and neither of two planted bodies to the other.
 #[test]
-fn unyielding_idle_pair_never_drifts() {
+fn only_walker_gives_way_meeting_neither_way() {
+    let walker = utils::walking("2.5", "5.5", "1", "0").bearing;
+    let resting = utils::resting("3", "5.5").bearing;
+    let planted = utils::planted("2.5", "5.5").bearing;
+    let other_planted = utils::planted("3", "5.5").bearing;
+
+    assert!(contact::gives_way(walker, resting, Meeting::Neither));
+    assert!(!contact::gives_way(resting, walker, Meeting::Neither));
+    assert!(!contact::gives_way(
+        planted,
+        other_planted,
+        Meeting::Neither
+    ));
+    assert!(!contact::gives_way(
+        other_planted,
+        planted,
+        Meeting::Neither
+    ));
+}
+
+/// Idle bodies meeting neither way keep no spacing: touching, neither
+/// drifts.
+#[test]
+fn idle_pair_meeting_neither_way_never_drifts() {
     let pushes = utils::pushes(
         &[utils::resting("5", "5.5"), utils::resting("6", "5.5")],
-        |_, _| Meeting::Unyielding,
+        |_, _| Meeting::Neither,
     );
 
     assert_eq!(pushes, vec![FixedVec2::ZERO, FixedVec2::ZERO]);
+}
+
+//
+// ─── Precedence ───────────────────────────────────────────────────────────────
+//
+
+/// Of two bodies neither planted nor fixed, the higher precedence that may
+/// displace the lower stands above it whatever their states, an absolute one
+/// above every level, and at one precedence a working body stands above a
+/// free one; a planted body stands above every precedence not planted and a
+/// fixed body above every one; of two planted bodies the higher precedence
+/// stands above the lower, and one precedence stands alike. A lower
+/// precedence never displaces a higher one, even where it may.
+#[test]
+fn higher_precedence_stands_above_among_bodies_planted_alike() {
+    let at = |state: State, precedence: Precedence| Bearing::Movable {
+        state,
+        weight: FixedU64::ONE,
+        precedence,
+    };
+    let level = |number: u32| Precedence::Level(FixedU64::from_num(number));
+    // Seen from the first body: the second may displace it.
+    for meeting in [Meeting::Both, Meeting::JostledBy] {
+        assert!(contact::gives_way(
+            at(State::Idle, level(0)),
+            at(State::Idle, level(1)),
+            meeting
+        ));
+        assert!(contact::gives_way(
+            at(State::Working, level(0)),
+            at(State::Idle, level(1)),
+            meeting
+        ));
+        assert!(!contact::gives_way(
+            at(State::Idle, level(2)),
+            at(State::Idle, level(1)),
+            meeting
+        ));
+        assert!(contact::gives_way(
+            at(State::Idle, level(1000)),
+            at(State::Idle, Precedence::Absolute),
+            meeting
+        ));
+        assert!(contact::gives_way(
+            at(State::Idle, level(1)),
+            at(State::Working, level(1)),
+            meeting
+        ));
+        assert!(contact::gives_way(
+            at(State::Idle, Precedence::Absolute),
+            at(State::Planted, level(0)),
+            meeting
+        ));
+        assert!(contact::gives_way(
+            at(State::Idle, Precedence::Absolute),
+            Bearing::Fixed,
+            meeting
+        ));
+        assert_eq!(
+            contact::standing(
+                at(State::Planted, Precedence::Absolute),
+                at(State::Planted, level(0)),
+                meeting.mirrored()
+            ),
+            Standing::Above
+        );
+        assert!(contact::gives_way(
+            at(State::Planted, level(0)),
+            at(State::Planted, level(1)),
+            meeting
+        ));
+        assert_eq!(
+            contact::standing(
+                at(State::Planted, level(1)),
+                at(State::Planted, level(1)),
+                meeting
+            ),
+            Standing::Alike(meeting)
+        );
+    }
+}
+
+/// A higher precedence displaces only a body it may displace: where it may
+/// not, neither stands above the other and they meet neither way — the lower
+/// may displace the higher and still does not; a working body still stands
+/// above a free one, and two planted bodies stand alike.
+#[test]
+fn precedence_displaces_only_bodies_it_may_displace() {
+    let at = |state: State, precedence: Precedence| Bearing::Movable {
+        state,
+        weight: FixedU64::ONE,
+        precedence,
+    };
+    let level = |number: u32| Precedence::Level(FixedU64::from_num(number));
+    let walking = State::Walking(utils::heading("1", "0"));
+    // Seen from the lower body: the higher may not displace it.
+    for meeting in [Meeting::Neither, Meeting::Jostles] {
+        assert_eq!(
+            contact::standing(
+                at(State::Idle, level(0)),
+                at(State::Idle, level(1)),
+                meeting
+            ),
+            Standing::Alike(Meeting::Neither)
+        );
+        assert_eq!(
+            contact::standing(
+                at(State::Idle, level(1)),
+                at(State::Idle, level(0)),
+                meeting.mirrored()
+            ),
+            Standing::Alike(Meeting::Neither)
+        );
+        assert!(!contact::gives_way(
+            at(State::Idle, level(0)),
+            at(State::Idle, level(1)),
+            meeting
+        ));
+        assert!(!contact::gives_way(
+            at(State::Idle, level(1)),
+            at(State::Idle, level(0)),
+            meeting.mirrored()
+        ));
+        assert!(contact::gives_way(
+            at(walking, level(1)),
+            at(State::Idle, level(0)),
+            meeting.mirrored()
+        ));
+        assert_eq!(
+            contact::standing(
+                at(State::Working, level(0)),
+                at(State::Idle, level(1)),
+                meeting
+            ),
+            Standing::Above
+        );
+        assert_eq!(
+            contact::standing(
+                at(State::Planted, level(0)),
+                at(State::Planted, level(1)),
+                meeting
+            ),
+            Standing::Alike(Meeting::Neither)
+        );
+    }
+}
+
+/// Of a higher precedence that may not displace a lower one, two idle bodies
+/// 0.5 into each other halve the overlap, 0.25 each, and a higher walker
+/// against the lower at rest takes the whole of it.
+#[test]
+fn higher_precedence_it_may_not_displace_meets_neither_way() {
+    let level = |number: u32| Precedence::Level(FixedU64::from_num(number));
+    // Seen from the higher body (index 1): the lower may displace it.
+    let meeting = |first: usize, _: usize| match first {
+        0 => Meeting::Jostles,
+        _ => Meeting::JostledBy,
+    };
+    let resting = utils::pushes(
+        &[
+            utils::preceding(utils::resting("2.5", "5.5"), level(3)),
+            utils::preceding(utils::resting("3", "5.5"), level(4)),
+        ],
+        meeting,
+    );
+    let walking = utils::pushes(
+        &[
+            utils::preceding(utils::resting("2.5", "5.5"), level(3)),
+            utils::preceding(utils::walking("3", "5.5", "-1", "0"), level(4)),
+        ],
+        meeting,
+    );
+
+    assert_eq!(
+        resting,
+        vec![utils::push("-0.25", "0"), utils::push("0.25", "0")]
+    );
+    assert_eq!(walking, vec![FixedVec2::ZERO, utils::push("0.5", "0")]);
+}
+
+/// Two working bodies of one precedence that may displace each other split
+/// an overlap by weight: of 0.5, the one weighing 1 against 3 takes
+/// 0.5 × 3/4 = 0.375, the other 0.5 × 1/4 = 0.125.
+#[test]
+fn bodies_of_one_precedence_split_by_weight() {
+    let precedence = Precedence::Level(FixedU64::from_num(3));
+    let pushes = utils::pushes(
+        &[
+            utils::preceding(utils::working("2.5", "5.5"), precedence),
+            utils::preceding(utils::weighing(utils::working("3", "5.5"), "3"), precedence),
+        ],
+        |_, _| Meeting::Both,
+    );
+
+    assert_eq!(
+        pushes,
+        vec![utils::push("-0.375", "0"), utils::push("0.125", "0")]
+    );
+}
+
+/// A working body meeting a working one of higher precedence takes the whole
+/// overlap of 0.5, whatever it weighs.
+#[test]
+fn higher_precedence_takes_nothing_from_heavier_body() {
+    let pushes = utils::pushes(
+        &[
+            utils::weighing(utils::working("2.5", "5.5"), "9"),
+            utils::preceding(utils::working("3", "5.5"), Precedence::Level(FixedU64::ONE)),
+        ],
+        |_, _| Meeting::Both,
+    );
+
+    assert_eq!(pushes, vec![utils::push("-0.5", "0"), FixedVec2::ZERO]);
+}
+
+/// Two planted bodies of one precedence that may displace each other split an
+/// overlap of 0.5 by weight, the one weighing 1 against 3 taking
+/// 0.5 × 3/4 = 0.375; of two precedences the lower takes the whole overlap,
+/// whatever it weighs.
+#[test]
+fn planted_bodies_part_by_precedence_then_weight() {
+    let level = |number: u32| Precedence::Level(FixedU64::from_num(number));
+    let alike = utils::pushes(
+        &[
+            utils::preceding(utils::planted("2.5", "5.5"), level(3)),
+            utils::preceding(utils::weighing(utils::planted("3", "5.5"), "3"), level(3)),
+        ],
+        |_, _| Meeting::Both,
+    );
+    let apart = utils::pushes(
+        &[
+            utils::preceding(utils::weighing(utils::planted("2.5", "5.5"), "9"), level(3)),
+            utils::preceding(utils::planted("3", "5.5"), level(4)),
+        ],
+        |_, _| Meeting::Both,
+    );
+
+    assert_eq!(
+        alike,
+        vec![utils::push("-0.375", "0"), utils::push("0.125", "0")]
+    );
+    assert_eq!(apart, vec![utils::push("-0.5", "0"), FixedVec2::ZERO]);
+}
+
+//
+// ─── One-way meetings ─────────────────────────────────────────────────────────
+//
+
+/// Of two idle bodies 0.5 into each other, the one the other may displace
+/// takes the whole overlap, whatever the weights, and keeps no spacing; the
+/// meeting read from the other body is its mirror.
+#[test]
+fn body_displaced_one_way_takes_whole_overlap() {
+    let pair = [
+        utils::resting("2.5", "5.5"),
+        utils::weighing(utils::resting("3", "5.5"), "9"),
+    ];
+
+    assert_eq!(
+        utils::pushes(&pair, |_, _| Meeting::Jostles),
+        vec![FixedVec2::ZERO, utils::push("0.5", "0")]
+    );
+    assert_eq!(
+        utils::pushes(&pair, |_, _| Meeting::JostledBy),
+        vec![utils::push("-0.5", "0"), FixedVec2::ZERO]
+    );
+    assert_eq!(Meeting::Jostles.mirrored(), Meeting::JostledBy);
+    assert_eq!(Meeting::JostledBy.mirrored(), Meeting::Jostles);
+    assert_eq!(Meeting::Both.mirrored(), Meeting::Both);
+    assert_eq!(Meeting::Neither.mirrored(), Meeting::Neither);
+}
+
+/// A body gives way one way only: to a body that may displace it, never to
+/// one it may displace, even walking.
+#[test]
+fn one_way_meeting_gives_way_only_to_jostler() {
+    let walking = utils::movable(State::Walking(utils::heading("1", "0")));
+    let idle = utils::movable(State::Idle);
+
+    assert!(contact::gives_way(walking, idle, Meeting::JostledBy));
+    assert!(!contact::gives_way(walking, idle, Meeting::Jostles));
+    assert!(contact::gives_way(idle, walking, Meeting::JostledBy));
+    assert!(!contact::gives_way(idle, walking, Meeting::Jostles));
 }
 
 //
@@ -851,7 +1158,7 @@ fn unyielding_idle_pair_never_drifts() {
 fn disjoint_masks_pass_through() {
     let pushes = utils::pushes(
         &[utils::resting("2.5", "5.5"), utils::flying("2.7", "5.5")],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     assert_eq!(pushes[0], FixedVec2::ZERO);
@@ -868,7 +1175,7 @@ fn stacked_pushes_clamp_per_axis() {
             utils::walking("2.5", "5.5", "1", "0"),
             utils::walking("2.5", "5.5", "1", "0"),
         ],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     // Three walkers on one point: each pair overlaps by 1 and swerves, 0.5
@@ -898,10 +1205,10 @@ fn small_body_overlapping_wide_body_far_side_is_pushed() {
     // (7,7), radius 0.5 — distance √2 < reach 1.5, while their low corners,
     // (5,5) and (6.5,6.5), lie 2.12 apart and would read as clear.
     let wide = Body {
-        bearing: Bearing::Working,
+        bearing: utils::movable(State::Working),
         ..utils::wide("6", "6", 2)
     };
-    let pushes = utils::pushes(&[wide, utils::working("7", "7")], |_, _| Meeting::Yielding);
+    let pushes = utils::pushes(&[wide, utils::working("7", "7")], |_, _| Meeting::Both);
 
     // Both are working, so each takes half the overlap (1.5 − √2 ≈ 0.0858), split
     // onto the axes by the diagonal's 1/√2 — ≈0.03033 per axis, exact in
@@ -934,7 +1241,7 @@ fn small_body_clear_of_wide_body_near_side_rests_untouched() {
     // lie 1.41 apart and would read as overlapping.
     let pushes = utils::pushes(
         &[utils::wide("6", "6", 2), utils::resting("4.5", "4.5")],
-        |_, _| Meeting::Yielding,
+        |_, _| Meeting::Both,
     );
 
     assert_eq!(pushes[0], FixedVec2::ZERO);
@@ -950,71 +1257,79 @@ fn small_body_clear_of_wide_body_near_side_rests_untouched() {
 /// planted body to a fixed one.
 #[test]
 fn lower_rank_gives_way_to_higher() {
-    for meeting in [Meeting::Yielding, Meeting::Unyielding] {
-        assert!(contact::gives_way(Bearing::Idle, Bearing::Working, meeting));
+    for meeting in [Meeting::Both, Meeting::Neither] {
         assert!(contact::gives_way(
-            Bearing::Working,
-            Bearing::Planted,
+            utils::movable(State::Idle),
+            utils::movable(State::Working),
+            meeting
+        ));
+        assert!(contact::gives_way(
+            utils::movable(State::Working),
+            utils::movable(State::Planted),
             meeting
         ));
         assert!(!contact::gives_way(
-            Bearing::Planted,
-            Bearing::Working,
+            utils::movable(State::Planted),
+            utils::movable(State::Working),
             meeting
         ));
-        assert!(contact::gives_way(Bearing::Inert, Bearing::Fixed, meeting));
         assert!(contact::gives_way(
-            Bearing::Planted,
+            utils::movable(State::Inert),
+            Bearing::Fixed,
+            meeting
+        ));
+        assert!(contact::gives_way(
+            utils::movable(State::Planted),
             Bearing::Fixed,
             meeting
         ));
         assert!(!contact::gives_way(
-            Bearing::Working,
-            Bearing::Idle,
+            utils::movable(State::Working),
+            utils::movable(State::Idle),
             meeting
         ));
         assert!(!contact::gives_way(
             Bearing::Fixed,
-            Bearing::Planted,
+            utils::movable(State::Planted),
             meeting
         ));
     }
 }
 
 /// Between equal ranks below fixed, a walker always gives way, a working,
-/// planted or idle body only to a body it meets yielding; two fixed bodies
+/// planted or idle body only to a body it meets both ways; two fixed bodies
 /// never.
 #[test]
 fn equal_ranks_give_way_by_meeting_unless_walking() {
-    let walking = Bearing::Walking(utils::heading("1", "0"));
+    let walking = utils::movable(State::Walking(utils::heading("1", "0")));
     assert!(contact::gives_way(
         walking,
-        Bearing::Idle,
-        Meeting::Unyielding
+        utils::movable(State::Idle),
+        Meeting::Neither
     ));
     assert!(contact::gives_way(
-        Bearing::Idle,
-        Bearing::Idle,
-        Meeting::Yielding
+        utils::movable(State::Idle),
+        utils::movable(State::Idle),
+        Meeting::Both
     ));
     assert!(!contact::gives_way(
-        Bearing::Idle,
+        utils::movable(State::Idle),
         walking,
-        Meeting::Unyielding
+        Meeting::Neither
     ));
     assert!(contact::gives_way(
-        Bearing::Planted,
-        Bearing::Planted,
-        Meeting::Yielding
+        utils::movable(State::Planted),
+        utils::movable(State::Planted),
+        Meeting::Both
     ));
     assert!(!contact::gives_way(
-        Bearing::Working,
-        Bearing::Working,
-        Meeting::Unyielding
+        utils::movable(State::Working),
+        utils::movable(State::Working),
+        Meeting::Neither
     ));
     assert!(!contact::gives_way(
         Bearing::Fixed,
         Bearing::Fixed,
-        Meeting::Yielding
+        Meeting::Both
     ));
 }

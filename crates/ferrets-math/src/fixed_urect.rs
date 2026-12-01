@@ -77,6 +77,16 @@ impl FixedURect {
             && self.min.y <= other.max.y
             && self.max.y >= other.min.y
     }
+
+    /// Returns `true` if the two rectangles share area: touching edges do not
+    /// count.
+    #[inline]
+    pub fn overlaps(self, other: Self) -> bool {
+        self.min.x < other.max.x
+            && other.min.x < self.max.x
+            && self.min.y < other.max.y
+            && other.min.y < self.max.y
+    }
 }
 
 // Deserialization is hand-written rather than derived so decoded data is routed

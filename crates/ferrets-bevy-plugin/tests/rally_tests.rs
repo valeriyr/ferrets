@@ -8,7 +8,10 @@ use bevy::prelude::*;
 use ferrets_geometry::{cell_pos::CellPos, cell_size::CellSize};
 
 use ferrets_content::{
-    entity_type_def::EntityTypeDef, location::Solidity, pool::Pool, registry::ContentRegistry,
+    entity_type_def::EntityTypeDef,
+    location::{Occupancy, Solidity},
+    pool::Pool,
+    registry::ContentRegistry,
 };
 use ferrets_simulation::{
     command::PlayerCommand,
@@ -312,8 +315,8 @@ fn rally_app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::new(2, 2),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_sight_range(8)

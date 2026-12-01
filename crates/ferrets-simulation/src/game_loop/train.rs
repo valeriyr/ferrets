@@ -13,6 +13,7 @@ use crate::{
         train::{TrainComponent, TrainQueueComponent},
     },
     entity_def,
+    ground::{Lands, Posture},
     landing::{self, Bound, ComesFrom, Lander, Landings},
     make_way::{self, Asked},
     order::Order,
@@ -147,7 +148,6 @@ pub fn process(entity: Entity, _order: &Order, world: &mut World) -> Processing 
             None => {
                 match make_way::clear_landing(
                     world,
-                    Some(owner),
                     |world| unit_lander(world, entity, &type_name, trainer_rect),
                     &[],
                     &[],
@@ -199,14 +199,17 @@ fn unit_lander<'w>(
     trainer_rect: CellRect,
 ) -> Lander<'w> {
     Lander {
-        def: world
-            .resource::<ContentRegistry>()
-            .entity(type_name)
-            .expect("the type was resolved a moment ago"),
-        owner: entity_def::owner(world, entity),
+        lands: Lands::New {
+            def: world
+                .resource::<ContentRegistry>()
+                .entity(type_name)
+                .expect("the type was resolved a moment ago"),
+            owner: entity_def::owner(world, entity),
+        },
         from: ComesFrom::of(world, entity),
         bound: Bound::Radius,
         around: trainer_rect,
         toward: trainer_rect,
+        posture: Posture::Resting,
     }
 }

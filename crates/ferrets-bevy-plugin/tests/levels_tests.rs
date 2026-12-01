@@ -19,7 +19,7 @@ use ferrets_content::{
     kinds::Kinds,
     landing::Landing,
     layer::LayerLevel,
-    location::Solidity,
+    location::{Occupancy, Outline, Solidity},
     morph::{
         MorphCancel, MorphCourse, MorphInterrupted, MorphPlacement, MorphReason, MorphTransition,
         PoolCarry, RevertCarry, ViaInterrupted,
@@ -711,32 +711,11 @@ fn change_into_static_form_is_refused_over_body_lying_past_its_claim() {
 }
 
 #[test]
-fn reserving_change_moved_off_its_ground_lands_only_where_ground_takes_it() {
-    // A settler at (3, 3) reserves its cell for a cairn, a static body that
-    // stands only on flat ground. Moved during the change onto the ramp's
-    // (7, 6), it settles there when the change runs out: the ramp refuses the
-    // cairn, and the change ends back in the settler's form. Its twin left
-    // where it reserved lands as a cairn.
-    let mut app = hills_app(MovementModel::Continuous, Ramps::Short, Rise::One);
-    let (moved, _) = utils::create_owned(&mut app, "settler", 3, 3, 0);
-    let (stayed, _) = utils::create_owned(&mut app, "settler", 3, 10, 0);
-    utils::order_morph(&mut app, moved, "cairn");
-    utils::order_morph(&mut app, stayed, "cairn");
-    utils::run_ticks(&mut app, 3);
-
-    utils::move_body(&mut app, moved, utils::pos(7, 6));
-    utils::run_ticks(&mut app, 12);
-
-    assert_eq!(entity_def::type_name(app.world(), moved), "settler");
-    assert_eq!(entity_def::type_name(app.world(), stayed), "cairn");
-}
-
-#[test]
-fn reserving_change_into_walkable_form_lands_under_standing_units() {
+fn change_into_walkable_form_lands_under_standing_units() {
     // A weaver at (3, 3) changes into a mat lying underfoot over a 2×2, with
     // walkers of its own side at (2, 3) and (4, 3), one of which stands on the
-    // mat's ground however it recenters. The mat claims no cells, so it holds
-    // none ahead, shares its ground with them, and lands.
+    // mat's ground however it recenters. The mat claims no cells, so it
+    // shares its ground with them, and lands.
     let mut app = hills_app(MovementModel::Cell, Ramps::Short, Rise::One);
     let (weaver, _) = utils::create_owned(&mut app, "weaver", 3, 3, 0);
     let (west, _) = utils::create_owned(&mut app, "walker", 2, 3, 0);
@@ -752,10 +731,10 @@ fn reserving_change_into_walkable_form_lands_under_standing_units() {
 }
 
 #[test]
-fn reserving_change_into_passable_form_lands_under_standing_units() {
+fn change_into_passable_form_lands_under_standing_units() {
     // The weaver's change as above, a netter changing into a net, a static
-    // 2×2 passable body: it claims no cells either, holds none ahead, and
-    // lands under the walkers.
+    // 2×2 passable body: it claims no cells either, and lands under the
+    // walkers.
     let mut app = hills_app(MovementModel::Cell, Ramps::Short, Rise::One);
     let (netter, _) = utils::create_owned(&mut app, "netter", 3, 3, 0);
     let (west, _) = utils::create_owned(&mut app, "walker", 2, 3, 0);
@@ -1507,11 +1486,14 @@ fn hills_app(model: MovementModel, ramps: Ramps, rise: Rise) -> App {
             .with_location(
                 striding,
                 CellSize::ONE,
-                Some(utils::fixed("0.5")),
                 Solidity::Solid,
+                Occupancy::Claim(Outline::Circle {
+                    radius: utils::fixed("0.5"),
+                }),
                 ground,
             )
             .with_movement(
+                utils::movement(),
                 utils::fixed("0.5"),
                 FixedU64::ONE,
                 FixedU64::from_num(360),
@@ -1526,14 +1508,17 @@ fn hills_app(model: MovementModel, ramps: Ramps, rise: Rise) -> App {
             .with_stat(EntityStatId::CARGO_SIZE, FixedU64::ONE),
     );
     registry.register(
-        mover("weaver", walking, ground, 1).with_morphs([change("mat", MorphPlacement::Reserve)]),
+        mover("weaver", walking, ground, 1)
+            .with_morphs([change("mat", MorphPlacement::Revalidate)]),
     );
     let wisp = mover("wisp", walking, ground, 1);
     registry.register(wisp.with_location(
         walking,
         CellSize::ONE,
-        Some(utils::fixed("0.5")),
         Solidity::Passable,
+        Occupancy::Claim(Outline::Circle {
+            radius: utils::fixed("0.5"),
+        }),
         ground,
     ));
     registry.register(
@@ -1541,22 +1526,23 @@ fn hills_app(model: MovementModel, ramps: Ramps, rise: Rise) -> App {
             .with_location(
                 walking,
                 CellSize::new(2, 2),
-                None,
                 Solidity::Underfoot,
+                Occupancy::Static,
                 ground,
             )
             .with_pool(Pool::health(50)),
     );
     registry.register(
-        mover("netter", walking, ground, 1).with_morphs([change("net", MorphPlacement::Reserve)]),
+        mover("netter", walking, ground, 1)
+            .with_morphs([change("net", MorphPlacement::Revalidate)]),
     );
     registry.register(
         EntityTypeDef::new("net")
             .with_location(
                 walking,
                 CellSize::new(2, 2),
-                None,
                 Solidity::Passable,
+                Occupancy::Static,
                 ground,
             )
             .with_pool(Pool::health(50)),
@@ -1565,7 +1551,13 @@ fn hills_app(model: MovementModel, ramps: Ramps, rise: Rise) -> App {
         .register(mover("cairn_bearer", walking, ground, 1).with_dying(1, utils::leaves("cairn")));
     registry.register(
         EntityTypeDef::new("cairn")
-            .with_location(walking, CellSize::ONE, None, Solidity::Solid, ground)
+            .with_location(
+                walking,
+                CellSize::ONE,
+                Solidity::Solid,
+                Occupancy::Static,
+                ground,
+            )
             .with_pool(Pool::health(50))
             .with_train_time(2),
     );
@@ -1582,7 +1574,13 @@ fn hills_app(model: MovementModel, ramps: Ramps, rise: Rise) -> App {
     );
     registry.register(
         EntityTypeDef::new("kiln")
-            .with_location(walking, CellSize::ONE, None, Solidity::Solid, ground)
+            .with_location(
+                walking,
+                CellSize::ONE,
+                Solidity::Solid,
+                Occupancy::Static,
+                ground,
+            )
             .with_pool(Pool::health(50))
             .with_morphs([change_through(
                 "scaffold",
@@ -1592,12 +1590,24 @@ fn hills_app(model: MovementModel, ramps: Ramps, rise: Rise) -> App {
     );
     registry.register(
         EntityTypeDef::new("scaffold")
-            .with_location(walking, CellSize::ONE, None, Solidity::Underfoot, ground)
+            .with_location(
+                walking,
+                CellSize::ONE,
+                Solidity::Underfoot,
+                Occupancy::Static,
+                ground,
+            )
             .with_pool(Pool::health(50)),
     );
     registry.register(
         EntityTypeDef::new("furnace")
-            .with_location(walking, CellSize::ONE, None, Solidity::Solid, ground)
+            .with_location(
+                walking,
+                CellSize::ONE,
+                Solidity::Solid,
+                Occupancy::Static,
+                ground,
+            )
             .with_pool(Pool::health(50)),
     );
     registry.register(
@@ -1613,8 +1623,8 @@ fn hills_app(model: MovementModel, ramps: Ramps, rise: Rise) -> App {
                 .with_location(
                     walking,
                     CellSize::new(size, size),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     ground,
                 )
                 .with_pool(Pool::health(50))
@@ -1623,25 +1633,49 @@ fn hills_app(model: MovementModel, ramps: Ramps, rise: Rise) -> App {
     }
     registry.register(
         EntityTypeDef::new("hut")
-            .with_location(walking, CellSize::ONE, None, Solidity::Solid, ground)
+            .with_location(
+                walking,
+                CellSize::ONE,
+                Solidity::Solid,
+                Occupancy::Static,
+                ground,
+            )
             .with_pool(Pool::health(50))
             .with_trainer(["cairn", "recruit"]),
     );
     registry.register(
         EntityTypeDef::new("aerie")
-            .with_location(aloft, CellSize::new(2, 2), None, Solidity::Solid, air)
+            .with_location(
+                aloft,
+                CellSize::new(2, 2),
+                Solidity::Solid,
+                Occupancy::Static,
+                air,
+            )
             .with_pool(Pool::health(50))
             .with_trainer(["recruit", "cairn"]),
     );
     registry.register(
         EntityTypeDef::new("den")
-            .with_location(delving, CellSize::new(2, 2), None, Solidity::Solid, deep)
+            .with_location(
+                delving,
+                CellSize::new(2, 2),
+                Solidity::Solid,
+                Occupancy::Static,
+                deep,
+            )
             .with_pool(Pool::health(50))
             .with_trainer(["recruit", "cairn"]),
     );
     registry.register(
         EntityTypeDef::new("airship")
-            .with_location(aloft, CellSize::new(2, 2), None, Solidity::Solid, air)
+            .with_location(
+                aloft,
+                CellSize::new(2, 2),
+                Solidity::Solid,
+                Occupancy::Static,
+                air,
+            )
             .with_pool(Pool::health(50))
             .with_stat(EntityStatId::CARGO_CAPACITY, FixedU64::from_num(4))
             .with_stat(EntityStatId::LOAD_RANGE, FixedU64::ONE)
@@ -1657,13 +1691,25 @@ fn hills_app(model: MovementModel, ramps: Ramps, rise: Rise) -> App {
     );
     registry.register(
         EntityTypeDef::new("sky_shrine")
-            .with_location(aloft, CellSize::new(2, 2), None, Solidity::Solid, air)
+            .with_location(
+                aloft,
+                CellSize::new(2, 2),
+                Solidity::Solid,
+                Occupancy::Static,
+                air,
+            )
             .with_pool(Pool::health(50))
             .with_dying(1, utils::leaves("cairn")),
     );
     registry.register(
         EntityTypeDef::new("cellar")
-            .with_location(walking, CellSize::ONE, None, Solidity::Solid, ground)
+            .with_location(
+                walking,
+                CellSize::ONE,
+                Solidity::Solid,
+                Occupancy::Static,
+                ground,
+            )
             .with_pool(Pool::health(50))
             .with_morphs([change_through(
                 "cellar_frame",
@@ -1673,7 +1719,13 @@ fn hills_app(model: MovementModel, ramps: Ramps, rise: Rise) -> App {
     );
     registry.register(
         EntityTypeDef::new("cellar_frame")
-            .with_location(walking, CellSize::ONE, None, Solidity::Solid, ground)
+            .with_location(
+                walking,
+                CellSize::ONE,
+                Solidity::Solid,
+                Occupancy::Static,
+                ground,
+            )
             .with_pool(Pool::health(50))
             .with_stat(EntityStatId::CARGO_CAPACITY, FixedU64::ONE)
             .with_stat(EntityStatId::LOAD_RANGE, FixedU64::ONE)
@@ -1689,20 +1741,38 @@ fn hills_app(model: MovementModel, ramps: Ramps, rise: Rise) -> App {
     );
     registry.register(
         EntityTypeDef::new("sprig")
-            .with_location(walking, CellSize::ONE, None, Solidity::Passable, ground)
+            .with_location(
+                walking,
+                CellSize::ONE,
+                Solidity::Passable,
+                Occupancy::Static,
+                ground,
+            )
             .with_pool(Pool::health(50))
             .with_morphs([change_through("bud", "tree", MorphPlacement::Reserve)]),
     );
     for name in ["bud", "tree"] {
         registry.register(
             EntityTypeDef::new(name)
-                .with_location(walking, CellSize::ONE, None, Solidity::Solid, ground)
+                .with_location(
+                    walking,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    ground,
+                )
                 .with_pool(Pool::health(50)),
         );
     }
     registry.register(
         EntityTypeDef::new("wagon")
-            .with_location(walking, CellSize::ONE, None, Solidity::Solid, ground)
+            .with_location(
+                walking,
+                CellSize::ONE,
+                Solidity::Solid,
+                Occupancy::Static,
+                ground,
+            )
             .with_pool(Pool::health(50))
             .with_stat(EntityStatId::CARGO_CAPACITY, FixedU64::from_num(4))
             .with_stat(EntityStatId::LOAD_RANGE, FixedU64::ONE)
@@ -1727,7 +1797,13 @@ fn hills_app(model: MovementModel, ramps: Ramps, rise: Rise) -> App {
     );
     registry.register(
         EntityTypeDef::new("burrow")
-            .with_location(walking, CellSize::ONE, None, Solidity::Solid, ground)
+            .with_location(
+                walking,
+                CellSize::ONE,
+                Solidity::Solid,
+                Occupancy::Static,
+                ground,
+            )
             .with_pool(Pool::health(50))
             .with_gateway(Joins::Network(warren), Doors::Both)
             .with_stat(EntityStatId::LOAD_RANGE, FixedU64::ONE)
@@ -1739,18 +1815,36 @@ fn hills_app(model: MovementModel, ramps: Ramps, rise: Rise) -> App {
     let call_cairn = summon_nearby(&mut registry, "call_cairn", "cairn");
     registry.register(
         EntityTypeDef::new("invoker")
-            .with_location(walking, CellSize::ONE, None, Solidity::Solid, ground)
+            .with_location(
+                walking,
+                CellSize::ONE,
+                Solidity::Solid,
+                Occupancy::Static,
+                ground,
+            )
             .with_pool(Pool::health(50))
             .with_skills([call_walker, call_cairn]),
     );
     registry.register(
         EntityTypeDef::new("beacon")
-            .with_location(aloft, CellSize::ONE, None, Solidity::Solid, air)
+            .with_location(
+                aloft,
+                CellSize::ONE,
+                Solidity::Solid,
+                Occupancy::Static,
+                air,
+            )
             .with_pool(Pool::health(50)),
     );
     registry.register(
         EntityTypeDef::new("depot")
-            .with_location(walking, CellSize::new(2, 2), None, Solidity::Solid, ground)
+            .with_location(
+                walking,
+                CellSize::new(2, 2),
+                Solidity::Solid,
+                Occupancy::Static,
+                ground,
+            )
             .with_pool(Pool::health(100))
             .with_tags(["building"]),
     );
@@ -1824,11 +1918,14 @@ fn mover(name: &str, domain: DomainId, ground: LayerId, size: u32) -> EntityType
         .with_location(
             domain,
             CellSize::new(size, size),
-            Some(utils::fixed("0.5") * FixedU64::from_num(size)),
             Solidity::Solid,
+            Occupancy::Claim(Outline::Circle {
+                radius: utils::fixed("0.5") * FixedU64::from_num(size),
+            }),
             ground,
         )
         .with_movement(
+            utils::movement(),
             utils::fixed("0.5"),
             FixedU64::ONE,
             FixedU64::from_num(360),
@@ -1888,7 +1985,13 @@ fn nest_app() -> App {
     );
     registry.register(
         EntityTypeDef::new("nest")
-            .with_location(walking, CellSize::new(3, 3), None, Solidity::Solid, ground)
+            .with_location(
+                walking,
+                CellSize::new(3, 3),
+                Solidity::Solid,
+                Occupancy::Static,
+                ground,
+            )
             .with_pool(Pool::health(300))
             .with_dying(2, [])
             .with_tags(["building"])
@@ -1897,7 +2000,13 @@ fn nest_app() -> App {
     );
     registry.register(
         EntityTypeDef::new("larva")
-            .with_location(walking, CellSize::ONE, None, Solidity::Passable, ground)
+            .with_location(
+                walking,
+                CellSize::ONE,
+                Solidity::Passable,
+                Occupancy::Static,
+                ground,
+            )
             .with_pool(Pool::health(25))
             .with_dying(1, [])
             .with_broodling(Attachment::new("brood", BerthStance::Still))
@@ -1908,7 +2017,13 @@ fn nest_app() -> App {
     );
     registry.register(
         EntityTypeDef::new("nymph_nest")
-            .with_location(walking, CellSize::new(3, 3), None, Solidity::Solid, ground)
+            .with_location(
+                walking,
+                CellSize::new(3, 3),
+                Solidity::Solid,
+                Occupancy::Static,
+                ground,
+            )
             .with_pool(Pool::health(300))
             .with_dying(2, [])
             .with_tags(["building"])
@@ -1917,7 +2032,13 @@ fn nest_app() -> App {
     );
     registry.register(
         EntityTypeDef::new("offset_nymph_nest")
-            .with_location(walking, CellSize::new(3, 3), None, Solidity::Solid, ground)
+            .with_location(
+                walking,
+                CellSize::new(3, 3),
+                Solidity::Solid,
+                Occupancy::Static,
+                ground,
+            )
             .with_pool(Pool::health(300))
             .with_dying(2, [])
             .with_tags(["building"])
@@ -1926,7 +2047,13 @@ fn nest_app() -> App {
     );
     registry.register(
         EntityTypeDef::new("nymph")
-            .with_location(walking, CellSize::ONE, None, Solidity::Solid, ground)
+            .with_location(
+                walking,
+                CellSize::ONE,
+                Solidity::Solid,
+                Occupancy::Static,
+                ground,
+            )
             .with_pool(Pool::health(25))
             .with_dying(1, [])
             .with_broodling(Attachment::new("brood", BerthStance::Still))
@@ -1938,13 +2065,25 @@ fn nest_app() -> App {
     );
     registry.register(
         EntityTypeDef::new("cocoon")
-            .with_location(walking, CellSize::ONE, None, Solidity::Underfoot, ground)
+            .with_location(
+                walking,
+                CellSize::ONE,
+                Solidity::Underfoot,
+                Occupancy::Static,
+                ground,
+            )
             .with_pool(Pool::health(25))
             .with_dying(1, []),
     );
     registry.register(
         EntityTypeDef::new("cliff_nest")
-            .with_location(walking, CellSize::new(3, 3), None, Solidity::Solid, ground)
+            .with_location(
+                walking,
+                CellSize::new(3, 3),
+                Solidity::Solid,
+                Occupancy::Static,
+                ground,
+            )
             .with_pool(Pool::health(300))
             .with_dying(2, [])
             .with_tags(["building"])
@@ -1953,7 +2092,13 @@ fn nest_app() -> App {
     );
     registry.register(
         EntityTypeDef::new("pod_nest")
-            .with_location(walking, CellSize::new(3, 3), None, Solidity::Solid, ground)
+            .with_location(
+                walking,
+                CellSize::new(3, 3),
+                Solidity::Solid,
+                Occupancy::Static,
+                ground,
+            )
             .with_pool(Pool::health(300))
             .with_dying(2, [])
             .with_tags(["building"])
@@ -1962,7 +2107,13 @@ fn nest_app() -> App {
     );
     registry.register(
         EntityTypeDef::new("pod")
-            .with_location(walking, CellSize::ONE, None, Solidity::Underfoot, ground)
+            .with_location(
+                walking,
+                CellSize::ONE,
+                Solidity::Underfoot,
+                Occupancy::Static,
+                ground,
+            )
             .with_pool(Pool::health(25))
             .with_dying(1, [])
             .with_broodling(Attachment::new("brood", BerthStance::Still))
@@ -1975,14 +2126,26 @@ fn nest_app() -> App {
     for name in ["bulb", "sealed_bulb"] {
         registry.register(
             EntityTypeDef::new(name)
-                .with_location(walking, CellSize::ONE, None, Solidity::Solid, ground)
+                .with_location(
+                    walking,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    ground,
+                )
                 .with_pool(Pool::health(25))
                 .with_dying(1, []),
         );
     }
     registry.register(
         EntityTypeDef::new("sprout")
-            .with_location(walking, CellSize::ONE, None, Solidity::Solid, ground)
+            .with_location(
+                walking,
+                CellSize::ONE,
+                Solidity::Solid,
+                Occupancy::Static,
+                ground,
+            )
             .with_pool(Pool::health(25))
             .with_dying(1, [])
             .with_field_placement([FieldPlacement::Requires {
@@ -1993,7 +2156,13 @@ fn nest_app() -> App {
     );
     registry.register(
         EntityTypeDef::new("mulcher")
-            .with_location(walking, CellSize::ONE, None, Solidity::Solid, ground)
+            .with_location(
+                walking,
+                CellSize::ONE,
+                Solidity::Solid,
+                Occupancy::Static,
+                ground,
+            )
             .with_pool(Pool::health(25))
             .with_dying(1, [])
             .with_field_sources([FieldSourceDef::new(
@@ -2006,7 +2175,13 @@ fn nest_app() -> App {
     );
     registry.register(
         EntityTypeDef::new("rug")
-            .with_location(walking, CellSize::ONE, None, Solidity::Underfoot, ground)
+            .with_location(
+                walking,
+                CellSize::ONE,
+                Solidity::Underfoot,
+                Occupancy::Static,
+                ground,
+            )
             .with_pool(Pool::health(25))
             .with_dying(1, []),
     );
@@ -2015,11 +2190,14 @@ fn nest_app() -> App {
             .with_location(
                 striding,
                 CellSize::ONE,
-                Some(utils::fixed("0.5")),
                 Solidity::Solid,
+                Occupancy::Claim(Outline::Circle {
+                    radius: utils::fixed("0.5"),
+                }),
                 ground,
             )
             .with_movement(
+                utils::movement(),
                 utils::fixed("0.5"),
                 FixedU64::ONE,
                 FixedU64::from_num(360),
@@ -2033,11 +2211,14 @@ fn nest_app() -> App {
             .with_location(
                 aloft,
                 CellSize::ONE,
-                Some(utils::fixed("0.5")),
                 Solidity::Solid,
+                Occupancy::Claim(Outline::Circle {
+                    radius: utils::fixed("0.5"),
+                }),
                 air,
             )
             .with_movement(
+                utils::movement(),
                 utils::fixed("0.5"),
                 FixedU64::ONE,
                 FixedU64::from_num(360),
@@ -2051,11 +2232,14 @@ fn nest_app() -> App {
             .with_location(
                 aloft,
                 CellSize::ONE,
-                Some(utils::fixed("0.5")),
                 Solidity::Solid,
+                Occupancy::Claim(Outline::Circle {
+                    radius: utils::fixed("0.5"),
+                }),
                 air,
             )
             .with_movement(
+                utils::movement(),
                 utils::fixed("0.5"),
                 FixedU64::ONE,
                 FixedU64::from_num(360),

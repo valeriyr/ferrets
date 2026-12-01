@@ -6,8 +6,8 @@ use ferrets_geometry::{
 };
 use ferrets_math::{FixedI64, FixedU64, fixed_uvec2::FixedUVec2, fixed_vec2::FixedVec2};
 use ferrets_physics::{
-    body::{self, Bearing, Heading},
-    contact::Meeting,
+    body::{self, Bearing, Body, Heading, State},
+    contact::{self, Meeting},
 };
 
 use crate::{
@@ -36,9 +36,9 @@ use crate::{
     entity_index::EntityIndex,
     fields,
     form::Form,
+    grid_mark::{GridMark, Plane},
     map::Map,
-    movement_model::MovementModel,
-    occupancy::{GridMark, OccupancyClass},
+    movement_model::{self, MovementModel},
     order::{MoveGoal, Order},
     player_buffs::PlayerBuffs,
     player_stats::PlayerStats,
@@ -59,10 +59,11 @@ use ferrets_content::{
     entity_stats::EntityStatId,
     entity_type_def::{EntityTypeDef, EntityTypeId},
     morph::MorphTransition,
+    movement::Precedence,
     pool_def::PoolId,
     quantity::Quantity,
     registry::ContentRegistry,
-    relation::Relation,
+    relation::{Relation, Relations},
     resource::HarvestData,
     stats::EntityModifier,
     targeting,
@@ -340,55 +341,97 @@ pub fn idle(world: &World, entity: Entity) -> bool {
         .is_some_and(|queue| queue.front().is_none())
 }
 
-/// What `entity` is doing as contact reads it: fixed while it is rising or
-/// changing form on ground it reserved; inert while it is not operating,
-/// whatever its stance or order; walking while it has a walk, toward where
-/// the walk aims ([`walk_aim`]), with no heading while it has no waypoint or
-/// stands on its aim; planted while it stands its ground; working while it
-/// runs an order; idle otherwise.
+/// How contact may displace `entity`: fixed while it never walks, is rising
+/// or is changing form on ground it reserved; else movable in its state (see
+/// [`bearing_in`]).
 ///
 /// Panics if `entity` is not a simulation entity, or is off the map.
-pub(crate) fn bearing(world: &World, entity: Entity) -> Bearing {
-    if rising(world, entity) || reserving(world, entity) {
+pub fn bearing(world: &World, entity: Entity) -> Bearing {
+    if fixed(world, entity) {
         return Bearing::Fixed;
     }
-    match operation(world, entity) {
-        Operation::Operating => {}
-        Operation::Disabled(_) | Operation::Stranded => return Bearing::Inert,
-        Operation::Rising => unreachable!("a rising body is fixed"),
+    bearing_in(world, entity, state(world, entity))
+}
+
+/// `entity`'s bearing in `state`: movable, with its weight stat and its
+/// type's precedence as its stats resolve them.
+///
+/// Panics if `entity` is not a simulation entity, its type does not move, or
+/// it carries no stat its precedence or weight reads.
+pub(crate) fn bearing_in(world: &World, entity: Entity, state: State) -> Bearing {
+    let movement = of(world, entity)
+        .movement
+        .expect("a body contact may displace moves");
+    Bearing::Movable {
+        state,
+        weight: weight(world, entity),
+        precedence: precedence_as(movement.precedence(), |level| {
+            quantity(world, entity, level)
+        }),
     }
-    if let Some(walk) = world.entity(entity).get::<MoveComponent>() {
-        let ordered = world
-            .entity(entity)
-            .get::<OrderQueueComponent>()
-            .and_then(|queue| queue.front())
-            .and_then(|entry| entry.order.move_goal());
-        let location = location(world, entity);
-        let heading = match walk_aim(world, walk, ordered, location.size()) {
-            Some(aim) => {
-                let position = location.middle();
-                Heading::toward(FixedVec2::new(
-                    aim.x.to_num::<FixedI64>() - position.x.to_num::<FixedI64>(),
-                    aim.y.to_num::<FixedI64>() - position.y.to_num::<FixedI64>(),
-                ))
+}
+
+/// The bearing a body of `def` has in `state`, as [`bearing_in`] reads it
+/// with its type's base stats; `None` for a type that does not move.
+///
+/// Panics if `def` carries no stat its precedence or weight reads.
+pub(crate) fn base_bearing_in(def: &EntityTypeDef, state: State) -> Option<Bearing> {
+    let movement = def.movement?;
+    Some(Bearing::Movable {
+        state,
+        weight: def
+            .base_stat(EntityStatId::WEIGHT)
+            .expect("a mover declares its weight"),
+        precedence: precedence_as(movement.precedence(), |level| base_quantity(def, level)),
+    })
+}
+
+/// The bearing `entity` lands with as a body of `def` in `state`, as contact
+/// will read it once it stands: fixed for a type that never walks or while
+/// it rises; inert while it is disabled; else planted while it stands its
+/// ground, or in `state`; with its live stats in its own type, with `def`'s
+/// base stats in another.
+///
+/// Panics if `entity` is not a simulation entity, or `def` carries no stat
+/// its precedence or weight reads.
+pub(crate) fn landing_bearing(
+    world: &World,
+    entity: Entity,
+    def: &EntityTypeDef,
+    state: State,
+) -> Bearing {
+    if !def.can_move() {
+        return Bearing::Fixed;
+    }
+    // A stranded body lands operating again.
+    let state = match operation(world, entity) {
+        Operation::Rising => return Bearing::Fixed,
+        Operation::Disabled(_) => State::Inert,
+        Operation::Operating | Operation::Stranded => {
+            if stands_ground(world, entity) {
+                State::Planted
+            } else {
+                state
             }
-            None => Heading::Unaimed,
-        };
-        return Bearing::Walking(heading);
-    }
-    let stance = world
-        .entity(entity)
-        .get::<StanceComponent>()
-        .map(|StanceComponent(stance)| *stance);
-    match stance {
-        Some(Stance::StandGround) => return Bearing::Planted,
-        Some(Stance::Flee | Stance::HoldFire | Stance::Defend) | None => {}
-    }
-    if idle(world, entity) {
-        Bearing::Idle
+        }
+    };
+    if of(world, entity).name == def.name {
+        bearing_in(world, entity, state)
     } else {
-        Bearing::Working
+        base_bearing_in(def, state).expect("a type that walks moves")
     }
+}
+
+/// Whether `entity` stands its ground.
+///
+/// Panics if `entity` is not a simulation entity.
+pub(crate) fn stands_ground(world: &World, entity: Entity) -> bool {
+    world.entity(entity).get::<StanceComponent>().is_some_and(
+        |StanceComponent(stance)| match stance {
+            Stance::StandGround => true,
+            Stance::Flee | Stance::HoldFire | Stance::Defend => false,
+        },
+    )
 }
 
 /// Where a walk aims now, `walk` its progress and `size` the body's
@@ -417,14 +460,61 @@ pub(crate) fn walk_aim(
     Some(spot.unwrap_or_else(|| world.resource::<Map>().location_at(waypoint, size).middle()))
 }
 
-/// How the bodies of `first` and `second` treat each other in contact, from
-/// how their owners stand: enemies never shove each other aside by weight,
-/// and a body that is nobody's meets everyone as an ally does.
+/// How the bodies of `first` and `second` treat each other in contact, seen
+/// from `first`: each may displace the other when its type's `jostles` names
+/// how the other's owner stands to its own. A body that never walks names
+/// nobody.
 pub(crate) fn meeting(world: &World, first: Entity, second: Entity) -> Meeting {
-    match relation(world, first, second) {
-        Relation::Own | Relation::Ally | Relation::Neutral => Meeting::Yielding,
-        Relation::Enemy => Meeting::Unyielding,
+    meeting_with(
+        world,
+        first,
+        owner(world, second),
+        jostles(of(world, second)),
+    )
+}
+
+/// How the body of `body` and one owned by `owner` that may displace the
+/// bodies `jostles` names treat each other in contact, seen from `body`, as
+/// [`meeting`] reads two bodies.
+///
+/// Panics if `body` is not a simulation entity.
+pub(crate) fn meeting_with(
+    world: &World,
+    body: Entity,
+    owner: Option<PlayerId>,
+    jostles: Relations,
+) -> Meeting {
+    let relation = world
+        .resource::<GameSession>()
+        .relation(self::owner(world, body), owner);
+    match (
+        self::jostles(of(world, body)).contains(relation),
+        jostles.contains(relation),
+    ) {
+        (true, true) => Meeting::Both,
+        (true, false) => Meeting::Jostles,
+        (false, true) => Meeting::JostledBy,
+        (false, false) => Meeting::Neither,
     }
+}
+
+/// The bodies a body of `def` may displace at all: those its type's
+/// `jostles` names, none for a type that never walks.
+pub(crate) fn jostles(def: &EntityTypeDef) -> Relations {
+    def.movement
+        .map_or(Relations::NONE, |movement| movement.jostles())
+}
+
+/// Whether `body` gives way in contact to `walker`, read as walking whatever
+/// its walk's state while the walk is being processed: it stands below
+/// `walker`, or they stand alike and `walker` may displace it
+/// ([`contact::gives_way`]).
+///
+/// Panics if either is not a simulation entity standing on the map, or
+/// `walker`'s type does not move.
+pub(crate) fn gives_way_to_walker(world: &World, body: Entity, walker: Entity) -> bool {
+    let walking = bearing_in(world, walker, State::Walking(Heading::Unaimed));
+    contact::gives_way(bearing(world, body), walking, meeting(world, body, walker))
 }
 
 /// A body near another, as contact reads it.
@@ -434,14 +524,17 @@ pub(crate) struct NearBody {
     pub(crate) bearing: Bearing,
     /// How it and the body it is near meet.
     pub(crate) meeting: Meeting,
-    /// Its circle.
+    /// The circle it meets contact with: its own ([`contact_circle`]), or
+    /// that of the ground it reserves ([`reserved_body`]).
     pub(crate) shape: Shape,
 }
 
 /// The bodies near a move of `entity`'s `body` to `to`: those holding a claim
 /// on `layers` on a cell within one of the cells the body covers before or
-/// after the move, in simulation-id order. A body that is not a circle is
-/// left to the grid.
+/// after the move, and the ground they reserve as the fixed body it holds
+/// ([`reserved_body`]), each only where the layers it occupies meet
+/// `layers`, in simulation-id order. A body that is not a circle is left to
+/// the grid.
 ///
 /// Panics if `entity` is not a simulation entity.
 pub(crate) fn bodies_near(
@@ -475,13 +568,23 @@ pub(crate) fn bodies_near(
     holders
         .into_iter()
         .filter_map(|holder| index.alive(SimulationId(holder)))
-        .filter_map(|other| match shape(world, other) {
-            circle @ Shape::Circle { .. } => Some(NearBody {
-                bearing: bearing(world, other),
-                meeting: meeting(world, other, entity),
-                shape: circle,
-            }),
-            Shape::Box(_) => None,
+        .flat_map(|other| {
+            let meeting = meeting(world, other, entity);
+            let own = contact_circle(world, other)
+                .filter(|_| form_of(world, other).occupies() & layers != LayerMask::EMPTY)
+                .map(|circle| NearBody {
+                    bearing: bearing(world, other),
+                    meeting,
+                    shape: circle,
+                });
+            let reserved = reserved_body(world, other)
+                .filter(|reserved| reserved.mover.layers & layers != LayerMask::EMPTY)
+                .map(|reserved| NearBody {
+                    bearing: reserved.bearing,
+                    meeting,
+                    shape: reserved.shape(),
+                });
+            own.into_iter().chain(reserved)
         })
         .collect()
 }
@@ -678,6 +781,20 @@ pub fn quantity_ticks(world: &World, entity: Entity, quantity: Quantity) -> u32 
         .expect("simulation entity must have a stat store")
         .quantity_ticks(quantity)
         .expect("the capability pairs the entity with this stat")
+}
+
+/// What a declared quantity comes to for an instance of `def` as authored: a
+/// constant is what it says, and a stat names the type's base value.
+///
+/// Panics if `def` carries no such stat — content registration checks that
+/// whoever reads a quantity carries the stat it names.
+pub fn base_quantity(def: &EntityTypeDef, quantity: Quantity) -> FixedU64 {
+    match quantity {
+        Quantity::Constant(value) => value,
+        Quantity::Stat(stat) => def
+            .base_stat(stat)
+            .expect("the capability pairs the type with this stat"),
+    }
 }
 
 /// What a declared quantity of ticks comes to for an instance of `def` as
@@ -1000,23 +1117,58 @@ pub fn went_in_anchor(world: &World, entity: Entity) -> CellPos {
         .anchor()
 }
 
-/// The radius of a mover's body, as its type declares it.
+/// `entity` as contact meets it: where it stands, the circle it meets
+/// contact with (see [`contact_circle`]), the shape it moves as, and how
+/// contact may displace it ([`bearing`]).
 ///
-/// Panics if `entity` is not a simulation entity, or its type declares no
-/// radius.
-pub fn radius(world: &World, entity: Entity) -> FixedU64 {
-    of(world, entity)
-        .location
-        .and_then(|location| location.radius())
-        .expect("movers declare a radius")
+/// Panics if `entity` is not a body standing on the grid as a circle.
+pub(crate) fn body(world: &World, entity: Entity) -> Body {
+    let def = of(world, entity);
+    Body {
+        location: location(world, entity),
+        radius: contact_circle(world, entity)
+            .and_then(|circle| circle.radius())
+            .expect("a body contact meets is a circle"),
+        mover: mover_shape(world.resource::<ContentRegistry>(), form(world, def)),
+        bearing: bearing(world, entity),
+    }
 }
 
-/// How strongly a mover resists displacement, from its weight stat.
+/// The ground `entity` reserves as contact meets it: a fixed body standing
+/// where the reservation says, as the circle it holds; `None` while it
+/// reserves no ground, or ground held for a body that is no circle.
+///
+/// Panics if `entity` is not a simulation entity.
+pub(crate) fn reserved_body(world: &World, entity: Entity) -> Option<Body> {
+    let reservation = reservation(world, entity)?;
+    let radius = match reservation.shape(world.resource::<Map>().movement_model()) {
+        Shape::Circle { radius, .. } => radius,
+        Shape::Box(_) => return None,
+    };
+    Some(Body {
+        location: reservation.location(),
+        radius,
+        mover: mover_shape(world.resource::<ContentRegistry>(), reservation.form()),
+        bearing: Bearing::Fixed,
+    })
+}
+
+/// The circle contact meets `entity`'s own body as: its circle around its
+/// middle; `None` for a body that is no circle where it stands.
+///
+/// Panics as [`shape`] does.
+pub(crate) fn contact_circle(world: &World, entity: Entity) -> Option<Shape> {
+    match shape(world, entity) {
+        circle @ Shape::Circle { .. } => Some(circle),
+        Shape::Box(_) => None,
+    }
+}
+
+/// How strongly a mover resists a body of its rank and precedence it meets,
+/// from its weight stat.
 ///
 /// Panics if `entity` is not a simulation entity, or carries no weight stat
-/// — a continuous-model map built from map data validates that every mover
-/// defines one, and only the continuous model reads it. A map assembled
-/// directly from a grid answers for its own content.
+/// — the registry requires one on every mover.
 pub fn weight(world: &World, entity: Entity) -> FixedU64 {
     world
         .entity(entity)
@@ -1130,14 +1282,13 @@ pub fn settled(
     let form = form(world, def);
     let map = world.resource::<Map>();
     let held = map.location_clamped(middle, form.extent());
-    match (form.occupancy(), map.movement_model()) {
-        // A standing footprint holds the cells it is anchored at, so a body
-        // left between them would be drawn — and would reach — off its own
-        // cells; a cell-model mover left there would read as mid-crossing.
-        (OccupancyClass::Static, _) | (OccupancyClass::Claim, MovementModel::Cell) => {
-            held.snapped_toward(toward)
-        }
-        (OccupancyClass::Claim, MovementModel::Continuous) => held,
+    // A standing footprint holds the cells it is anchored at, so a body left
+    // between them would be drawn — and would reach — off its own cells; a
+    // cell-model mover left there would read as mid-crossing.
+    if movement_model::on_lattice(map.movement_model(), form.plane()) {
+        held.snapped_toward(toward)
+    } else {
+        held
     }
 }
 
@@ -1196,13 +1347,13 @@ pub fn standing_rect(world: &World, entity: Entity) -> CellRect {
     body::standing_rect(location(world, entity))
 }
 
-/// `entity`'s exact shape where it stands: a continuous mover's circle of
-/// its radius around its position; on the cell model, or for a body that
-/// never walks, the box of its bounds.
+/// `entity`'s exact shape where it stands: under the continuous model a
+/// body's circle of its radius around its position; on the cell model, for
+/// a static entity, or for a body measured by its cells, the box of its
+/// bounds.
 ///
 /// Panics if `entity` is not a simulation entity, is off the map (a hidden
-/// one stands nowhere), its type declares no location, or a continuous mover
-/// declares no radius.
+/// one stands nowhere), or its type declares no location.
 pub fn shape(world: &World, entity: Entity) -> Shape {
     shape_of(world, entity, location(world, entity))
 }
@@ -1233,28 +1384,25 @@ pub fn body_cells(world: &World, entity: Entity) -> Option<Vec<CellPos>> {
     if !stands_on_grid(world, entity) {
         return None;
     }
-    let shape = match (
-        world.resource::<Map>().movement_model(),
-        of(world, entity).can_move(),
-    ) {
-        (MovementModel::Continuous, true) => shape(world, entity),
-        (MovementModel::Cell, true) | (MovementModel::Cell | MovementModel::Continuous, false) => {
-            shape_at(world, entity, grid_anchor(world, entity))
-        }
+    let model = world.resource::<Map>().movement_model();
+    let shape = if movement_model::on_lattice(model, Plane::of(of(world, entity))) {
+        shape_at(world, entity, grid_anchor(world, entity))
+    } else {
+        shape(world, entity)
     };
     Some(shape.cells())
 }
 
-/// The cells a placement on the plane `occupancy` selects measures `entity`
-/// by: for a footprint on the static plane the whole cells its [`shape`]'s
-/// bounds lie over ([`Shape::cell_bounds`]); for one on the claim plane its
-/// claim, or the cells it stands across when it claims none.
+/// The cells a placement on `plane` measures `entity` by: for a footprint
+/// on the static plane the whole cells its [`shape`]'s bounds lie over
+/// ([`Shape::cell_bounds`]); for one on the claim plane its claim, or the
+/// cells it stands across when it claims none.
 ///
 /// Panics as [`shape`] and [`grid_mark`] do.
-pub fn measured_rect(world: &World, entity: Entity, occupancy: OccupancyClass) -> CellRect {
-    match occupancy {
-        OccupancyClass::Static => shape(world, entity).cell_bounds(),
-        OccupancyClass::Claim => match grid_mark(world, entity) {
+pub fn measured_rect(world: &World, entity: Entity, plane: Plane) -> CellRect {
+    match plane {
+        Plane::Static => shape(world, entity).cell_bounds(),
+        Plane::Claim => match grid_mark(world, entity) {
             Some(mark) => mark.footprint,
             None => standing_rect(world, entity),
         },
@@ -1358,6 +1506,14 @@ pub fn notice_range_serving(world: &World, entity: Entity, target: Option<Entity
     )
 }
 
+/// Whether contact moves `entity` by nothing: it never walks, is rising or is
+/// changing form on ground it reserved.
+///
+/// Panics if `entity` is not a simulation entity.
+fn fixed(world: &World, entity: Entity) -> bool {
+    rising(world, entity) || reserving(world, entity) || !of(world, entity).can_move()
+}
+
 /// Whether a weapon can serve a fight against `target`: it reaches the target's
 /// layers, or, for a bare cell (`None`), its shots are sent to a place.
 fn serves(world: &World, target: Option<Entity>) -> impl Fn(&ContentRegistry, &Weapon) -> bool {
@@ -1428,20 +1584,53 @@ fn own_rect(world: &World, entity: Entity) -> CellRect {
     }
 }
 
-/// The shape `entity` has standing at `at` (see [`shape`]).
-fn shape_of(world: &World, entity: Entity, at: Location) -> Shape {
-    match (
-        world.resource::<Map>().movement_model(),
-        of(world, entity).can_move(),
-    ) {
-        (MovementModel::Continuous, true) => Shape::Circle {
-            middle: at.middle(),
-            radius: radius(world, entity),
-        },
-        (MovementModel::Cell, true) | (MovementModel::Cell | MovementModel::Continuous, false) => {
-            Shape::Box(at.bounds())
-        }
+/// What a movable `entity` is doing as contact reads it: inert while it is
+/// not operating, whatever its stance or order; walking while it has a walk,
+/// toward where the walk aims ([`walk_aim`]), with no heading while it has no
+/// waypoint or stands on its aim; planted while it stands its ground;
+/// working while it runs an order; idle otherwise.
+///
+/// Panics if `entity` is not a simulation entity, is off the map, or is
+/// rising.
+fn state(world: &World, entity: Entity) -> State {
+    match operation(world, entity) {
+        Operation::Operating => {}
+        Operation::Disabled(_) | Operation::Stranded => return State::Inert,
+        Operation::Rising => unreachable!("a rising body is fixed"),
     }
+    if let Some(walk) = world.entity(entity).get::<MoveComponent>() {
+        let ordered = world
+            .entity(entity)
+            .get::<OrderQueueComponent>()
+            .and_then(|queue| queue.front())
+            .and_then(|entry| entry.order.move_goal());
+        let location = location(world, entity);
+        let heading = match walk_aim(world, walk, ordered, location.size()) {
+            Some(aim) => {
+                let position = location.middle();
+                Heading::toward(FixedVec2::new(
+                    aim.x.to_num::<FixedI64>() - position.x.to_num::<FixedI64>(),
+                    aim.y.to_num::<FixedI64>() - position.y.to_num::<FixedI64>(),
+                ))
+            }
+            None => Heading::Unaimed,
+        };
+        return State::Walking(heading);
+    }
+    if stands_ground(world, entity) {
+        return State::Planted;
+    }
+    if idle(world, entity) {
+        State::Idle
+    } else {
+        State::Working
+    }
+}
+
+/// The shape `entity` has standing at `at` (see [`shape`]): under the
+/// continuous model the circle its type declares, else its box.
+fn shape_of(world: &World, entity: Entity, at: Location) -> Shape {
+    form_of(world, entity).shape_at(world.resource::<Map>().movement_model(), at)
 }
 
 /// The anchor `entity` holds the grid at: on the cell model a body
@@ -1459,5 +1648,16 @@ fn grid_anchor(world: &World, entity: Entity) -> CellPos {
             .and_then(|movement| movement.path.last().copied())
             .expect("a cell-model body off its cells is crossing toward the anchor it steps to"),
         MovementModel::Cell | MovementModel::Continuous => standing.anchor(),
+    }
+}
+
+/// `precedence` as contact ranks it, its level resolved by `level`.
+fn precedence_as(
+    precedence: Precedence,
+    level: impl FnOnce(Quantity) -> FixedU64,
+) -> body::Precedence {
+    match precedence {
+        Precedence::Level(quantity) => body::Precedence::Level(level(quantity)),
+        Precedence::Absolute => body::Precedence::Absolute,
     }
 }

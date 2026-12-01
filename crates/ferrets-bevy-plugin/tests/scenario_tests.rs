@@ -18,7 +18,7 @@ use ferrets_content::{
     entity_modifiers::EntityModifiers,
     entity_stats::EntityStatId,
     entity_type_def::EntityTypeDef,
-    location::Solidity,
+    location::{Occupancy, Solidity},
     pool::{Pool, PoolInitial},
     pool_shift::PoolShift,
     registry::ContentRegistry,
@@ -293,8 +293,8 @@ fn placement_starts_pool_under_passives_it_wakes() {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(100))
@@ -361,7 +361,10 @@ const ARMY: &str = r#"
 
 /// Installs the [`ARMY`] scenario runtime, judging player 0.
 fn install_army(app: &mut App) {
-    let content = ContentView::from_registry(app.world().resource::<ContentRegistry>());
+    let content = ContentView::from_registry(
+        app.world().resource::<ContentRegistry>(),
+        app.world().resource::<Map>().movement_model(),
+    );
     let runtime = LuaEngine
         .load_scenario(ARMY, &content)
         .expect("load scenario");

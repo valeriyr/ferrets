@@ -27,6 +27,7 @@ pub mod landing;
 pub mod layer;
 pub mod location;
 pub mod morph;
+pub mod movement;
 pub mod network;
 pub mod player_buffs;
 pub mod player_stats;

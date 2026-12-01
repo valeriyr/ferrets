@@ -10,7 +10,7 @@ use ferrets_content::{
     entity_modifiers::EntityModifiers,
     entity_stats::EntityStatId,
     entity_type_def::EntityTypeDef,
-    location::Solidity,
+    location::{Occupancy, Solidity},
     pool::{Pool, PoolInitial},
     pool_def::PoolId,
     pool_shift::PoolShift,
@@ -290,8 +290,8 @@ fn rising_entity_starts_under_maximum_its_passives_leave() {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(400))
@@ -323,8 +323,8 @@ fn rising_entity_holds_pool_from_its_own_initial() {
             .with_location(
                 utils::GROUND_DOMAIN,
                 CellSize::ONE,
-                None,
                 Solidity::Solid,
+                Occupancy::Static,
                 utils::GROUND,
             )
             .with_pool(Pool::health(100))
@@ -372,8 +372,8 @@ fn risen_pools_settle_under_risen_passives_at_next_fold() {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(400))
@@ -752,8 +752,8 @@ fn register_rising_trainers(app: &mut App) {
             .with_location(
                 utils::GROUND_DOMAIN,
                 CellSize::ONE,
-                None,
                 Solidity::Solid,
+                Occupancy::Static,
                 utils::GROUND,
             )
             .with_pool(Pool::health(50))

@@ -27,6 +27,7 @@ use ferrets_network::{
 };
 use ferrets_simulation::{
     map_data::MapData,
+    movement_model::MovementModel,
     session::{
         GameSession,
         ai_hosting::AiHosting,
@@ -46,6 +47,7 @@ use ferrets_content::registry::ContentRegistry;
 
 use crate::{
     ai, map, ruleset,
+    settings::Settings,
     skirmish::CurrentSkirmish,
     states::{GameState, LobbyMode},
 };
@@ -1452,13 +1454,16 @@ pub fn start_game(world: &mut World) {
 
     // The lobby's decisions land on the stored definition: who sits in its
     // player seats, and — for a network game — the finish rule it broadcast.
+    let model = world.resource::<Settings>().movement_model;
     let mut skirmish = vacant_skirmish(
         world.resource::<LobbyConfig>(),
         world.resource::<ContentRegistry>(),
+        model,
     );
     let seated = player_slots(
         world.resource::<LobbyConfig>(),
         world.resource::<ContentRegistry>(),
+        model,
     );
     for slot in seated {
         // Composed from the map's seats in id order, so a slot's id is its index.
@@ -1554,7 +1559,7 @@ pub fn start_game(world: &mut World) {
         install_network_session(world, net);
     }
     // After the network session, so AI ownership resolves against it.
-    crate::ai::install_demo_ai(world);
+    ai::install_demo_ai(world, model);
     world
         .resource_mut::<NextState<GameState>>()
         .set(GameState::InGame);
@@ -1562,10 +1567,15 @@ pub fn start_game(world: &mut World) {
 
 /// The vacant skirmish for the lobby's chosen map: one slot per map seat —
 /// player seats free, environment seats seated — and the default finish rule.
-fn vacant_skirmish(config: &LobbyConfig, registry: &ContentRegistry) -> Skirmish {
+/// `model` is the movement model of the map played.
+fn vacant_skirmish(
+    config: &LobbyConfig,
+    registry: &ContentRegistry,
+    model: MovementModel,
+) -> Skirmish {
     Skirmish {
         slots: {
-            let (vision, detection) = ai::environment_senses(registry);
+            let (vision, detection) = ai::environment_senses(registry, model);
             player_slot::vacant_slots(&map_data(&config.map), vision, detection)
         },
         map: config.map.clone(),
@@ -1579,7 +1589,12 @@ fn vacant_skirmish(config: &LobbyConfig, registry: &ContentRegistry) -> Skirmish
 /// The session slots the lobby's rows configure; the skirmish seats them.
 /// Watching seats configure no slot at all — their humans enter the game as
 /// observers, outside its roster.
-fn player_slots(config: &LobbyConfig, registry: &ContentRegistry) -> Vec<PlayerSlot> {
+/// `model` is the movement model of the map played.
+fn player_slots(
+    config: &LobbyConfig,
+    registry: &ContentRegistry,
+    model: MovementModel,
+) -> Vec<PlayerSlot> {
     config
         .slots
         .iter()
@@ -1594,7 +1609,7 @@ fn player_slots(config: &LobbyConfig, registry: &ContentRegistry) -> Vec<PlayerS
                     // The seat carries the brain's declared vision and
                     // detection: they are what the executor resolves the AI's
                     // commands by.
-                    let (vision, detection) = ai::race_senses(view.race.id(), registry);
+                    let (vision, detection) = ai::race_senses(view.race.id(), registry, model);
                     PlayerSlot::occupied(
                         id,
                         PlayerType::Ai { vision, detection },

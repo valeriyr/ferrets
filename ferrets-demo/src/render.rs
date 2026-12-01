@@ -73,10 +73,11 @@ use ferrets_simulation::{
     events::{EventRecord, SimulationEvent, SpawnCause},
     fields::FieldGrid,
     form::Form,
+    grid_mark::Plane,
+    ground::Parting,
     impacts::{Following, PendingImpacts},
     links::{self, LinkPassengers, Membership},
     map::Map,
-    occupancy::OccupancyClass,
     order::Order,
     selection::Selection,
     session::{
@@ -259,7 +260,7 @@ struct GhostSprite {
     /// How the remembered building held the cells under it.
     solidity: Solidity,
     /// The plane the remembered building held them on.
-    class: OccupancyClass,
+    plane: Plane,
     /// The outline the remembered building is redrawn as.
     shape: GhostShape,
 }
@@ -270,12 +271,33 @@ struct GhostSprite {
 pub struct MadeOutFootprint {
     /// The layers it stands on.
     pub layers: LayerMask,
-    /// The cells it covers.
+    /// The cells it holds: a body's claim, or the cells it stands across when
+    /// it claims none; the footprint of the body ground is reserved for.
     pub rect: CellRect,
-    /// How it holds them.
-    pub solidity: Solidity,
-    /// The plane it holds them on.
-    pub class: OccupancyClass,
+    /// The cells its true shape lies over: for a body on the claim plane, and
+    /// for reserved ground, its circle's or box's whole cells, which may reach
+    /// past `rect`; `rect` itself for a footprint on the static plane.
+    pub bounds: CellRect,
+    /// What holds the cells.
+    pub holds: Holds,
+}
+
+/// What holds a footprint a placement ghost may be refused over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Holds {
+    /// A body standing there.
+    Body {
+        /// How it holds its cells.
+        solidity: Solidity,
+        /// The plane it holds them on.
+        plane: Plane,
+        /// Whether contact parts it from the body placed, as far as the
+        /// local player may tell.
+        parting: Parting,
+    },
+    /// Ground reserved for a change of form: a fixed body of its own,
+    /// holding its cells against every newcomer.
+    Reserved,
 }
 
 /// Last-seen enemy buildings, keyed by [`SimulationId`] (see [`GhostSprite`]).
@@ -290,11 +312,16 @@ impl Ghosts {
 
     /// The footprint of each remembered building.
     pub(crate) fn remembered_footprints(&self) -> impl Iterator<Item = MadeOutFootprint> + '_ {
+        // Remembered by the cells it was counted on alone.
         self.0.values().map(|ghost| MadeOutFootprint {
             layers: ghost.layers,
             rect: ghost.footprint,
-            solidity: ghost.solidity,
-            class: ghost.class,
+            bounds: ghost.footprint,
+            holds: Holds::Body {
+                solidity: ghost.solidity,
+                plane: ghost.plane,
+                parting: Parting::Stays,
+            },
         })
     }
 }
@@ -693,6 +720,13 @@ enum Shape {
     /// The burster — a swollen sac of acid in a glowing haze, three bright
     /// blisters on its back, a small head and four stubby legs.
     Burster,
+    /// Brannoch, the Ford-Keeper — a hulking moss-backed warden in a halo of
+    /// river light: broad shoulders of weathered stone, a horned head with
+    /// two glowing eyes, moss over its back and a stone maul in its fist.
+    Brannoch,
+    /// A boar — a squat bristled body with a dark ridge down its back, a
+    /// snout with two small tusks, pricked ears and a curl of a tail.
+    Boar,
 }
 
 /// Picks a shape from the entity type name. Add new types here.
@@ -736,6 +770,8 @@ fn shape_for(type_name: &str) -> Shape {
         "stilt_walker" => Shape::StiltWalker,
         "tusker" => Shape::Tusker,
         "burster" => Shape::Burster,
+        "brannoch" => Shape::Brannoch,
+        "boar" => Shape::Boar,
         "war_wagon" => Shape::WarWagon,
         "siege_works" | "factory" | "factory_aloft" | "tusker_cavern" => Shape::Octagon,
         "watch_tower" => Shape::WatchTower,
@@ -1570,6 +1606,185 @@ pub fn attach_sprites(
                             )),
                         ));
                     }
+                });
+            }
+            Shape::Brannoch => {
+                // The boss's warden, drawn front up as every walker is: a
+                // halo of river light under a hulking body of weathered
+                // stone, two great shoulders, moss over its back, a horned
+                // head with eyes that glow like the ford, and a stone maul
+                // held out in its right fist.
+                const STONE: Color = Color::srgb(0.34, 0.37, 0.36);
+                const MOSS: Color = Color::srgb(0.28, 0.46, 0.24);
+                const BONE: Color = Color::srgb(0.86, 0.82, 0.7);
+                const GLOW: Color = Color::srgb(0.45, 1.0, 0.9);
+                const HALO: Color = Color::srgba(0.3, 0.85, 0.8, 0.16);
+                entity.insert((
+                    Mesh2d(meshes.add(Ellipse::new(radius * 0.86, radius * 0.7))),
+                    MeshMaterial2d(materials.add(STONE)),
+                ));
+                entity.with_children(|parent| {
+                    // The halo, and a darker ring of the river around it.
+                    parent.spawn((
+                        Mesh2d(meshes.add(Circle::new(radius * 1.3))),
+                        MeshMaterial2d(materials.add(HALO)),
+                        Transform::from_translation(Vec3::new(0.0, 0.0, -0.3)),
+                    ));
+                    parent.spawn((
+                        Mesh2d(meshes.add(Annulus::new(radius * 1.18, radius * 1.26))),
+                        MeshMaterial2d(materials.add(GLOW.with_alpha(0.35))),
+                        Transform::from_translation(Vec3::new(0.0, 0.0, -0.25)),
+                    ));
+                    // Shoulders of stone, lighter at their crowns.
+                    for side in [-1.0_f32, 1.0] {
+                        parent.spawn((
+                            Mesh2d(meshes.add(Circle::new(radius * 0.36))),
+                            MeshMaterial2d(materials.add(STONE.lighter(0.08))),
+                            Transform::from_translation(Vec3::new(
+                                side * radius * 0.68,
+                                radius * 0.18,
+                                0.1,
+                            )),
+                        ));
+                        parent.spawn((
+                            Mesh2d(meshes.add(Circle::new(radius * 0.16))),
+                            MeshMaterial2d(materials.add(STONE.lighter(0.2))),
+                            Transform::from_translation(Vec3::new(
+                                side * radius * 0.72,
+                                radius * 0.24,
+                                0.15,
+                            )),
+                        ));
+                    }
+                    // Moss over the back.
+                    for (lane, lift, patch) in [
+                        (0.0, -0.3, 0.34),
+                        (-0.38, -0.12, 0.2),
+                        (0.36, -0.45, 0.18),
+                        (0.2, 0.02, 0.14),
+                    ] {
+                        parent.spawn((
+                            Mesh2d(meshes.add(Circle::new(radius * patch))),
+                            MeshMaterial2d(materials.add(MOSS)),
+                            Transform::from_translation(Vec3::new(
+                                radius * lane,
+                                radius * lift,
+                                0.12,
+                            )),
+                        ));
+                    }
+                    // The maul: a haft out of the right fist, a block of stone
+                    // at its end.
+                    parent.spawn((
+                        Sprite::from_color(
+                            Color::srgb(0.36, 0.26, 0.16),
+                            Vec2::new(radius * 0.12, radius * 0.9),
+                        ),
+                        Transform::from_translation(Vec3::new(radius * 0.9, radius * 0.55, 0.2))
+                            .with_rotation(Quat::from_rotation_z(-0.25)),
+                    ));
+                    parent.spawn((
+                        Sprite::from_color(
+                            STONE.darker(0.12),
+                            Vec2::new(radius * 0.42, radius * 0.3),
+                        ),
+                        Transform::from_translation(Vec3::new(radius * 1.02, radius * 0.98, 0.25))
+                            .with_rotation(Quat::from_rotation_z(-0.25)),
+                    ));
+                    // The head, its horns sweeping up and out, and its eyes.
+                    parent.spawn((
+                        Mesh2d(meshes.add(Circle::new(radius * 0.3))),
+                        MeshMaterial2d(materials.add(STONE.darker(0.18))),
+                        Transform::from_translation(Vec3::new(0.0, radius * 0.56, 0.3)),
+                    ));
+                    for side in [-1.0_f32, 1.0] {
+                        parent.spawn((
+                            Sprite::from_color(BONE, Vec2::new(radius * 0.1, radius * 0.5)),
+                            Transform::from_translation(Vec3::new(
+                                side * radius * 0.3,
+                                radius * 0.82,
+                                0.35,
+                            ))
+                            .with_rotation(Quat::from_rotation_z(-side * 0.7)),
+                        ));
+                        parent.spawn((
+                            Mesh2d(meshes.add(Circle::new(radius * 0.06))),
+                            MeshMaterial2d(materials.add(GLOW)),
+                            Transform::from_translation(Vec3::new(
+                                side * radius * 0.11,
+                                radius * 0.64,
+                                0.4,
+                            )),
+                        ));
+                    }
+                });
+            }
+            Shape::Boar => {
+                // A squat bristled body drawn front up: a darker ridge of
+                // bristles down its back, pricked ears, a snout with two
+                // small pale tusks and a curl of a tail behind.
+                let body = color.darker(0.3);
+                entity.insert((
+                    Mesh2d(meshes.add(Ellipse::new(radius * 0.62, radius * 0.88))),
+                    MeshMaterial2d(materials.add(body)),
+                ));
+                entity.with_children(|parent| {
+                    parent.spawn((
+                        Sprite::from_color(
+                            body.darker(0.3),
+                            Vec2::new(radius * 0.16, radius * 1.1),
+                        ),
+                        Transform::from_translation(Vec3::new(0.0, -radius * 0.1, 0.1)),
+                    ));
+                    for side in [-1.0_f32, 1.0] {
+                        parent.spawn((
+                            Mesh2d(meshes.add(Triangle2d::new(
+                                Vec2::new(0.0, radius * 0.2),
+                                Vec2::new(-radius * 0.1, -radius * 0.05),
+                                Vec2::new(radius * 0.1, -radius * 0.05),
+                            ))),
+                            MeshMaterial2d(materials.add(body.darker(0.2))),
+                            Transform::from_translation(Vec3::new(
+                                side * radius * 0.3,
+                                radius * 0.62,
+                                0.1,
+                            ))
+                            .with_rotation(Quat::from_rotation_z(-side * 0.4)),
+                        ));
+                    }
+                    parent.spawn((
+                        Mesh2d(meshes.add(Ellipse::new(radius * 0.24, radius * 0.18))),
+                        MeshMaterial2d(materials.add(body.lighter(0.18))),
+                        Transform::from_translation(Vec3::new(0.0, radius * 0.86, 0.15)),
+                    ));
+                    for side in [-1.0_f32, 1.0] {
+                        parent.spawn((
+                            Mesh2d(meshes.add(Circle::new(radius * 0.045))),
+                            MeshMaterial2d(materials.add(body.darker(0.45))),
+                            Transform::from_translation(Vec3::new(
+                                side * radius * 0.08,
+                                radius * 0.9,
+                                0.2,
+                            )),
+                        ));
+                        parent.spawn((
+                            Sprite::from_color(
+                                color.lighter(0.55),
+                                Vec2::new(radius * 0.06, radius * 0.22),
+                            ),
+                            Transform::from_translation(Vec3::new(
+                                side * radius * 0.2,
+                                radius * 0.82,
+                                0.2,
+                            ))
+                            .with_rotation(Quat::from_rotation_z(side * 0.5)),
+                        ));
+                    }
+                    parent.spawn((
+                        Mesh2d(meshes.add(Annulus::new(radius * 0.06, radius * 0.1))),
+                        MeshMaterial2d(materials.add(body.darker(0.2))),
+                        Transform::from_translation(Vec3::new(0.0, -radius * 0.92, 0.05)),
+                    ));
                 });
             }
             Shape::Wraith => {
@@ -3426,7 +3641,7 @@ pub fn draw_ghosts(
                     look: map.location_clamped(location.position, size).footprint(),
                     layers: form.occupies(),
                     solidity: form.solidity(),
-                    class: form.occupancy(),
+                    plane: form.plane(),
                     shape: ghost_shape(info.type_name(), size),
                 },
             );
@@ -3500,6 +3715,8 @@ fn ghost_shape(type_name: &str, size: CellSize) -> GhostShape {
         | Shape::Stalker
         | Shape::Tusker
         | Shape::Burster
+        | Shape::Brannoch
+        | Shape::Boar
         | Shape::Observer
         | Shape::Arbiter => GhostShape::Circle { circumradius },
         // Everything else is ghosted by its footprint: the shapes that are

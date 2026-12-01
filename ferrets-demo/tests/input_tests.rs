@@ -8,12 +8,14 @@ use ferrets_content::{
     coverage::Coverage,
     field::FieldPlacement,
     location::Solidity,
+    movement::MovementDef,
     registry::ContentRegistry,
     relation::{Relation, Relations},
+    skills::{EntityCastEffect, SkillCaster, SummonArrival},
 };
 use ferrets_demo::{
     input,
-    render::{MadeOutFootprint, Sighted},
+    render::{Holds, MadeOutFootprint, Sighted},
 };
 use ferrets_geometry::{cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize};
 use ferrets_simulation::{
@@ -22,6 +24,7 @@ use ferrets_simulation::{
         attached::AttachedComponent,
         entity_info::EntityInfoComponent,
         location::LocationComponent,
+        morph::MorphComponent,
         owner::OwnerComponent,
         rally::{RallyPointComponent, RallyTarget},
         rise::RisingComponent,
@@ -29,9 +32,10 @@ use ferrets_simulation::{
         warp::WarpComponent,
     },
     fields::{self, FieldGrid},
+    grid_mark::Plane,
+    ground::{Parting, Posture},
     map::Map,
     movement_model::MovementModel,
-    occupancy::OccupancyClass,
     resources::PlayerResources,
     selection::Selection,
     session::GameSession,
@@ -92,6 +96,231 @@ fn ghost_refuses_ground_held_by_what_side_makes_out_and_reveals_nothing_else() {
         ),
         "the ghost refuses what claims its cells"
     );
+}
+
+#[test]
+fn ghost_refuses_ground_reserved_for_change_side_makes_out() {
+    // A gryphon aloft on (30..=31, 30..=31) lands as a gryphon on the ground,
+    // reserving the same 2×2 there for the twenty ticks it takes. A farm, and
+    // a corpse claiming no cells, are refused on the reserved ground while
+    // the side makes the gryphon out, and fit where it does not.
+    let mut app = utils::demo_map_app(MovementModel::Continuous);
+    let (gryphon, gryphon_id) = utils::create_entity(
+        app.world_mut(),
+        "gryphon_aloft",
+        utils::cell(30, 30),
+        Some(0),
+    )
+    .expect("the demo content defines a gryphon aloft");
+    utils::select(&mut app, gryphon_id, SelectMode::Replace);
+    utils::push_command(
+        &mut app,
+        PlayerCommand::Morph {
+            type_name: "gryphon".to_string(),
+            flush: true,
+        },
+    );
+    utils::run_ticks(&mut app, utils::APPLY + 2);
+    assert!(
+        app.world()
+            .get::<MorphComponent>(gryphon)
+            .and_then(MorphComponent::as_under_way)
+            .is_some_and(|under_way| under_way.reservation.is_some()),
+        "the landing reserves its ground"
+    );
+
+    for name in ["farm", "corpse"] {
+        assert!(
+            !fits(&app, name, CellPos::new(30, 30), &[gryphon]),
+            "{name}"
+        );
+        assert!(fits(&app, name, CellPos::new(30, 30), &[]), "{name}");
+    }
+}
+
+#[test]
+fn ghost_measures_reserved_ground_off_lattice_by_its_circle() {
+    // A gryphon aloft moved to (31.3, 31) lands there, reserving the 2×2 from
+    // round(30.3) = 30 and round(30) = 30, its circle of radius 1 reaching
+    // 32.3, into column 32. The ghost makes out the reservation by those
+    // cells and the cells its circle lies over, and a grunt arriving fixed is
+    // refused on the overhang at (32, 31), and fits a column further.
+    let mut app = utils::demo_map_app(MovementModel::Continuous);
+    let (gryphon, gryphon_id) = utils::create_entity(
+        app.world_mut(),
+        "gryphon_aloft",
+        utils::cell(30, 30),
+        Some(0),
+    )
+    .expect("the demo content defines a gryphon aloft");
+    utils::select(&mut app, gryphon_id, SelectMode::Replace);
+    utils::push_command(
+        &mut app,
+        PlayerCommand::Move {
+            target: utils::point("31.3", "31"),
+            flush: true,
+        },
+    );
+    utils::run_ticks(&mut app, utils::APPLY + 4);
+    assert_eq!(
+        utils::position_of(app.world_mut(), gryphon),
+        utils::point("31.3", "31")
+    );
+    utils::push_command(
+        &mut app,
+        PlayerCommand::Morph {
+            type_name: "gryphon".to_string(),
+            flush: true,
+        },
+    );
+    utils::run_ticks(&mut app, utils::APPLY + 2);
+
+    let world = app.world();
+    let seen = Sighted(Sighting::Seen);
+    let footprints = input::made_out_footprints(
+        world.resource::<ContentRegistry>(),
+        world.resource::<Map>(),
+        &input::Yielders::default(),
+        std::iter::once((
+            world
+                .get::<EntityInfoComponent>(gryphon)
+                .expect("a placed entity"),
+            world
+                .get::<LocationComponent>(gryphon)
+                .expect("a placed entity"),
+            &Visibility::Visible,
+            Some(&seen),
+            world.get::<AttachedComponent>(gryphon),
+            world.get::<MorphComponent>(gryphon),
+        )),
+    );
+    let reserved = footprints
+        .iter()
+        .find(|footprint| footprint.holds == Holds::Reserved)
+        .expect("the landing reserves its ground");
+    assert_eq!(
+        reserved.rect,
+        CellRect::new(CellPos::new(30, 30), CellSize::new(2, 2))
+    );
+    assert_eq!(
+        reserved.bounds,
+        CellRect::new(CellPos::new(30, 30), CellSize::new(3, 2))
+    );
+    assert!(!fits(&app, "grunt", CellPos::new(32, 31), &[gryphon]));
+    assert!(fits(&app, "grunt", CellPos::new(33, 31), &[gryphon]));
+}
+
+#[test]
+fn ghost_measures_body_by_its_shape_where_placement_does() {
+    // A body claiming (25, 25) whose circle lies over (24, 25) as well. A
+    // grunt on (24, 25), arriving fixed or at rest, is refused there by a
+    // body contact would not part from it as the placement may — a fixed
+    // one, an enemy, one it may not clear — and not by one that parts; so is a
+    // 2×2 sieged tank on (23..=24, 24..=25), by the overhang alone. A farm on
+    // the same cells, a footprint on the static plane, measures every body by
+    // its shape.
+    let app = utils::demo_map_app(MovementModel::Continuous);
+    let registry = app.world().resource::<ContentRegistry>();
+    let def = |name: &str| {
+        registry
+            .entity(name)
+            .expect("the demo content defines the type")
+    };
+    let layers = def("grunt").location.expect("a grunt stands").occupies();
+    let body = |parting| MadeOutFootprint {
+        layers,
+        rect: CellRect::new(CellPos::new(25, 25), CellSize::ONE),
+        bounds: CellRect::new(CellPos::new(24, 25), CellSize::new(2, 1)),
+        holds: Holds::Body {
+            solidity: Solidity::Solid,
+            plane: Plane::Claim,
+            parting,
+        },
+    };
+    let parting = body(Parting::Parts);
+    let staying = body(Parting::Stays);
+    let grunt_fits = |footprint, posture| {
+        view_arriving(&app, &[footprint], posture, |view| {
+            view.fits(def("grunt"), CellPos::new(24, 25))
+        })
+    };
+
+    assert!(!grunt_fits(staying, Posture::Fixed));
+    assert!(grunt_fits(parting, Posture::Fixed));
+    assert!(!grunt_fits(staying, Posture::Resting));
+    assert!(grunt_fits(parting, Posture::Resting));
+    assert!(!view_arriving(&app, &[staying], Posture::Resting, |view| {
+        view.fits(def("siege_tank"), CellPos::new(23, 24))
+    }));
+    assert!(!view_over(&app, &[parting], |view| view
+        .fits(def("farm"), CellPos::new(23, 24))));
+}
+
+#[test]
+fn ghost_measures_reserved_ground_by_its_shape_where_placement_does() {
+    // Ground reserved on (25, 25) whose circle lies over (24, 25) as well. A
+    // grunt arriving fixed on (24, 25) is refused there — the two fixed bodies
+    // never part — and one arriving at rest is not, contact moving it off; a
+    // 2×2 sieged tank on (23..=24, 24..=25), which never walks, arrives fixed
+    // whatever the posture, refused there by the overhang alone.
+    let app = utils::demo_map_app(MovementModel::Continuous);
+    let registry = app.world().resource::<ContentRegistry>();
+    let grunt = registry
+        .entity("grunt")
+        .expect("the demo content defines the type");
+    let reserved = MadeOutFootprint {
+        layers: grunt.location.expect("a grunt stands").occupies(),
+        rect: CellRect::new(CellPos::new(25, 25), CellSize::ONE),
+        bounds: CellRect::new(CellPos::new(24, 25), CellSize::new(2, 1)),
+        holds: Holds::Reserved,
+    };
+    let grunt_fits = |posture| {
+        view_arriving(&app, &[reserved], posture, |view| {
+            view.fits(grunt, CellPos::new(24, 25))
+        })
+    };
+
+    assert!(!grunt_fits(Posture::Fixed));
+    assert!(grunt_fits(Posture::Resting));
+    let tank = registry
+        .entity("siege_tank")
+        .expect("the demo content defines the type");
+    assert!(!view_arriving(
+        &app,
+        &[reserved],
+        Posture::Resting,
+        |view| { view.fits(tank, CellPos::new(23, 24)) }
+    ));
+}
+
+#[test]
+fn ghost_measures_crossing_body_by_every_cell_it_spans_on_cell_model() {
+    // On the cell model a body crossing from (25, 25) to (24, 25) spans both
+    // cells, and contact parts no bodies: a grunt arriving at rest on
+    // (24, 25) is refused there even by a body it may clear, as placement
+    // refuses it.
+    let app = utils::demo_map_app(MovementModel::Cell);
+    let registry = app.world().resource::<ContentRegistry>();
+    let grunt = registry
+        .entity("grunt")
+        .expect("the demo content defines the type");
+    let crossing = MadeOutFootprint {
+        layers: grunt.location.expect("a grunt stands").occupies(),
+        rect: CellRect::new(CellPos::new(25, 25), CellSize::ONE),
+        bounds: CellRect::new(CellPos::new(24, 25), CellSize::new(2, 1)),
+        holds: Holds::Body {
+            solidity: Solidity::Solid,
+            plane: Plane::Claim,
+            parting: Parting::Parts,
+        },
+    };
+
+    assert!(!view_arriving(
+        &app,
+        &[crossing],
+        Posture::Resting,
+        |view| { view.fits(grunt, CellPos::new(24, 25)) }
+    ));
 }
 
 #[test]
@@ -196,7 +425,8 @@ fn ghost_is_blocked_only_by_what_side_makes_out() {
         let made_out = input::made_out_footprints(
             registry,
             app.world().resource::<Map>(),
-            [(info, location, &visibility, Some(sighted), None)].into_iter(),
+            &input::Yielders::default(),
+            [(info, location, &visibility, Some(sighted), None, None)].into_iter(),
         );
         assert_eq!(
             view_over(&app, &made_out, |view| view.fits(def, CellPos::new(25, 25))),
@@ -247,11 +477,16 @@ fn ghost_of_solid_static_body_is_refused_over_mover_claiming_no_cells() {
             .expect("the demo content defines the type")
     };
     let layers = def("grunt").location.expect("a grunt stands").occupies();
+    let cell = CellRect::new(CellPos::new(25, 25), CellSize::ONE);
     let wisp = MadeOutFootprint {
         layers,
-        rect: CellRect::new(CellPos::new(25, 25), CellSize::ONE),
-        solidity: Solidity::Passable,
-        class: OccupancyClass::Claim,
+        rect: cell,
+        bounds: cell,
+        holds: Holds::Body {
+            solidity: Solidity::Passable,
+            plane: Plane::Claim,
+            parting: Parting::Stays,
+        },
     };
 
     assert!(!view_over(&app, &[wisp], |view| view
@@ -393,10 +628,11 @@ fn builder_gets_out_of_way_when_it_walks_or_leaves_grid() {
 
 #[test]
 fn ghost_reads_cells_of_units_making_way_as_free() {
-    // While a building is being placed, the local player's own idle grunt and
-    // its grunt walking off are noted as clearing the ground, and the ghost
-    // reads their cells as free; an enemy's grunt and an own grunt standing
-    // its ground are not.
+    // While a building, a warp-in or a summon is being placed, the local
+    // player's own idle grunt and its grunt walking off are noted as clearing
+    // the ground, and the ghost reads their cells as free; an enemy's grunt
+    // and an own grunt standing its ground are not. Nothing is noted while
+    // another order is armed, and on the cell model contact parts no one.
     let mut app = utils::demo_map_app(MovementModel::Cell);
     app.init_resource::<input::InputMode>()
         .init_resource::<input::Yielders>();
@@ -427,20 +663,44 @@ fn ghost_reads_cells_of_units_making_way_as_free() {
     );
     utils::run_ticks(&mut app, utils::APPLY + 1);
 
-    let noted = |app: &mut App| {
+    let raise_burrow = app
+        .world()
+        .resource::<ContentRegistry>()
+        .skill("raise_burrow")
+        .expect("the demo content defines the skill");
+    let mut noted = |mode: input::InputMode| {
+        *app.world_mut().resource_mut::<input::InputMode>() = mode;
         app.world_mut()
             .run_system_once(input::note_yielding)
             .expect("the noting runs");
-        app.world().resource::<input::Yielders>().0.clone()
+        let yielders = app.world().resource::<input::Yielders>();
+        (yielders.clearing.clone(), yielders.parting.clone())
     };
-    assert!(
-        noted(&mut app).is_empty(),
-        "nothing is noted outside placing"
+    let none = (vec![], vec![]);
+    let noted_clearing = (vec![idle, walking], vec![]);
+    assert_eq!(noted(input::InputMode::Normal), none);
+    assert_eq!(
+        noted(input::InputMode::Targeting(input::TargetedOrder::Attack)),
+        none
     );
-    *app.world_mut().resource_mut::<input::InputMode>() =
-        input::InputMode::PlacingBuild("farm".to_string());
-    let yielders = input::Yielders(noted(&mut app));
-    assert_eq!(yielders.0, vec![idle, walking]);
+    assert_eq!(
+        noted(input::InputMode::PlacingWarp("grunt".to_string())),
+        noted_clearing
+    );
+    assert_eq!(
+        noted(input::InputMode::Targeting(input::TargetedOrder::Skill(
+            raise_burrow
+        ))),
+        noted_clearing
+    );
+    assert_eq!(
+        noted(input::InputMode::PlacingBuild("farm".to_string())),
+        noted_clearing
+    );
+    let yielders = input::Yielders {
+        clearing: noted_clearing.0,
+        parting: noted_clearing.1,
+    };
 
     let world = app.world_mut();
     let registry = world.resource::<ContentRegistry>();
@@ -450,6 +710,123 @@ fn ghost_reads_cells_of_units_making_way_as_free() {
     assert!(ignores(walking));
     assert!(!ignores(standing));
     assert!(!ignores(enemy));
+}
+
+#[test]
+fn ghost_notes_own_bodies_contact_parts_from_warp_in() {
+    // On the continuous model a grunt warped in arrives fixed: contact parts
+    // it from the local player's own idle grunt and its grunt walking off,
+    // which it may clear, and from no grunt standing its ground nor any
+    // enemy's.
+    let mut app = utils::demo_map_app(MovementModel::Continuous);
+    app.init_resource::<input::InputMode>()
+        .init_resource::<input::Yielders>();
+    let (_, idle) =
+        utils::create_entity(app.world_mut(), "grunt", utils::cell(25, 25), Some(0)).unwrap();
+    let (_, enemy) =
+        utils::create_entity(app.world_mut(), "grunt", utils::cell(45, 25), Some(1)).unwrap();
+    let (_, standing) =
+        utils::create_entity(app.world_mut(), "grunt", utils::cell(29, 25), Some(0)).unwrap();
+    let (_, walking) =
+        utils::create_entity(app.world_mut(), "grunt", utils::cell(25, 29), Some(0)).unwrap();
+    utils::select(&mut app, standing, SelectMode::Replace);
+    utils::push_command(
+        &mut app,
+        PlayerCommand::SetStance {
+            stance: Stance::StandGround,
+        },
+    );
+    utils::select(&mut app, walking, SelectMode::Replace);
+    utils::push_command(
+        &mut app,
+        PlayerCommand::Move {
+            target: utils::pos(25, 40),
+            flush: true,
+        },
+    );
+    utils::run_ticks(&mut app, utils::APPLY + 1);
+
+    *app.world_mut().resource_mut::<input::InputMode>() =
+        input::InputMode::PlacingWarp("grunt".to_string());
+    app.world_mut()
+        .run_system_once(input::note_yielding)
+        .expect("the noting runs");
+
+    let parting = &app.world().resource::<input::Yielders>().parting;
+    assert_eq!(*parting, vec![idle, walking]);
+    assert!(!parting.contains(&standing));
+    assert!(!parting.contains(&enemy));
+}
+
+#[test]
+fn ghost_notes_bodies_contact_parts_from_summon_arriving_at_rest() {
+    // On the continuous model a loner — a grunt jostling enemies alone — is
+    // summoned standing, so it arrives at rest. Contact parts it from the
+    // local player's own idle grunt, which may push it, and from an own grunt
+    // standing its ground, which it gives way to; never from an own idle
+    // loner, the two meeting neither way, both at rest.
+    let mut app = utils::demo_map_app(MovementModel::Continuous);
+    app.init_resource::<input::InputMode>()
+        .init_resource::<input::Yielders>();
+    let call_loner = {
+        let mut registry = app.world_mut().resource_mut::<ContentRegistry>();
+        let mut loner = registry
+            .entity("grunt")
+            .expect("the demo content defines a grunt")
+            .clone();
+        loner.name = "loner".to_string();
+        loner.movement = loner
+            .movement
+            .map(|movement| MovementDef::new(movement.precedence(), Relation::Enemy.into()));
+        registry.register(loner);
+        let loner = registry.type_id("loner").expect("the loner is registered");
+        let raise_burrow = registry
+            .skill("raise_burrow")
+            .expect("the demo content defines the skill");
+        let mut skill = registry
+            .skill_def(raise_burrow)
+            .expect("the skill is defined")
+            .clone();
+        let SkillCaster::Entity {
+            effect:
+                EntityCastEffect::Summon {
+                    entity_type,
+                    arrives,
+                    ..
+                },
+            ..
+        } = &mut skill.caster
+        else {
+            panic!("raising a burrow summons it");
+        };
+        *entity_type = loner;
+        *arrives = SummonArrival::Standing;
+        registry.register_skill("call_loner", skill)
+    };
+    let (_, idle) =
+        utils::create_entity(app.world_mut(), "grunt", utils::cell(25, 25), Some(0)).unwrap();
+    let (_, standing) =
+        utils::create_entity(app.world_mut(), "grunt", utils::cell(29, 25), Some(0)).unwrap();
+    let (_, loner) =
+        utils::create_entity(app.world_mut(), "loner", utils::cell(25, 29), Some(0)).unwrap();
+    utils::select(&mut app, standing, SelectMode::Replace);
+    utils::push_command(
+        &mut app,
+        PlayerCommand::SetStance {
+            stance: Stance::StandGround,
+        },
+    );
+    utils::run_ticks(&mut app, utils::APPLY + 1);
+
+    *app.world_mut().resource_mut::<input::InputMode>() =
+        input::InputMode::Targeting(input::TargetedOrder::Skill(call_loner));
+    app.world_mut()
+        .run_system_once(input::note_yielding)
+        .expect("the noting runs");
+
+    let parting = &app.world().resource::<input::Yielders>().parting;
+    assert_eq!(*parting, vec![idle, standing]);
+    assert!(!parting.contains(&loner));
 }
 
 //
@@ -784,9 +1161,15 @@ fn with_view<R>(app: &App, made_out: &[Entity], judge: impl FnOnce(&input::Ghost
             &Visibility::Visible,
             Some(&seen),
             world.get::<AttachedComponent>(entity),
+            world.get::<MorphComponent>(entity),
         )
     });
-    let footprints = input::made_out_footprints(registry, world.resource::<Map>(), entities);
+    let footprints = input::made_out_footprints(
+        registry,
+        world.resource::<Map>(),
+        &input::Yielders::default(),
+        entities,
+    );
     view_over(app, &footprints, judge)
 }
 
@@ -795,6 +1178,17 @@ fn with_view<R>(app: &App, made_out: &[Entity], judge: impl FnOnce(&input::Ghost
 fn view_over<R>(
     app: &App,
     made_out: &[MadeOutFootprint],
+    judge: impl FnOnce(&input::GhostView) -> R,
+) -> R {
+    view_arriving(app, made_out, Posture::Fixed, judge)
+}
+
+/// What `judge` answers of player 0's placement ghost view of a body arriving
+/// in `posture`, `made_out` the only footprints it makes out.
+fn view_arriving<R>(
+    app: &App,
+    made_out: &[MadeOutFootprint],
+    posture: Posture,
     judge: impl FnOnce(&input::GhostView) -> R,
 ) -> R {
     let world = app.world();
@@ -807,6 +1201,7 @@ fn view_over<R>(
         session: world.resource::<GameSession>(),
         player: 0,
         made_out,
+        posture,
     })
 }
 

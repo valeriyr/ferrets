@@ -26,11 +26,12 @@ use ferrets_content::{
     field::{Emission, FieldDecay, FieldDef, FieldGrowth, FieldId, FieldSourceDef},
     kinds::Kinds,
     layer::LayerLevel,
-    location::Solidity,
+    location::{Occupancy, Outline, Solidity},
     morph::{
         MorphCancel, MorphCourse, MorphInterrupted, MorphPlacement, MorphReason, MorphTransition,
         PoolCarry, RevertCarry, ViaInterrupted,
     },
+    movement::{MovementDef, Precedence},
     player_buffs::PlayerBuffDef,
     pool::{Pool, PoolInitial},
     pool_def::{PoolId, PoolRole},
@@ -57,7 +58,9 @@ use ferrets_content::{
     turret::{TurretDef, TurretFire, TurretMount, TurretStats, WeaponConduct},
     work::{Attachment, BerthStance, CrewLimit, WorkPresence},
 };
-use ferrets_geometry::{cell_pos::CellPos, cell_size::CellSize, projection::Projection};
+use ferrets_geometry::{
+    cell_pos::CellPos, cell_size::CellSize, location::Location, projection::Projection,
+};
 
 use ferrets_math::{
     FixedI64, FixedU64, facing::Facing, fixed_uvec2::FixedUVec2, fixed_vec2::FixedVec2,
@@ -96,8 +99,8 @@ use ferrets_simulation::{
     entity_index::EntityIndex,
     events::{DeathCause, EventRecord, SimulationEvent},
     fields::FieldGrid,
-    form::Form,
     game_loop::buffs::{self, Bearing},
+    ground::{Lands, Newcomer, Posture},
     input::{InputFrames, PlayerFrame},
     map::Map,
     map_data::MapData,
@@ -190,8 +193,8 @@ pub fn in_domain(def: EntityTypeDef, domain: DomainId) -> EntityTypeDef {
     def.with_location(
         domain,
         location.size(),
-        location.radius(),
         location.solidity(),
+        location.occupancy(),
         location.occupies(),
     )
 }
@@ -266,11 +269,14 @@ pub fn walker(name: &str, domain: DomainId) -> EntityTypeDef {
         .with_location(
             domain,
             CellSize::ONE,
-            Some(fixed("0.5")),
             Solidity::Solid,
+            Occupancy::Claim(Outline::Circle {
+                radius: fixed("0.5"),
+            }),
             domain_layer(domain),
         )
         .with_movement(
+            movement(),
             fixed("0.5"),
             FixedU64::ONE,
             FixedU64::from_num(360),
@@ -648,11 +654,14 @@ pub fn selection_app() -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -665,7 +674,13 @@ pub fn selection_app() -> App {
         );
         registry.register(
             EntityTypeDef::new("critter")
-                .with_location(GROUND_DOMAIN, CellSize::ONE, None, Solidity::Solid, GROUND)
+                .with_location(
+                    GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    GROUND,
+                )
                 .with_pool(Pool::health(1))
                 .with_dying(1, []),
         );
@@ -674,8 +689,8 @@ pub fn selection_app() -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::new(2, 2),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     GROUND,
                 )
                 .with_pool(Pool::health(100))
@@ -686,8 +701,8 @@ pub fn selection_app() -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::new(2, 2),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     GROUND,
                 )
                 .with_pool(Pool::health(100))
@@ -710,11 +725,14 @@ pub fn cell_crowd_app() -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -728,11 +746,14 @@ pub fn cell_crowd_app() -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::new(2, 2),
-                    Some(FixedU64::ONE),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: FixedU64::ONE,
+                    }),
                     GROUND,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.3"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -773,11 +794,14 @@ pub fn morph_app_for(slots: Vec<PlayerSlot>, model: MovementModel) -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -879,7 +903,13 @@ pub fn morph_app_for(slots: Vec<PlayerSlot>, model: MovementModel) -> App {
         );
         registry.register(
             EntityTypeDef::new("chrysalis")
-                .with_location(GROUND_DOMAIN, CellSize::ONE, None, Solidity::Solid, GROUND)
+                .with_location(
+                    GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    GROUND,
+                )
                 .with_pool(Pool::health(60))
                 .with_dying(2, []),
         );
@@ -888,11 +918,14 @@ pub fn morph_app_for(slots: Vec<PlayerSlot>, model: MovementModel) -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::new(3, 3),
-                    Some(FixedU64::ONE),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: FixedU64::ONE,
+                    }),
                     GROUND,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.3"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -906,11 +939,14 @@ pub fn morph_app_for(slots: Vec<PlayerSlot>, model: MovementModel) -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::new(3, 3),
-                    Some(FixedU64::ONE),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: FixedU64::ONE,
+                    }),
                     GROUND,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.3"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -924,11 +960,14 @@ pub fn morph_app_for(slots: Vec<PlayerSlot>, model: MovementModel) -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::new(3, 3),
-                    Some(fixed("1.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("1.5"),
+                    }),
                     GROUND,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.3"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -942,8 +981,8 @@ pub fn morph_app_for(slots: Vec<PlayerSlot>, model: MovementModel) -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::new(3, 3),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     GROUND,
                 )
                 .with_pool(Pool::health(100))
@@ -954,11 +993,14 @@ pub fn morph_app_for(slots: Vec<PlayerSlot>, model: MovementModel) -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::new(2, 2),
-                    Some(FixedU64::ONE),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: FixedU64::ONE,
+                    }),
                     GROUND,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.3"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -972,11 +1014,14 @@ pub fn morph_app_for(slots: Vec<PlayerSlot>, model: MovementModel) -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -990,11 +1035,14 @@ pub fn morph_app_for(slots: Vec<PlayerSlot>, model: MovementModel) -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -1017,8 +1065,8 @@ pub fn morph_app_for(slots: Vec<PlayerSlot>, model: MovementModel) -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::new(2, 2),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     GROUND,
                 )
                 .with_pool(Pool::health(100))
@@ -1045,11 +1093,14 @@ pub fn morph_app_for(slots: Vec<PlayerSlot>, model: MovementModel) -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::new(2, 2),
-                    Some(FixedU64::ONE),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: FixedU64::ONE,
+                    }),
                     GROUND,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.3"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -1068,6 +1119,22 @@ pub fn morph_app_for(slots: Vec<PlayerSlot>, model: MovementModel) -> App {
                     Vec::new(),
                     [(PoolId::HEALTH, PoolCarry::Shift(PoolShift::Share))],
                 )]),
+        );
+        // Never walks, met by contact as a circle reaching past its one cell
+        // on the claim plane.
+        registry.register(
+            EntityTypeDef::new("stake")
+                .with_location(
+                    GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
+                    GROUND,
+                )
+                .with_pool(Pool::health(50))
+                .with_dying(2, []),
         );
     }
     app.world_mut().resource::<ContentRegistry>().validate();
@@ -1099,8 +1166,8 @@ fn brood_building(name: &str) -> EntityTypeDef {
         .with_location(
             GROUND_DOMAIN,
             CellSize::new(3, 3),
-            None,
             Solidity::Solid,
+            Occupancy::Static,
             GROUND,
         )
         .with_pool(Pool::health(300))
@@ -1115,11 +1182,14 @@ fn brood_mover(name: &str, max_health: u32) -> EntityTypeDef {
         .with_location(
             GROUND_DOMAIN,
             CellSize::ONE,
-            Some(fixed("0.5")),
             Solidity::Solid,
+            Occupancy::Claim(Outline::Circle {
+                radius: fixed("0.5"),
+            }),
             GROUND,
         )
         .with_movement(
+            movement(),
             fixed("0.5"),
             FixedU64::ONE,
             FixedU64::from_num(360),
@@ -1252,8 +1322,8 @@ pub fn brood_app_for(slots: Vec<PlayerSlot>, model: MovementModel) -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::new(3, 3),
-                    None,
                     Solidity::Underfoot,
+                    Occupancy::Static,
                     GROUND,
                 )
                 .with_berths(brood_berths(4)),
@@ -1375,8 +1445,8 @@ pub fn brood_app_for(slots: Vec<PlayerSlot>, model: MovementModel) -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Passable,
+                    Occupancy::Static,
                     GROUND,
                 )
                 .with_pool(Pool::health(25))
@@ -1404,8 +1474,8 @@ pub fn brood_app_for(slots: Vec<PlayerSlot>, model: MovementModel) -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Passable,
+                    Occupancy::Static,
                     GROUND,
                 )
                 .with_pool(Pool::health(25))
@@ -1522,11 +1592,14 @@ pub fn brood_app_for(slots: Vec<PlayerSlot>, model: MovementModel) -> App {
                     .with_location(
                         GROUND_DOMAIN,
                         CellSize::new(3, 3),
-                        Some(FixedU64::ONE),
                         Solidity::Solid,
+                        Occupancy::Claim(Outline::Circle {
+                            radius: FixedU64::ONE,
+                        }),
                         GROUND,
                     )
                     .with_movement(
+                        movement(),
                         fixed("0.3"),
                         FixedU64::ONE,
                         FixedU64::from_num(360),
@@ -1538,7 +1611,13 @@ pub fn brood_app_for(slots: Vec<PlayerSlot>, model: MovementModel) -> App {
         }
         registry.register(
             EntityTypeDef::new("egg")
-                .with_location(GROUND_DOMAIN, CellSize::ONE, None, Solidity::Solid, GROUND)
+                .with_location(
+                    GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    GROUND,
+                )
                 .with_pool(Pool::health(100))
                 .with_dying(1, []),
         );
@@ -1554,8 +1633,8 @@ pub fn brood_app_for(slots: Vec<PlayerSlot>, model: MovementModel) -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::new(3, 3),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     GROUND,
                 )
                 .with_pool(Pool::health(100))
@@ -1586,8 +1665,8 @@ pub fn brood_app_for(slots: Vec<PlayerSlot>, model: MovementModel) -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Passable,
+                    Occupancy::Static,
                     GROUND,
                 )
                 .with_tags(["remains"])
@@ -1595,14 +1674,26 @@ pub fn brood_app_for(slots: Vec<PlayerSlot>, model: MovementModel) -> App {
         );
         registry.register(
             EntityTypeDef::new("runt")
-                .with_location(GROUND_DOMAIN, CellSize::ONE, None, Solidity::Solid, GROUND)
+                .with_location(
+                    GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    GROUND,
+                )
                 .with_pool(Pool::health(20))
                 .with_dying(2, leaves("husk"))
                 .with_broodling(Attachment::new("brood", BerthStance::Still)),
         );
         registry.register(
             EntityTypeDef::new("piglet")
-                .with_location(GROUND_DOMAIN, CellSize::ONE, None, Solidity::Solid, GROUND)
+                .with_location(
+                    GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    GROUND,
+                )
                 .with_pool(Pool::health(20))
                 .with_dying(2, [])
                 .with_skills([squeal])
@@ -1624,8 +1715,8 @@ pub fn brood_app_for(slots: Vec<PlayerSlot>, model: MovementModel) -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::new(2, 2),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     GROUND,
                 )
                 .with_pool(Pool::health(100))
@@ -1645,7 +1736,13 @@ pub fn brood_app_for(slots: Vec<PlayerSlot>, model: MovementModel) -> App {
         // A hold and a breeder that rides: one seating a brood boards nothing.
         registry.register(
             EntityTypeDef::new("cart")
-                .with_location(GROUND_DOMAIN, CellSize::ONE, None, Solidity::Solid, GROUND)
+                .with_location(
+                    GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    GROUND,
+                )
                 .with_pool(Pool::health(60))
                 .with_dying(2, [])
                 .with_stat(EntityStatId::CARGO_CAPACITY, FixedU64::from_num(4))
@@ -1668,7 +1765,13 @@ pub fn brood_app_for(slots: Vec<PlayerSlot>, model: MovementModel) -> App {
         );
         registry.register(
             EntityTypeDef::new("hog")
-                .with_location(GROUND_DOMAIN, CellSize::ONE, None, Solidity::Solid, GROUND)
+                .with_location(
+                    GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    GROUND,
+                )
                 .with_pool(Pool::health(20))
                 .with_dying(2, [])
                 .with_broodling(Attachment::new("brood", BerthStance::Still)),
@@ -1719,7 +1822,13 @@ pub fn brood_app_for(slots: Vec<PlayerSlot>, model: MovementModel) -> App {
         );
         registry.register(
             EntityTypeDef::new("mite")
-                .with_location(GROUND_DOMAIN, CellSize::ONE, None, Solidity::Solid, GROUND)
+                .with_location(
+                    GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    GROUND,
+                )
                 .with_pool(Pool::health(20))
                 .with_dying(2, [])
                 .with_broodling(Attachment::new(
@@ -1732,12 +1841,24 @@ pub fn brood_app_for(slots: Vec<PlayerSlot>, model: MovementModel) -> App {
         );
         registry.register(
             EntityTypeDef::new("lode")
-                .with_location(GROUND_DOMAIN, CellSize::ONE, None, Solidity::Solid, GROUND)
+                .with_location(
+                    GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    GROUND,
+                )
                 .with_resource_source("gold", DepletionPolicy::Persist),
         );
         registry.register(
             EntityTypeDef::new("larder")
-                .with_location(GROUND_DOMAIN, CellSize::ONE, None, Solidity::Solid, GROUND)
+                .with_location(
+                    GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    GROUND,
+                )
                 .with_resource_storage(["gold"]),
         );
     }
@@ -1758,8 +1879,8 @@ pub fn core_vein() -> EntityTypeDef {
         .with_location(
             GROUND_DOMAIN,
             CellSize::new(3, 3),
-            None,
             Solidity::Solid,
+            Occupancy::Static,
             GROUND,
         )
         .with_resource_source("gold", DepletionPolicy::Destroy)
@@ -1948,13 +2069,26 @@ pub fn assert_despawned(world: &mut World, entity: Entity) {
     }
 }
 
-/// The body of the registered type `type_name` on the game's map.
-pub fn form_named(world: &World, type_name: &str) -> Form {
+/// A body of the registered type `type_name`, not yet in play, owned by
+/// `owner` as a placement puts it down, in `posture`.
+pub fn newcomer(
+    world: &World,
+    type_name: &str,
+    owner: Option<PlayerId>,
+    posture: Posture,
+) -> Newcomer {
     let def = world
         .resource::<ContentRegistry>()
         .entity(type_name)
         .unwrap_or_else(|| panic!("'{type_name}' is registered"));
-    entity_def::form(world, def)
+    Newcomer::new(world, Lands::New { def, owner }, posture)
+}
+
+/// The place `newcomer` stands anchored at `anchor`, its footprint's middle.
+pub fn anchored(world: &World, newcomer: Newcomer, anchor: CellPos) -> Location {
+    world
+        .resource::<Map>()
+        .location_at(anchor, newcomer.form().extent())
 }
 
 /// The cell the entity is anchored at where it stands.
@@ -2305,12 +2439,15 @@ pub fn combat_app() -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_sight_range(8)
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -2338,8 +2475,8 @@ pub fn combat_app() -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::new(2, 2),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     GROUND,
                 )
                 .with_pool(Pool::health(200))
@@ -2373,11 +2510,14 @@ pub fn combat_app() -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -2413,11 +2553,14 @@ pub fn combat_app() -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -2473,11 +2616,14 @@ pub fn combat_app() -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -2511,8 +2657,8 @@ pub fn combat_app() -> App {
                     .with_location(
                         GROUND_DOMAIN,
                         CellSize::new(5, 5),
-                        None,
                         Solidity::Solid,
+                        Occupancy::Static,
                         GROUND,
                     )
                     .with_pool(Pool::health(300))
@@ -2549,7 +2695,13 @@ pub fn combat_app() -> App {
         for (name, gun) in [("gunship", keep_gun), ("flak_post", flak)] {
             registry.register(
                 EntityTypeDef::new(name)
-                    .with_location(GROUND_DOMAIN, CellSize::ONE, None, Solidity::Solid, GROUND)
+                    .with_location(
+                        GROUND_DOMAIN,
+                        CellSize::ONE,
+                        Solidity::Solid,
+                        Occupancy::Static,
+                        GROUND,
+                    )
                     .with_pool(Pool::health(60))
                     .with_sight_range(10)
                     .with_stat(EntityStatId::AIM_RATE, FixedU64::from_num(360))
@@ -2563,8 +2715,8 @@ pub fn combat_app() -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Passable,
+                    Occupancy::Static,
                     GROUND,
                 )
                 .with_targetable(AIR)
@@ -2586,8 +2738,8 @@ pub fn combat_app() -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::new(5, 5),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     GROUND,
                 )
                 .with_pool(Pool::health(300))
@@ -2621,7 +2773,13 @@ pub fn combat_app() -> App {
         );
         registry.register(
             EntityTypeDef::new("longarm")
-                .with_location(GROUND_DOMAIN, CellSize::ONE, None, Solidity::Solid, GROUND)
+                .with_location(
+                    GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    GROUND,
+                )
                 .with_pool(Pool::health(60))
                 .with_sight_range(12)
                 .with_attack(weapon(GROUND), 10, 2, 8, 6, 3)
@@ -2637,7 +2795,13 @@ pub fn combat_app() -> App {
         // are sent to one.
         registry.register(
             EntityTypeDef::new("bombardier")
-                .with_location(GROUND_DOMAIN, CellSize::ONE, None, Solidity::Solid, GROUND)
+                .with_location(
+                    GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    GROUND,
+                )
                 .with_pool(Pool::health(60))
                 .with_sight_range(12)
                 .with_attack(weapon(GROUND), 10, 4, 8, 6, 3)
@@ -2649,7 +2813,13 @@ pub fn combat_app() -> App {
         );
         registry.register(
             EntityTypeDef::new("battery")
-                .with_location(GROUND_DOMAIN, CellSize::ONE, None, Solidity::Solid, GROUND)
+                .with_location(
+                    GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    GROUND,
+                )
                 .with_pool(Pool::health(60))
                 .with_sight_range(12)
                 .with_attack(
@@ -2691,11 +2861,14 @@ pub fn combat_app() -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -2734,11 +2907,14 @@ pub fn combat_app() -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -2758,7 +2934,13 @@ pub fn combat_app() -> App {
         // kill a dummy before a test can look at what they were working.
         registry.register(
             EntityTypeDef::new("hulk")
-                .with_location(GROUND_DOMAIN, CellSize::ONE, None, Solidity::Solid, GROUND)
+                .with_location(
+                    GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    GROUND,
+                )
                 .with_pool(Pool::health(500))
                 .with_dying(3, []),
         );
@@ -2769,8 +2951,8 @@ pub fn combat_app() -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Passable,
+                    Occupancy::Static,
                     GROUND,
                 )
                 .with_tags(["remains"])
@@ -2778,7 +2960,13 @@ pub fn combat_app() -> App {
         );
         registry.register(
             EntityTypeDef::new("dummy")
-                .with_location(GROUND_DOMAIN, CellSize::ONE, None, Solidity::Solid, GROUND)
+                .with_location(
+                    GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    GROUND,
+                )
                 .with_pool(Pool::health(20))
                 .with_dying(3, leaves("bones")),
         );
@@ -2789,12 +2977,15 @@ pub fn combat_app() -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::new(2, 2),
-                    Some(FixedU64::ONE),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: FixedU64::ONE,
+                    }),
                     GROUND,
                 )
                 .with_sight_range(12)
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -2857,8 +3048,8 @@ pub fn supply_app() -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::new(2, 2),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     GROUND,
                 )
                 .with_pool(Pool::health(100))
@@ -2873,11 +3064,14 @@ pub fn supply_app() -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -2896,8 +3090,8 @@ pub fn supply_app() -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::new(2, 2),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     GROUND,
                 )
                 .with_pool(Pool::health(100))
@@ -2910,11 +3104,14 @@ pub fn supply_app() -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -2952,11 +3149,14 @@ pub fn player_effects_app() -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -3053,11 +3253,14 @@ pub fn research_app_seating(slots: Vec<PlayerSlot>) -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -3083,8 +3286,8 @@ pub fn research_app_seating(slots: Vec<PlayerSlot>) -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::new(2, 2),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     GROUND,
                 )
                 .with_rise(4, rise_initial_pools(&[PoolId::HEALTH]))
@@ -3098,8 +3301,8 @@ pub fn research_app_seating(slots: Vec<PlayerSlot>) -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::new(2, 2),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     GROUND,
                 )
                 .with_rise(4, rise_initial_pools(&[PoolId::HEALTH]))
@@ -3166,8 +3369,8 @@ pub fn annex_app() -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::new(2, 2),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     GROUND,
                 )
                 .with_pool(Pool::health(200))
@@ -3205,11 +3408,14 @@ pub fn annex_app() -> App {
                 .with_location(
                     AIR_DOMAIN,
                     CellSize::new(2, 2),
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     AIR,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -3238,8 +3444,8 @@ pub fn annex_app() -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::new(2, 2),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     GROUND,
                 )
                 .with_pool(Pool::health(150))
@@ -3257,7 +3463,13 @@ pub fn annex_app() -> App {
         );
         registry.register(
             EntityTypeDef::new("lookout")
-                .with_location(GROUND_DOMAIN, CellSize::ONE, None, Solidity::Solid, GROUND)
+                .with_location(
+                    GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    GROUND,
+                )
                 .with_pool(Pool::health(40))
                 .with_sight_range(6)
                 .with_dying(2, [])
@@ -3286,7 +3498,13 @@ pub fn annex_app() -> App {
         // outlasts the commands it sends.
         registry.register(
             EntityTypeDef::new("watchpost")
-                .with_location(GROUND_DOMAIN, CellSize::ONE, None, Solidity::Solid, GROUND)
+                .with_location(
+                    GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    GROUND,
+                )
                 .with_pool(Pool::health(40))
                 .with_dying(2, [])
                 .with_tags(["building"])
@@ -3302,7 +3520,13 @@ pub fn annex_app() -> App {
         );
         registry.register(
             EntityTypeDef::new("beacon")
-                .with_location(GROUND_DOMAIN, CellSize::ONE, None, Solidity::Solid, GROUND)
+                .with_location(
+                    GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    GROUND,
+                )
                 .with_pool(Pool::health(30))
                 .with_dying(2, [])
                 .with_tags(["building"])
@@ -3314,7 +3538,13 @@ pub fn annex_app() -> App {
         // drain is declared at zero for the fade to raise.
         registry.register(
             EntityTypeDef::new("mast")
-                .with_location(GROUND_DOMAIN, CellSize::ONE, None, Solidity::Solid, GROUND)
+                .with_location(
+                    GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    GROUND,
+                )
                 .with_pool(Pool::health(10))
                 .with_dying(2, [])
                 .with_tags(["building"])
@@ -3334,7 +3564,13 @@ pub fn annex_app() -> App {
         // an ally's without taking it, and it stands either way.
         registry.register(
             EntityTypeDef::new("spire")
-                .with_location(GROUND_DOMAIN, CellSize::ONE, None, Solidity::Solid, GROUND)
+                .with_location(
+                    GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    GROUND,
+                )
                 .with_pool(Pool::health(60))
                 .with_dying(2, [])
                 .with_tags(["building"])
@@ -3352,7 +3588,13 @@ pub fn annex_app() -> App {
         // docks with it, and it stays whose it was.
         registry.register(
             EntityTypeDef::new("mooring")
-                .with_location(GROUND_DOMAIN, CellSize::ONE, None, Solidity::Solid, GROUND)
+                .with_location(
+                    GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    GROUND,
+                )
                 .with_pool(Pool::health(60))
                 .with_dying(2, [])
                 .with_tags(["building"])
@@ -3371,7 +3613,13 @@ pub fn annex_app() -> App {
         // handed over at once.
         registry.register(
             EntityTypeDef::new("hub")
-                .with_location(GROUND_DOMAIN, CellSize::ONE, None, Solidity::Solid, GROUND)
+                .with_location(
+                    GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    GROUND,
+                )
                 .with_pool(Pool::health(60))
                 .with_dying(2, [])
                 .with_tags(["building"])
@@ -3395,7 +3643,13 @@ pub fn annex_app() -> App {
         );
         registry.register(
             EntityTypeDef::new("relay")
-                .with_location(GROUND_DOMAIN, CellSize::ONE, None, Solidity::Solid, GROUND)
+                .with_location(
+                    GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    GROUND,
+                )
                 .with_pool(Pool::health(60))
                 .with_dying(2, [])
                 .with_tags(["building"])
@@ -3415,11 +3669,14 @@ pub fn annex_app() -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -3447,11 +3704,14 @@ pub fn annex_app() -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -3490,11 +3750,14 @@ pub fn transport_app() -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -3520,11 +3783,14 @@ pub fn transport_app() -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -3543,11 +3809,14 @@ pub fn transport_app() -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -3563,11 +3832,14 @@ pub fn transport_app() -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -3582,11 +3854,14 @@ pub fn transport_app() -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -3611,7 +3886,13 @@ pub fn transport_app() -> App {
         // inside a job.
         registry.register(
             EntityTypeDef::new("ore_seam")
-                .with_location(GROUND_DOMAIN, CellSize::ONE, None, Solidity::Solid, GROUND)
+                .with_location(
+                    GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    GROUND,
+                )
                 .with_resource_source("gold", DepletionPolicy::Persist),
         );
         registry.register(
@@ -3640,11 +3921,14 @@ pub fn transport_app() -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -3673,11 +3957,14 @@ pub fn transport_app() -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -3706,7 +3993,13 @@ pub fn transport_app() -> App {
             registry.register_projectile("arrow", ProjectileDef::new(FixedU64::ONE, Aim::Entity));
         registry.register(
             EntityTypeDef::new("archer")
-                .with_location(GROUND_DOMAIN, CellSize::ONE, None, Solidity::Solid, GROUND)
+                .with_location(
+                    GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    GROUND,
+                )
                 .with_pool(Pool::health(30))
                 .with_dying(2, [])
                 .with_sight_range(10)
@@ -3730,7 +4023,13 @@ pub fn transport_app() -> App {
             registry.register_projectile("stone", ProjectileDef::new(FixedU64::ONE, Aim::Entity));
         registry.register(
             EntityTypeDef::new("slinger")
-                .with_location(GROUND_DOMAIN, CellSize::ONE, None, Solidity::Solid, GROUND)
+                .with_location(
+                    GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    GROUND,
+                )
                 .with_pool(Pool::health(30))
                 .with_dying(2, [])
                 .with_sight_range(10)
@@ -3760,11 +4059,14 @@ pub fn transport_app() -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -3778,11 +4080,14 @@ pub fn transport_app() -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -3811,11 +4116,14 @@ pub fn transport_app() -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -3870,11 +4178,14 @@ pub fn transport_app() -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -3901,8 +4212,8 @@ pub fn transport_app() -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::new(2, 2),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     GROUND,
                 )
                 .with_pool(Pool::health(200))
@@ -3922,7 +4233,13 @@ pub fn transport_app() -> App {
         );
         registry.register(
             EntityTypeDef::new("bombard")
-                .with_location(GROUND_DOMAIN, CellSize::ONE, None, Solidity::Solid, GROUND)
+                .with_location(
+                    GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    GROUND,
+                )
                 .with_pool(Pool::health(40))
                 .with_dying(2, [])
                 .with_sight_range(10)
@@ -3964,8 +4281,8 @@ pub fn corner_app() -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::new(3, 3),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     GROUND,
                 )
                 .with_pool(Pool::health(100)),
@@ -3975,11 +4292,14 @@ pub fn corner_app() -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.3"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -4009,11 +4329,14 @@ pub fn turning_app() -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.25"),
                     FixedU64::ONE,
                     FixedU64::from_num(9),
@@ -4026,11 +4349,14 @@ pub fn turning_app() -> App {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.25"),
                     FixedU64::ONE,
                     FixedU64::from_num(9),
@@ -4151,7 +4477,13 @@ pub fn board(app: &mut App, unit: SimulationId, target: SimulationId) {
 /// A one-cell solid building named `name` with 100 health.
 pub fn building(name: &str) -> EntityTypeDef {
     EntityTypeDef::new(name)
-        .with_location(GROUND_DOMAIN, CellSize::ONE, None, Solidity::Solid, GROUND)
+        .with_location(
+            GROUND_DOMAIN,
+            CellSize::ONE,
+            Solidity::Solid,
+            Occupancy::Static,
+            GROUND,
+        )
         .with_pool(Pool::health(100))
         .with_dying(1, [])
 }
@@ -4320,12 +4652,15 @@ pub fn register_orders_content(app: &mut App) {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_sight_range(40)
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -4344,12 +4679,15 @@ pub fn register_orders_content(app: &mut App) {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::new(2, 2),
-                    Some(FixedU64::ONE),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: FixedU64::ONE,
+                    }),
                     GROUND,
                 )
                 .with_sight_range(40)
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -4365,12 +4703,15 @@ pub fn register_orders_content(app: &mut App) {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_sight_range(40)
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::from_num(4),
                     FixedU64::from_num(360),
@@ -4396,7 +4737,13 @@ pub fn register_orders_content(app: &mut App) {
         // gains the rest over its ten ticks of work.
         registry.register(
             EntityTypeDef::new("rampart")
-                .with_location(GROUND_DOMAIN, CellSize::ONE, None, Solidity::Solid, GROUND)
+                .with_location(
+                    GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    GROUND,
+                )
                 .with_pool(Pool::health(400))
                 .with_dying(2, [])
                 .with_price([("gold", 10)])
@@ -4412,7 +4759,13 @@ pub fn register_orders_content(app: &mut App) {
         // a quarter of 60.
         registry.register(
             EntityTypeDef::new("flare_tower")
-                .with_location(GROUND_DOMAIN, CellSize::ONE, None, Solidity::Solid, GROUND)
+                .with_location(
+                    GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    GROUND,
+                )
                 .with_pool(Pool::health(100))
                 .with_pool(Pool::builtin(
                     PoolId::ENERGY,
@@ -4435,7 +4788,13 @@ pub fn register_orders_content(app: &mut App) {
         // work, while the energy also regenerates a point a tick.
         registry.register(
             EntityTypeDef::new("cistern")
-                .with_location(GROUND_DOMAIN, CellSize::ONE, None, Solidity::Solid, GROUND)
+                .with_location(
+                    GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    GROUND,
+                )
                 .with_pool(Pool::health(100))
                 .with_pool(Pool::builtin(
                     PoolId::ENERGY,
@@ -4459,7 +4818,13 @@ pub fn register_orders_content(app: &mut App) {
         );
         registry.register(
             EntityTypeDef::new("kiosk")
-                .with_location(GROUND_DOMAIN, CellSize::ONE, None, Solidity::Solid, GROUND)
+                .with_location(
+                    GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    GROUND,
+                )
                 .with_pool(Pool::health(50))
                 .with_sight_range(2)
                 .with_dying(2, [])
@@ -4473,8 +4838,8 @@ pub fn register_orders_content(app: &mut App) {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::new(2, 2),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     GROUND,
                 )
                 .with_pool(Pool::health(100))
@@ -4500,12 +4865,15 @@ pub fn register_orders_content(app: &mut App) {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_sight_range(40)
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -4544,12 +4912,15 @@ pub fn register_orders_content(app: &mut App) {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_sight_range(40)
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -4571,12 +4942,15 @@ pub fn register_orders_content(app: &mut App) {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_sight_range(40)
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -4599,12 +4973,15 @@ pub fn register_orders_content(app: &mut App) {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_sight_range(40)
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -4628,12 +5005,15 @@ pub fn register_orders_content(app: &mut App) {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_sight_range(40)
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -4651,12 +5031,15 @@ pub fn register_orders_content(app: &mut App) {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_sight_range(40)
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -4673,12 +5056,15 @@ pub fn register_orders_content(app: &mut App) {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_sight_range(40)
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -4708,12 +5094,15 @@ pub fn register_orders_content(app: &mut App) {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_sight_range(40)
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -4743,12 +5132,15 @@ pub fn register_orders_content(app: &mut App) {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_sight_range(40)
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -4776,8 +5168,8 @@ pub fn register_orders_content(app: &mut App) {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::new(2, 2),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     GROUND,
                 )
                 .with_sight_range(8)
@@ -4802,8 +5194,8 @@ pub fn register_orders_content(app: &mut App) {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::new(2, 2),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     GROUND,
                 )
                 .with_sight_range(8)
@@ -4816,7 +5208,13 @@ pub fn register_orders_content(app: &mut App) {
         // A plain obstacle, for walling sources off.
         registry.register(
             EntityTypeDef::new("boulder")
-                .with_location(GROUND_DOMAIN, CellSize::ONE, None, Solidity::Solid, GROUND)
+                .with_location(
+                    GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    GROUND,
+                )
                 .with_pool(Pool::health(50)),
         );
         // Carries either resource, so only an order's kind lock keeps a wood
@@ -4826,12 +5224,15 @@ pub fn register_orders_content(app: &mut App) {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_sight_range(40)
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -4876,12 +5277,15 @@ pub fn register_orders_content(app: &mut App) {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_sight_range(40)
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -4927,12 +5331,15 @@ pub fn register_orders_content(app: &mut App) {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_sight_range(40)
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -4966,12 +5373,15 @@ pub fn register_orders_content(app: &mut App) {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_sight_range(40)
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -5005,12 +5415,15 @@ pub fn register_orders_content(app: &mut App) {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_sight_range(40)
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -5043,12 +5456,15 @@ pub fn register_orders_content(app: &mut App) {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_sight_range(40)
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -5076,12 +5492,15 @@ pub fn register_orders_content(app: &mut App) {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_sight_range(40)
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -5112,12 +5531,15 @@ pub fn register_orders_content(app: &mut App) {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_sight_range(40)
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -5147,12 +5569,15 @@ pub fn register_orders_content(app: &mut App) {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_sight_range(40)
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -5182,12 +5607,15 @@ pub fn register_orders_content(app: &mut App) {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_sight_range(40)
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -5214,7 +5642,13 @@ pub fn register_orders_content(app: &mut App) {
         // away, and a shaft house may be raised over it.
         registry.register(
             EntityTypeDef::new("mine")
-                .with_location(GROUND_DOMAIN, CellSize::ONE, None, Solidity::Solid, GROUND)
+                .with_location(
+                    GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    GROUND,
+                )
                 .with_resource_source("gold", DepletionPolicy::Destroy),
         );
         // A spring claims no cell; a well house is raised over one.
@@ -5223,15 +5657,21 @@ pub fn register_orders_content(app: &mut App) {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Passable,
+                    Occupancy::Static,
                     GROUND,
                 )
                 .with_resource_source("gold", DepletionPolicy::Destroy),
         );
         registry.register(
             EntityTypeDef::new("well_house")
-                .with_location(GROUND_DOMAIN, CellSize::ONE, None, Solidity::Solid, GROUND)
+                .with_location(
+                    GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    GROUND,
+                )
                 .with_pool(Pool::health(100))
                 .with_dying(2, [])
                 .with_price([("gold", 20)])
@@ -5246,11 +5686,14 @@ pub fn register_orders_content(app: &mut App) {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -5266,8 +5709,8 @@ pub fn register_orders_content(app: &mut App) {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::new(2, 2),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     GROUND,
                 )
                 .with_resource_source("gold", DepletionPolicy::Destroy)
@@ -5291,8 +5734,8 @@ pub fn register_orders_content(app: &mut App) {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::new(2, 2),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     GROUND,
                 )
                 .with_resource_source("gold", DepletionPolicy::Destroy)
@@ -5315,8 +5758,8 @@ pub fn register_orders_content(app: &mut App) {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::new(2, 2),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     GROUND,
                 )
                 .with_resource_source("gold", DepletionPolicy::Destroy)
@@ -5329,7 +5772,13 @@ pub fn register_orders_content(app: &mut App) {
         // mine back when it falls with gold still in it.
         registry.register(
             EntityTypeDef::new("shaft_house")
-                .with_location(GROUND_DOMAIN, CellSize::ONE, None, Solidity::Solid, GROUND)
+                .with_location(
+                    GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    GROUND,
+                )
                 .with_pool(Pool::health(100))
                 .with_dying(2, [])
                 .with_price([("gold", 20)])
@@ -5356,11 +5805,14 @@ pub fn register_orders_content(app: &mut App) {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -5386,7 +5838,13 @@ pub fn register_orders_content(app: &mut App) {
         // pump house gives back when it falls drained.
         registry.register(
             EntityTypeDef::new("pump_house")
-                .with_location(GROUND_DOMAIN, CellSize::ONE, None, Solidity::Solid, GROUND)
+                .with_location(
+                    GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    GROUND,
+                )
                 .with_pool(Pool::health(100))
                 .with_dying(2, [])
                 .with_price([("gold", 20)])
@@ -5415,11 +5873,14 @@ pub fn register_orders_content(app: &mut App) {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::new(3, 3),
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -5430,13 +5891,25 @@ pub fn register_orders_content(app: &mut App) {
         );
         registry.register(
             EntityTypeDef::new("tree")
-                .with_location(GROUND_DOMAIN, CellSize::ONE, None, Solidity::Solid, GROUND)
+                .with_location(
+                    GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    GROUND,
+                )
                 .with_resource_source("wood", DepletionPolicy::Destroy)
                 .with_berths([("canopy", BerthGroup::new([berth("0.5", "0.5")], 1))]),
         );
         registry.register(
             EntityTypeDef::new("geyser")
-                .with_location(GROUND_DOMAIN, CellSize::ONE, None, Solidity::Solid, GROUND)
+                .with_location(
+                    GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    GROUND,
+                )
                 .with_resource_source("gold", DepletionPolicy::Persist)
                 .with_berths([("rim", BerthGroup::new([berth("0.5", "0.5")], 1))]),
         );
@@ -5445,11 +5918,14 @@ pub fn register_orders_content(app: &mut App) {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Passable,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -5464,11 +5940,14 @@ pub fn register_orders_content(app: &mut App) {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -5487,11 +5966,14 @@ pub fn register_orders_content(app: &mut App) {
                 .with_location(
                     GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: fixed("0.5"),
+                    }),
                     GROUND,
                 )
                 .with_movement(
+                    movement(),
                     fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -5606,12 +6088,15 @@ pub fn harness_soldier() -> EntityTypeDef {
         .with_location(
             GROUND_DOMAIN,
             CellSize::ONE,
-            Some(fixed("0.5")),
             Solidity::Solid,
+            Occupancy::Claim(Outline::Circle {
+                radius: fixed("0.5"),
+            }),
             GROUND,
         )
         .with_sight_range(8)
         .with_movement(
+            movement(),
             fixed("0.5"),
             FixedU64::ONE,
             FixedU64::from_num(360),
@@ -5626,10 +6111,24 @@ pub fn harness_soldier() -> EntityTypeDef {
 /// destructible, no combat of its own.
 pub fn harness_base() -> EntityTypeDef {
     EntityTypeDef::new("base")
-        .with_location(GROUND_DOMAIN, CellSize::ONE, None, Solidity::Solid, GROUND)
+        .with_location(
+            GROUND_DOMAIN,
+            CellSize::ONE,
+            Solidity::Solid,
+            Occupancy::Static,
+            GROUND,
+        )
         .with_pool(Pool::health(30))
         .with_dying(2, [])
         .with_tags(["building"])
+}
+
+/// Movement at precedence 0, jostling own, allied and nobody's bodies.
+pub fn movement() -> MovementDef {
+    MovementDef::new(
+        Precedence::Level(Quantity::from(0)),
+        Relations::FRIENDLY | Relation::Neutral,
+    )
 }
 
 /// Builds the map's hierarchy for every mover shape the registry declares, as a

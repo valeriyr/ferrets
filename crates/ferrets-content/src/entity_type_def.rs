@@ -23,8 +23,9 @@ use crate::{
     holder::Holder,
     kinds::Kinds,
     landing::Landing,
-    location::{LocationDef, Solidity},
+    location::{LocationDef, Occupancy, Solidity},
     morph::{MorphReason, MorphTransition},
+    movement::MovementDef,
     pool::Pool,
     pool_def::PoolId,
     price::{self, Price},
@@ -101,6 +102,9 @@ pub struct EntityTypeDef {
     /// Mandatory for every spawnable type; enforced by
     /// [`ContentRegistry::validate`](crate::registry::ContentRegistry::validate).
     pub location: Option<LocationDef>,
+    /// Movement properties: how the body meets other bodies as it walks.
+    /// `None` is a type that never walks.
+    pub movement: Option<MovementDef>,
     /// Dying-phase properties: how long a destroyed instance waits before it
     /// leaves the world, and what its death hands on. `None` is a type that
     /// states neither.
@@ -217,6 +221,7 @@ impl EntityTypeDef {
             requires: Vec::new(),
             base_stats: BaseStats::new(),
             location: None,
+            movement: None,
             dying: None,
             bonus_damage_vs: BTreeMap::new(),
             attack: None,
@@ -301,9 +306,9 @@ impl EntityTypeDef {
         self.attack.is_some() || !self.turrets.is_empty()
     }
 
-    /// Whether instances can move: they carry the [`EntityStatId::SPEED`] stat.
+    /// Whether instances can move: the type declares movement.
     pub fn can_move(&self) -> bool {
-        self.base_stats.get(EntityStatId::SPEED).is_some()
+        self.movement.is_some()
     }
 
     /// Whether instances have `pool`.
@@ -398,19 +403,20 @@ impl EntityTypeDef {
         self
     }
 
-    /// Enables movement for this entity type at the given speed (grid units per
-    /// tick), with a body that resists displacement as `weight` against what it
-    /// meets, whose look comes around at `turn_rate` while walking and at
-    /// `pivot_rate` while standing (both degrees a tick).
-    ///
-    /// Panics if `speed` is `0`.
+    /// Makes instances movers that meet other bodies as `movement` says, at
+    /// the given speed (grid units per tick), with a body that resists
+    /// displacement as `weight` against what it meets, whose look comes around
+    /// at `turn_rate` while walking and at `pivot_rate` while standing (both
+    /// degrees a tick).
     pub fn with_movement(
         mut self,
+        movement: MovementDef,
         speed: FixedU64,
         weight: FixedU64,
         turn_rate: FixedU64,
         pivot_rate: FixedU64,
     ) -> Self {
+        self.movement = Some(movement);
         self.base_stats.insert_own(EntityStatId::SPEED, speed);
         self.base_stats.insert_own(EntityStatId::WEIGHT, weight);
         self.base_stats
@@ -511,20 +517,22 @@ impl EntityTypeDef {
     }
 
     /// Sets the navigation and footprint properties: the domain, the footprint
-    /// size in grid cells, the radius of the body's circle, whether instances
-    /// claim the cells they stand on, and the layers the footprint occupies.
+    /// size in grid cells, whether instances claim the cells they stand on,
+    /// which plane they occupy, and the layers the footprint occupies.
     ///
-    /// Panics if `occupies` is empty, `size` has a zero dimension, or a
-    /// declared `radius` is zero or above [`crate::location::MAX_RADIUS`].
+    /// Panics if `occupies` is empty, `size` has a zero dimension, or a body's
+    /// declared radius is zero or above [`crate::location::MAX_RADIUS`].
     pub fn with_location(
         mut self,
         domain: DomainId,
         size: CellSize,
-        radius: Option<FixedU64>,
         solidity: Solidity,
+        occupancy: Occupancy,
         occupies: impl Into<LayerMask>,
     ) -> Self {
-        self.location = Some(LocationDef::new(domain, size, radius, solidity, occupies));
+        self.location = Some(LocationDef::new(
+            domain, size, solidity, occupancy, occupies,
+        ));
         self
     }
 

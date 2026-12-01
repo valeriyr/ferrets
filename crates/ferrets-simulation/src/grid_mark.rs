@@ -1,6 +1,9 @@
 //! How bodies mark the navigation grid.
 
-use ferrets_content::entity_type_def::EntityTypeDef;
+use ferrets_content::{
+    entity_type_def::EntityTypeDef,
+    location::{Occupancy, Outline},
+};
 use ferrets_geometry::cell_rect::CellRect;
 use ferrets_nav_grid::layer_mask::LayerMask;
 
@@ -16,27 +19,32 @@ pub struct GridMark {
     /// The layers it marks on them.
     pub layers: LayerMask,
     /// The plane it marks them on.
-    pub class: OccupancyClass,
+    pub plane: Plane,
 }
 
-/// How an entity's footprint occupies the navigation grid.
+/// A plane of the navigation grid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OccupancyClass {
+pub enum Plane {
     /// A standing footprint on the static plane — what long-range planning
     /// sees. Placing or clearing one dirties the hierarchy.
     Static,
-    /// A mover's claim — honored by movement, invisible to the hierarchy.
+    /// A body's claim — honored by movement, invisible to the hierarchy.
     Claim,
 }
 
-impl OccupancyClass {
-    /// The plane an entity of this definition occupies: movers claim their
-    /// cells, everything else stands on the static plane.
+impl Plane {
+    /// The plane an entity of this definition occupies, as its location
+    /// says.
+    ///
+    /// Panics if `def` declares no location.
     pub fn of(def: &EntityTypeDef) -> Self {
-        if def.can_move() {
-            OccupancyClass::Claim
-        } else {
-            OccupancyClass::Static
+        match def
+            .location
+            .expect("validated content stands somewhere")
+            .occupancy()
+        {
+            Occupancy::Claim(Outline::Cells | Outline::Circle { .. }) => Plane::Claim,
+            Occupancy::Static => Plane::Static,
         }
     }
 }

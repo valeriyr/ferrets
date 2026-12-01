@@ -9,7 +9,7 @@ use ferrets_content::{
     entity_stats::EntityStatId,
     entity_type_def::EntityTypeDef,
     kinds::{Kind, Kinds},
-    location::Solidity,
+    location::{Occupancy, Solidity},
     pool::{Pool, PoolInitial},
     pool_def::PoolId,
     price::{self, Price},
@@ -577,8 +577,8 @@ fn app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_rise(
@@ -612,8 +612,8 @@ fn app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(50)),
@@ -621,8 +621,8 @@ fn app() -> App {
         registry.register(EntityTypeDef::new("banner").with_location(
             utils::GROUND_DOMAIN,
             CellSize::ONE,
-            None,
             Solidity::Solid,
+            Occupancy::Static,
             utils::GROUND,
         ));
     }

@@ -6,8 +6,11 @@ use std::collections::BTreeSet;
 
 use bevy::prelude::*;
 use ferrets_content::{
-    berths::BerthGroup, entity_type_def::EntityTypeDef, location::Solidity,
-    registry::ContentRegistry, resource::DepletionPolicy,
+    berths::BerthGroup,
+    entity_type_def::EntityTypeDef,
+    location::{Occupancy, Outline, Solidity},
+    registry::ContentRegistry,
+    resource::DepletionPolicy,
 };
 use ferrets_geometry::{cell_pos::CellPos, cell_size::CellSize};
 use ferrets_simulation::{
@@ -585,8 +588,8 @@ fn wide_carrier_waiting_beside_removed_source_at_far_edge_is_held_on_map() {
             .with_location(
                 utils::GROUND_DOMAIN,
                 CellSize::new(2, 2),
-                None,
                 Solidity::Solid,
+                Occupancy::Claim(Outline::Cells),
                 utils::GROUND,
             );
         wide_digger.name = "wide_digger".to_string();
@@ -2651,8 +2654,8 @@ fn wide_sylph_app(points: &[(&str, &str)]) -> App {
         let mut wide = sylph.with_location(
             location.domain(),
             CellSize::new(2, 2),
-            None,
             location.solidity(),
+            Occupancy::Claim(Outline::Cells),
             location.occupies(),
         );
         wide.name = "wide_sylph".to_string();
@@ -2662,8 +2665,8 @@ fn wide_sylph_app(points: &[(&str, &str)]) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::new(3, 3),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_resource_source("gold", DepletionPolicy::Persist)

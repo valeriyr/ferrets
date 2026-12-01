@@ -52,6 +52,7 @@ use crate::{
     entity_index::EntityIndex,
     events::{EventRecord, SimulationEvent, SpendCause},
     field_cover,
+    ground::{Lands, Posture},
     landing::{self, Bound, ComesFrom, Lander, Landings},
     map::Map,
     order::Order,
@@ -1012,12 +1013,15 @@ fn summoning(
         (SummonPlacement::Nearby, _) => Bound::Radius,
     };
     let lander = Lander {
-        def,
-        owner: Some(player),
+        lands: Lands::New {
+            def,
+            owner: Some(player),
+        },
         from,
         bound,
         around,
         toward: around,
+        posture: Posture::arriving(arrives),
     };
     // A type raised over a source lands on one of that type, which it covers.
     let cells = (0..count)
@@ -1169,12 +1173,15 @@ fn relocation(
     // Each lands nearest where it goes, leaning toward the ground it stood on.
     let mut land = |entity: Entity, (around, from): (CellRect, ComesFrom)| {
         let lander = Lander {
-            def: entity_def::of(world, entity),
-            owner: entity_def::owner(world, entity),
+            lands: Lands::Existing {
+                entity,
+                def: entity_def::of(world, entity),
+            },
             from,
             bound: Bound::Radius,
             around,
             toward: entity_def::location(world, entity).footprint(),
+            posture: Posture::Resting,
         };
         landing::land(world, &mut landings, lander)
     };

@@ -3,7 +3,10 @@
 mod utils;
 
 use bevy::prelude::*;
-use ferrets_content::{entity_type_def::EntityTypeDef, location::Solidity};
+use ferrets_content::{
+    entity_type_def::EntityTypeDef,
+    location::{Occupancy, Solidity},
+};
 use ferrets_geometry::{cell_pos::CellPos, cell_size::CellSize};
 use ferrets_math::fixed_uvec2::FixedUVec2;
 use ferrets_simulation::{
@@ -98,8 +101,8 @@ fn spawn_wider_than_map_is_ignored() {
         registry.register(EntityTypeDef::new("colossus").with_location(
             utils::GROUND_DOMAIN,
             CellSize::new(40, 40),
-            None,
             Solidity::Solid,
+            Occupancy::Static,
             utils::GROUND,
         ));
     });

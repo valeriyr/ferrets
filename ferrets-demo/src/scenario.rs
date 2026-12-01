@@ -152,7 +152,8 @@ pub fn start_scenario(world: &mut World) {
 
     let settings = *world.resource::<Settings>();
     let scenario = builtin_mission(settings.view.projection(), settings.movement_model);
-    let content = ContentView::from_registry(world.resource::<ContentRegistry>());
+    let content =
+        ContentView::from_registry(world.resource::<ContentRegistry>(), settings.movement_model);
     let runtime = match LuaEngine.load_scenario(&scenario.script, &content) {
         Ok(runtime) => runtime,
         Err(error) => {
@@ -163,7 +164,7 @@ pub fn start_scenario(world: &mut World) {
 
     {
         let (environment_vision, environment_detection) =
-            ai::environment_senses(world.resource::<ContentRegistry>());
+            ai::environment_senses(world.resource::<ContentRegistry>(), settings.movement_model);
         let mut session = world.resource_mut::<GameSession>();
         session.configure(
             LocalRole::Player(scenario.judged_player),

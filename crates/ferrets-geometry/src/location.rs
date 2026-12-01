@@ -72,6 +72,22 @@ impl Location {
         Self::new(anchored_middle(anchor, size), size, map_size)
     }
 
+    /// The place of a body of `size` anchored at `anchor`, on a map
+    /// `map_size` cells across, or `None` when its footprint would not lie
+    /// wholly on the map.
+    #[inline]
+    pub fn checked_at(anchor: CellPos, size: CellSize, map_size: CellSize) -> Option<Self> {
+        let past = |origin: u32, cells: u32, edge: u32| {
+            origin.checked_add(cells).is_none_or(|end| end > edge)
+        };
+        if past(anchor.x, size.width, map_size.width)
+            || past(anchor.y, size.height, map_size.height)
+        {
+            return None;
+        }
+        Self::checked(anchored_middle(anchor, size), size, map_size)
+    }
+
     /// The place nearest that of a body of `size` anchored at `anchor` which
     /// lies wholly on a map `map_size` cells across, lined up on its cells.
     ///

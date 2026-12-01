@@ -12,9 +12,12 @@ use ferrets_content::{
     attack::{Delivery, Slain, Weapon},
     entity_stats::EntityStatId,
     entity_type_def::EntityTypeDef,
-    location::Solidity,
+    location::{Occupancy, Outline, Solidity},
+    movement::{MovementDef, Precedence},
     pool::Pool,
+    quantity::Quantity,
     registry::ContentRegistry,
+    relation::{Relation, Relations},
     turret::{TurretDef, TurretMount, TurretStats, WeaponConduct},
 };
 use ferrets_demo::{
@@ -679,8 +682,8 @@ fn body_in_air_domain_is_drawn_lifted_whatever_else_it_occupies() {
                 .with_location(
                     domain,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     LayerMask::from(ground) | air,
                 )
                 .with_pool(Pool::health(40)),
@@ -1034,11 +1037,17 @@ fn register_gun_wagon(app: &mut App) {
             .with_location(
                 domain,
                 CellSize::ONE,
-                Some(utils::fixed("0.5")),
                 Solidity::Solid,
+                Occupancy::Claim(Outline::Circle {
+                    radius: utils::fixed("0.5"),
+                }),
                 ground,
             )
             .with_movement(
+                MovementDef::new(
+                    Precedence::Level(Quantity::from(0)),
+                    Relations::FRIENDLY | Relation::Neutral,
+                ),
                 utils::fixed("0.3"),
                 FixedU64::ONE,
                 FixedU64::from_num(30),

@@ -7,12 +7,25 @@ use bevy::prelude::*;
 use ferrets_content::registry::ContentRegistry;
 use ferrets_script::{content, engine::lua::LuaEngine};
 
+/// The number of [`DEFAULT_PRECEDENCE`] as a literal, spliced into
+/// [`CONTENT`]'s Lua.
+macro_rules! default_precedence {
+    () => {
+        5
+    };
+}
+
+/// The precedence every ordinary mover of the demo's content ranks at, the
+/// Lua `DEFAULT_PRECEDENCE` of [`CONTENT`].
+pub const DEFAULT_PRECEDENCE: u32 = default_precedence!();
+
 /// The demo's content, as a Lua script. It declares the ground and air
 /// navigation layers (named by [`crate::map::GROUND`] and
 /// [`crate::map::AIR`]), the terrains of the map's ground and the domains
 /// over them. Fractional stats are decimal strings so they parse
 /// straight to fixed-point (no `f64`).
-pub const CONTENT: &str = r#"
+pub const CONTENT: &str = concat!(
+    r#"
     -- The ground spans three levels: low ground, plateaus and mountains; a
     -- soldier below a level does not see onto it. Fliers are over all of them.
     local GROUND = define_layer("ground", { level = { from = 1, to = 3 }, relief_blocks = { "ground" } })
@@ -23,6 +36,16 @@ pub const CONTENT: &str = r#"
     local LAND = define_terrain("land")
     local SHALLOW_WATER = define_terrain("shallow_water")
     local DEEP_WATER = define_terrain("deep_water")
+
+    -- The precedence every ordinary mover ranks at among the bodies it meets:
+    -- above the beasts of the field, below the boss.
+    local DEFAULT_PRECEDENCE = "#,
+    default_precedence!(),
+    r#"
+    -- How every ordinary mover here meets other bodies: at the default
+    -- precedence, jostling its own, its allies' and nobody's bodies, never an
+    -- enemy's; what it gives way to among them is split by weight.
+    local MOVER = { precedence = DEFAULT_PRECEDENCE, jostles = { "own", "ally", "neutral" } }
 
     -- Everything on the ground is in one layer and collides with everything
     -- else there; the terrains are what tell a ship from a soldier. Soldiers
@@ -137,7 +160,7 @@ pub const CONTENT: &str = r#"
     -- tag is the engine's own, like "building": what wears it lies where it is
     -- left, answers to nobody, and is gone when its lifetime runs out.
     define_entity("corpse", {
-        location = { domain = "ground", size = 1, solidity = "passable" },
+        location = { domain = "ground", size = 1, solidity = "passable", occupancy = "static" },
         tags = { "remains" },
         stats = { lifetime = 600 },
     })
@@ -145,7 +168,7 @@ pub const CONTENT: &str = r#"
     -- A standing stone: neutral, unbreakable, and two levels tall, so it
     -- hides what lies behind it from everyone on the ground around it.
     define_entity("standing_stone", {
-        location = { domain = "land", size = { 2, 2 }, solidity = "solid" },
+        location = { domain = "land", size = { 2, 2 }, solidity = "solid", occupancy = "static" },
         blocks_sight = { height = 2, of = RELATIONS.EVERY },
     })
 
@@ -279,7 +302,8 @@ pub const CONTENT: &str = r#"
     -- The lake boss: a raceless sea fortress spawning free ships. Ships are
     -- ranged so they shell shore targets; the fortress is the boss's building.
     define_entity("ship", {
-        location = { domain = "naval", size = 1, radius = "0.5", solidity = "solid" },
+        location = { domain = "naval", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+        movement = MOVER,
         stats = {
             speed = "0.25", turn_rate = 6, pivot_rate = 9, weight = 6,
             damage = 12, attack_range = 5, acquire_range = 8, attack_period = 10, damage_point = 4,
@@ -319,7 +343,7 @@ pub const CONTENT: &str = r#"
         projectile = "shell",
     })
     define_entity("sea_fortress", {
-        location = { domain = "deep_naval", size = { 5, 5 }, solidity = "solid", occupies = GROUND | AIR },
+        location = { domain = "deep_naval", size = { 5, 5 }, solidity = "solid", occupies = GROUND | AIR, occupancy = "static" },
         targetable = GROUND | AIR,
         stats = { sight_range = 16, supply_provided = 5,
             damage = 10, attack_range = 12, acquire_range = 14, attack_period = 30,
@@ -342,16 +366,53 @@ pub const CONTENT: &str = r#"
         trainer = { trains = { "ship" } },
         tags = { "building" },
     })
+    -- Brannoch, the Ford-Keeper: the boss's old warden, one of a kind,
+    -- standing in the shallows of the western ford between the two left
+    -- corners. Jostling every body, at precedence 10 it displaces every body
+    -- of the default precedence, its own side's or a player's, enemies
+    -- included, and none of them moves it; only a higher precedence, a body
+    -- standing its ground or one that never walks would. Against another of
+    -- precedence 10 its weight would tell.
+    define_entity("brannoch", {
+        location = { domain = "ground", size = { 2, 2 }, solidity = "solid", occupancy = { claim = { radius = "1" } } },
+        movement = { precedence = 10, jostles = RELATIONS.EVERY },
+        stats = {
+            speed = "0.2", turn_rate = 12, pivot_rate = 12, weight = 12,
+            damage = 30, attack_range = 1, acquire_range = 4, attack_period = 12, damage_point = 5,
+            armor = 3,
+            sight_range = 8,
+        },
+        pools = { health = { maximum = 900 } },
+        dying = { time = 2 },
+        tags = { "biological" },
+        attack = { targets = GROUND },
+    })
+
+    -- Boars: nobody's beasts rooting by the grove near player 0. At
+    -- precedence 0, below every other mover, any of them shoves a boar aside
+    -- and no boar moves one; among themselves, two nobody's bodies standing
+    -- toward each other as neutral, boars jostle one another by weight.
+    define_entity("boar", {
+        location = { domain = "land", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.4" } } },
+        movement = { precedence = 0, jostles = { "neutral" } },
+        stats = {
+            speed = "0.25", turn_rate = 30, pivot_rate = 30, weight = 2,
+            sight_range = 4,
+        },
+        pools = { health = { maximum = 40 } },
+        dying = FALLS,
+        tags = { "biological" },
+    })
 
     -- Neutral resource sources.
     define_entity("gold_mine", {
-        location = { domain = "land", size = { 2, 2 }, solidity = "solid" },
+        location = { domain = "land", size = { 2, 2 }, solidity = "solid", occupancy = "static" },
         resource_source = { kind = "gold", depletion = "persist" },
     })
     -- A tree seats one worker in its canopy; a gold mine seats nobody, so a
     -- worker that sits on its source needs something built over the mine.
     define_entity("tree", {
-        location = { domain = "land", size = 1, solidity = "solid" },
+        location = { domain = "land", size = 1, solidity = "solid", occupancy = "static" },
         resource_source = { kind = "wood", depletion = "destroy" },
         berths = { canopy = { points = { { "0.5", "0.5" } } } },
     })
@@ -387,7 +448,8 @@ pub const CONTENT: &str = r#"
     local function worker(name, race, builds, work)
         define_entity(name, {
             race = race,
-            location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
+            location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+            movement = MOVER,
             stats = {
                 -- The baseline weight everything else is authored against: a
                 -- worker is what a crowd is made of, and what gives way in one.
@@ -433,7 +495,7 @@ pub const CONTENT: &str = r#"
     local function main_hall(name, race, trains, berths)
         define_entity(name, {
             race = race,
-            location = { domain = "land", size = { 3, 3 }, solidity = "solid" },
+            location = { domain = "land", size = { 3, 3 }, solidity = "solid", occupancy = "static" },
             -- Enough starting headroom for the first few units; farms carry the
             -- army beyond it. Sight reaches the mine placed by the base, so
             -- the economy never depends on a lucky scout.
@@ -454,7 +516,7 @@ pub const CONTENT: &str = r#"
     local function farm(name, race)
         define_entity(name, {
             race = race,
-            location = { domain = "land", size = { 2, 2 }, solidity = "solid" },
+            location = { domain = "land", size = { 2, 2 }, solidity = "solid", occupancy = "static" },
             stats = { sight_range = 3, supply_provided = 6 },
             pools = { health = { maximum = 200 } },
             dying = { time = 2 },
@@ -467,7 +529,7 @@ pub const CONTENT: &str = r#"
     local function camp(name, race, trains, researches, berths)
         define_entity(name, {
             race = race,
-            location = { domain = "land", size = { 3, 3 }, solidity = "solid" },
+            location = { domain = "land", size = { 3, 3 }, solidity = "solid", occupancy = "static" },
             stats = { sight_range = 6 },
             pools = { health = { maximum = 500 } },
             dying = { time = 2 },
@@ -501,7 +563,7 @@ pub const CONTENT: &str = r#"
     -- they do, whoever fits through the ruins walks away.
     define_entity("bunker", {
         race = "human",
-        location = { domain = "land", size = { 2, 2 }, solidity = "solid" },
+        location = { domain = "land", size = { 2, 2 }, solidity = "solid", occupancy = "static" },
         stats = { sight_range = 7,
             cargo_capacity = 4,
             -- Boarding steps over the threshold; unloading spills everyone out
@@ -534,7 +596,7 @@ pub const CONTENT: &str = r#"
     -- the iron weapons and vitality drill upgrades.
     define_entity("blacksmith", {
         race = "human",
-        location = { domain = "land", size = { 2, 2 }, solidity = "solid" },
+        location = { domain = "land", size = { 2, 2 }, solidity = "solid", occupancy = "static" },
         stats = { sight_range = 5 },
         pools = { health = { maximum = 350 } },
         dying = { time = 2 },
@@ -547,7 +609,7 @@ pub const CONTENT: &str = r#"
     -- trains down on the water beside it.
     define_entity("shipyard", {
         race = "human",
-        location = { domain = "shore", size = { 2, 2 }, solidity = "solid" },
+        location = { domain = "shore", size = { 2, 2 }, solidity = "solid", occupancy = "static" },
         stats = { sight_range = 7 },
         pools = { health = { maximum = 500 } },
         dying = { time = 2 },
@@ -560,7 +622,8 @@ pub const CONTENT: &str = r#"
     -- with a slow ball, as the lake boss's ships do.
     define_entity("galley", {
         race = "human",
-        location = { domain = "naval", size = 1, radius = "0.5", solidity = "solid" },
+        location = { domain = "naval", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+        movement = MOVER,
         stats = {
             speed = "0.25", turn_rate = 6, pivot_rate = 9, weight = 6,
             damage = 12, attack_range = 5, acquire_range = 8, attack_period = 10, damage_point = 4,
@@ -577,7 +640,8 @@ pub const CONTENT: &str = r#"
     })
     define_entity("archer", {
         race = "human",
-        location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
+        location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+        movement = MOVER,
         stats = {
             speed = "0.3", turn_rate = 30, pivot_rate = 30, weight = 1,
             damage = 6, attack_range = 4, acquire_range = 7, attack_period = 7, damage_point = 3,
@@ -618,7 +682,8 @@ pub const CONTENT: &str = r#"
     -- and only one medic may work a patient at a time.
     define_entity("medic", {
         race = "human",
-        location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
+        location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+        movement = MOVER,
         stats = {
             speed = "0.3", turn_rate = 30, pivot_rate = 30, weight = 1, sight_range = 9,
             -- A flat point of health per tick, whatever the patient is — a unit's
@@ -654,7 +719,8 @@ pub const CONTENT: &str = r#"
     -- where the shot was aimed rather than on whatever it was tracking.
     define_entity("mortar", {
         race = "human",
-        location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
+        location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+        movement = MOVER,
         stats = {
             -- Tube, carriage and crew: heavier than the infantry it walks with,
             -- though nothing like the grunt that can shoulder it aside.
@@ -716,7 +782,8 @@ pub const CONTENT: &str = r#"
     local function gryphon(name, domain, targetable, speed, fate, morphs, trainable)
         define_entity(name, {
             race = "human",
-            location = { domain = domain, size = { 2, 2 }, radius = "1", solidity = "solid" },
+            location = { domain = domain, size = { 2, 2 }, solidity = "solid", occupancy = { claim = { radius = "1" } } },
+            movement = MOVER,
             targetable = targetable,
             morphs = morphs,
             stats = {
@@ -790,7 +857,8 @@ pub const CONTENT: &str = r#"
     -- footprint, so it only routes through two-wide gaps.
     define_entity("zeppelin", {
         race = "orc",
-        location = { domain = "air", size = { 2, 2 }, radius = "1", solidity = "solid" },
+        location = { domain = "air", size = { 2, 2 }, solidity = "solid", occupancy = { claim = { radius = "1" } } },
+        movement = MOVER,
         stats = {
             -- A gas envelope the size of a building: the heaviest thing that
             -- flies, so a gryphon meeting one aloft is the one that gives way.
@@ -837,7 +905,7 @@ pub const CONTENT: &str = r#"
     -- gang of peons can be watched crawling round a long job.
     define_entity("big_rock", {
         race = "orc",
-        location = { domain = "land", size = { 4, 4 }, solidity = "solid" },
+        location = { domain = "land", size = { 4, 4 }, solidity = "solid", occupancy = "static" },
         stats = { sight_range = 2 },
         pools = { health = { maximum = 2000 } },
         dying = { time = 2 },
@@ -854,7 +922,7 @@ pub const CONTENT: &str = r#"
     -- by exact type name.)
     define_entity("pig_farm", {
         race = "orc",
-        location = { domain = "land", size = { 2, 2 }, solidity = "solid" },
+        location = { domain = "land", size = { 2, 2 }, solidity = "solid", occupancy = "static" },
         stats = { sight_range = 3, supply_provided = 6,
             cargo_capacity = 4,
             -- A crawl space, not a door: one body a second each way.
@@ -887,7 +955,7 @@ pub const CONTENT: &str = r#"
     -- is the orc answer to fliers.
     define_entity("watch_tower", {
         race = "orc",
-        location = { domain = "land", size = { 2, 2 }, solidity = "solid" },
+        location = { domain = "land", size = { 2, 2 }, solidity = "solid", occupancy = "static" },
         targetable = GROUND | AIR,
         stats = {
             sight_range = 12,
@@ -917,7 +985,7 @@ pub const CONTENT: &str = r#"
     -- through the change above.
     define_entity("guard_tower", {
         race = "orc",
-        location = { domain = "land", size = { 2, 2 }, solidity = "solid" },
+        location = { domain = "land", size = { 2, 2 }, solidity = "solid", occupancy = "static" },
         targetable = GROUND | AIR,
         stats = {
             damage = 14, attack_range = 7, acquire_range = 9, attack_period = 12, damage_point = 5,
@@ -940,7 +1008,7 @@ pub const CONTENT: &str = r#"
     -- infantry and hosts no research, and its own walls are thinner than one.
     define_entity("siege_works", {
         race = "orc",
-        location = { domain = "land", size = { 3, 3 }, solidity = "solid" },
+        location = { domain = "land", size = { 3, 3 }, solidity = "solid", occupancy = "static" },
         stats = { sight_range = 5 },
         pools = { health = { maximum = 400 } },
         dying = { time = 2 },
@@ -980,7 +1048,8 @@ pub const CONTENT: &str = r#"
         -- Two cells on a side, like the gryphon, its body the circle inscribed in
         -- that footprint, radius one: the widest body a two-wide gap lets
         -- through, and one that has to round a corner rather than slip past it.
-        location = { domain = "ground", size = { 2, 2 }, radius = "1", solidity = "solid" },
+        location = { domain = "ground", size = { 2, 2 }, solidity = "solid", occupancy = { claim = { radius = "1" } } },
+        movement = MOVER,
         stats = {
             -- Slow, and heavy enough that a grunt walking into one gives way.
             speed = "0.2", turn_rate = 9, pivot_rate = 18, pivot_angle = 90,
@@ -1027,7 +1096,8 @@ pub const CONTENT: &str = r#"
     })
     define_entity("grunt", {
         race = "orc",
-        location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
+        location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+        movement = MOVER,
         stats = {
             -- Heavy melee in body as well as armor: four times a worker's
             -- weight on the same one-cell footprint, so a peon walking into a
@@ -1069,7 +1139,8 @@ pub const CONTENT: &str = r#"
     -- pool. The heal takes a target, so casting is button-then-click.
     define_entity("shaman", {
         race = "orc",
-        location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
+        location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+        movement = MOVER,
         stats = {
             speed = "0.3", turn_rate = 30, pivot_rate = 30, weight = 1,
             sight_range = 8,
@@ -1116,7 +1187,8 @@ pub const CONTENT: &str = r#"
     -- to bury.
     define_entity("hatchling", {
         race = "swarm",
-        location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
+        location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+        movement = MOVER,
         stats = {
             speed = "0.32", turn_rate = 30, pivot_rate = 30, weight = 1,
             damage = 4, attack_range = 1, acquire_range = 5, attack_period = 6, damage_point = 2,
@@ -1182,7 +1254,7 @@ pub const CONTENT: &str = r#"
 
     define_entity("hatchery", {
         race = "swarm",
-        location = { domain = "land", size = { 3, 3 }, solidity = "solid" },
+        location = { domain = "land", size = { 3, 3 }, solidity = "solid", occupancy = "static" },
         stats = { sight_range = 9, supply_provided = 10, creep_spread = 10 },
         pools = { health = { maximum = 800 } },
         dying = { time = 2, leaves = BURSTS },
@@ -1208,7 +1280,7 @@ pub const CONTENT: &str = r#"
     -- larvae keep crawling its foot; it breeds none while it is worn.
     define_entity("hive_cocoon", {
         race = "swarm",
-        location = { domain = "land", size = { 3, 3 }, solidity = "solid" },
+        location = { domain = "land", size = { 3, 3 }, solidity = "solid", occupancy = "static" },
         stats = { sight_range = 9, supply_provided = 10, creep_spread = 10 },
         pools = { health = { maximum = 800 } },
         dying = { time = 2, leaves = BURSTS },
@@ -1222,7 +1294,7 @@ pub const CONTENT: &str = r#"
     -- takes to grow.
     define_entity("hive", {
         race = "swarm",
-        location = { domain = "land", size = { 3, 3 }, solidity = "solid" },
+        location = { domain = "land", size = { 3, 3 }, solidity = "solid", occupancy = "static" },
         stats = { sight_range = 10, supply_provided = 10, creep_spread = 10 },
         pools = { health = { maximum = 1000 } },
         dying = { time = 2, leaves = BURSTS },
@@ -1245,7 +1317,7 @@ pub const CONTENT: &str = r#"
     -- tick; a growth called off gives the larva back.
     define_entity("larva", {
         race = "swarm",
-        location = { domain = "ground", size = 1, solidity = "passable" },
+        location = { domain = "ground", size = 1, solidity = "passable", occupancy = "static" },
         stats = { armor = 10, sight_range = 1 },
         pools = { health = { maximum = 25 } },
         dying = { time = 1 },
@@ -1278,7 +1350,8 @@ pub const CONTENT: &str = r#"
     -- sees at all.
     define_entity("overlord", {
         race = "swarm",
-        location = { domain = "air", size = { 2, 2 }, radius = "1", solidity = "solid" },
+        location = { domain = "air", size = { 2, 2 }, solidity = "solid", occupancy = { claim = { radius = "1" } } },
+        movement = MOVER,
         stats = {
             speed = "0.2", turn_rate = 4, pivot_rate = 6, pivot_angle = 90, weight = 6, armor = 1, sight_range = 8, supply_provided = 6,
         },
@@ -1294,7 +1367,7 @@ pub const CONTENT: &str = r#"
     -- the cell it sits on until it opens.
     define_entity("egg", {
         race = "swarm",
-        location = { domain = "ground", size = 1, solidity = "solid" },
+        location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
         stats = { armor = 10, sight_range = 1 },
         pools = { health = { maximum = 200 } },
         dying = { time = 1 },
@@ -1312,7 +1385,8 @@ pub const CONTENT: &str = r#"
     })
     define_entity("drone", {
         race = "swarm",
-        location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
+        location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+        movement = MOVER,
         stats = {
             speed = "0.3", turn_rate = 30, pivot_rate = 30, weight = 1, sight_range = 4,
             build_range = 1, harvest_range = 1,
@@ -1335,7 +1409,7 @@ pub const CONTENT: &str = r#"
     -- barely sees past itself: the creep is what watches.
     define_entity("tumor", {
         race = "swarm",
-        location = { domain = "land", size = 1, solidity = "solid" },
+        location = { domain = "land", size = 1, solidity = "solid", occupancy = "static" },
         stats = { sight_range = 1 },
         pools = { health = { maximum = 50 } },
         dying = { time = 2 },
@@ -1350,7 +1424,7 @@ pub const CONTENT: &str = r#"
 
     define_entity("spawning_pit", {
         race = "swarm",
-        location = { domain = "land", size = { 3, 3 }, solidity = "solid" },
+        location = { domain = "land", size = { 3, 3 }, solidity = "solid", occupancy = "static" },
         stats = { sight_range = 6 },
         pools = { health = { maximum = 500 } },
         dying = { time = 2, leaves = BURSTS },
@@ -1365,7 +1439,7 @@ pub const CONTENT: &str = r#"
     -- a burster.
     define_entity("acid_nest", {
         race = "swarm",
-        location = { domain = "land", size = { 2, 2 }, solidity = "solid" },
+        location = { domain = "land", size = { 2, 2 }, solidity = "solid", occupancy = "static" },
         stats = { sight_range = 6 },
         pools = { health = { maximum = 400 } },
         dying = { time = 2, leaves = BURSTS },
@@ -1381,7 +1455,7 @@ pub const CONTENT: &str = r#"
     -- a tusker.
     define_entity("tusker_cavern", {
         race = "swarm",
-        location = { domain = "land", size = { 3, 3 }, solidity = "solid" },
+        location = { domain = "land", size = { 3, 3 }, solidity = "solid", occupancy = "static" },
         stats = { sight_range = 6 },
         pools = { health = { maximum = 600 } },
         dying = { time = 2, leaves = BURSTS },
@@ -1405,7 +1479,7 @@ pub const CONTENT: &str = r#"
     -- swarm out near that point, up to three cells off.
     define_entity("burrow", {
         race = "swarm",
-        location = { domain = "land", size = { 2, 2 }, solidity = "solid" },
+        location = { domain = "land", size = { 2, 2 }, solidity = "solid", occupancy = "static" },
         stats = { sight_range = 6, load_range = 1, load_period = 2, unload_range = 3, unload_period = 4 },
         pools = { health = { maximum = 300 } },
         dying = { time = 2 },
@@ -1434,7 +1508,8 @@ pub const CONTENT: &str = r#"
     -- called off. While it crawls, nobody comes out of it.
     define_entity("burrower", {
         race = "swarm",
-        location = { domain = "ground", size = { 2, 2 }, radius = "1", solidity = "solid" },
+        location = { domain = "ground", size = { 2, 2 }, solidity = "solid", occupancy = { claim = { radius = "1" } } },
+        movement = MOVER,
         stats = {
             speed = "0.15", turn_rate = 12, pivot_rate = 12, weight = 6,
             armor = 2,
@@ -1471,7 +1546,7 @@ pub const CONTENT: &str = r#"
 
     define_entity("warren", {
         race = "swarm",
-        location = { domain = "land", size = { 3, 3 }, solidity = "solid" },
+        location = { domain = "land", size = { 3, 3 }, solidity = "solid", occupancy = "static" },
         stats = { sight_range = 7, load_range = 1, load_period = 2, unload_range = 3, unload_period = 4 },
         pools = { health = { maximum = 600 } },
         dying = { time = 2, leaves = BURSTS },
@@ -1493,7 +1568,7 @@ pub const CONTENT: &str = r#"
 
     define_entity("tunnel", {
         race = "swarm",
-        location = { domain = "land", size = { 2, 2 }, solidity = "solid" },
+        location = { domain = "land", size = { 2, 2 }, solidity = "solid", occupancy = "static" },
         stats = { sight_range = 6, load_range = 1, load_period = 1, unload_range = 1, build_range = 40 },
         pools = { health = { maximum = 250 } },
         dying = { time = 2 },
@@ -1508,7 +1583,8 @@ pub const CONTENT: &str = r#"
 
     define_entity("swarmling", {
         race = "swarm",
-        location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
+        location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+        movement = MOVER,
         stats = {
             speed = "0.3", turn_rate = 30, pivot_rate = 30, weight = 2,
             damage = 5, attack_range = 1, acquire_range = 5, attack_period = 4, damage_point = 2,
@@ -1548,10 +1624,11 @@ pub const CONTENT: &str = r#"
               cost = { resources = { gold = 25, wood = 25 } },
               requires = { { entity_type = "acid_nest" } } },
             -- Digging in takes a moment and cannot be called off; the ground
-            -- it digs into is the ground it stands on.
+            -- it digs into is the ground it stands on, judged as it lands:
+            -- underfoot, the burrowed form holds no cells to keep ahead.
             { into = "swarmling_burrowed", land_pool_carry = { health = "clamp" },
               time = 12,
-              placement = "reserve",
+              placement = "revalidate",
               cancel = "committed",
               reason = "change",
               requires = { { research = "burrow" } } },
@@ -1567,9 +1644,8 @@ pub const CONTENT: &str = r#"
         race = "swarm",
         -- Underfoot: a swarmling walks over what has dug in, and nothing is
         -- raised on top of it.
-        location = { domain = "ground", size = 1, solidity = "underfoot" },
+        location = { domain = "ground", size = 1, solidity = "underfoot", occupancy = { claim = { radius = "0.5" } } },
         stats = {
-            weight = 2,
             sight_range = 6,
             supply_cost = 1,
         },
@@ -1591,7 +1667,7 @@ pub const CONTENT: &str = r#"
     -- holding the ravager's supply the while.
     define_entity("cocoon", {
         race = "swarm",
-        location = { domain = "ground", size = 1, solidity = "solid" },
+        location = { domain = "ground", size = 1, solidity = "solid", occupancy = "static" },
         stats = { armor = 3, sight_range = 2 },
         pools = { health = { maximum = 120 } },
         dying = { time = 2 },
@@ -1602,7 +1678,8 @@ pub const CONTENT: &str = r#"
     -- to feed.
     define_entity("ravager", {
         race = "swarm",
-        location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
+        location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+        movement = MOVER,
         stats = {
             speed = "0.25", turn_rate = 24, pivot_rate = 24, weight = 3,
             damage = 12, attack_range = 1, acquire_range = 5, attack_period = 6, damage_point = 3,
@@ -1628,7 +1705,8 @@ pub const CONTENT: &str = r#"
     -- shoves like a body that size. Fast, and faster on creep.
     define_entity("burster", {
         race = "swarm",
-        location = { domain = "ground", size = 1, radius = "1", solidity = "solid" },
+        location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "1" } } },
+        movement = MOVER,
         stats = {
             speed = "0.35", turn_rate = 30, pivot_rate = 30, weight = 4,
             damage = 16, attack_range = 1, acquire_range = 5, attack_period = 6, damage_point = 3,
@@ -1651,10 +1729,13 @@ pub const CONTENT: &str = r#"
     -- The tusker: a hulking tusked beast drawn three cells wide on a body of
     -- one: on a continuous map it slips through a one-cell gap its look
     -- seems to fill; on a cell map it is the 3×3 it looks. Slow, armored,
-    -- heavy enough to shove smaller bodies aside.
+    -- heavy enough to shove smaller bodies aside — an enemy's as well as its
+    -- own side's: a player's juggernaut, jostling every body of its
+    -- precedence.
     define_entity("tusker", {
         race = "swarm",
-        location = { domain = "ground", size = { 3, 3 }, radius = "0.5", solidity = "solid" },
+        location = { domain = "ground", size = { 3, 3 }, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+        movement = { precedence = DEFAULT_PRECEDENCE, jostles = RELATIONS.EVERY },
         stats = {
             speed = "0.2", turn_rate = 8, pivot_rate = 8, weight = 10,
             damage = 25, attack_range = 1, acquire_range = 5, attack_period = 10, damage_point = 4,
@@ -1687,7 +1768,7 @@ pub const CONTENT: &str = r#"
 
     define_entity("nexus", {
         race = "conclave",
-        location = { domain = "land", size = { 3, 3 }, solidity = "solid" },
+        location = { domain = "land", size = { 3, 3 }, solidity = "solid", occupancy = "static" },
         stats = { sight_range = 9, supply_provided = 10 },
         pools = { health = { maximum = 800 } },
         dying = { time = 2 },
@@ -1711,7 +1792,8 @@ pub const CONTENT: &str = r#"
     })
     define_entity("probe", {
         race = "conclave",
-        location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
+        location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+        movement = MOVER,
         stats = {
             speed = "0.3", turn_rate = 30, pivot_rate = 30, weight = 1, sight_range = 4,
             build_range = 1, harvest_range = 1,
@@ -1734,7 +1816,7 @@ pub const CONTENT: &str = r#"
 
     define_entity("pylon", {
         race = "conclave",
-        location = { domain = "land", size = 1, solidity = "solid" },
+        location = { domain = "land", size = 1, solidity = "solid", occupancy = "static" },
         stats = { sight_range = 6, supply_provided = 6 },
         pools = { health = { maximum = 200 } },
         dying = { time = 2 },
@@ -1752,7 +1834,7 @@ pub const CONTENT: &str = r#"
 
     define_entity("gateway", {
         race = "conclave",
-        location = { domain = "land", size = { 3, 3 }, solidity = "solid" },
+        location = { domain = "land", size = { 3, 3 }, solidity = "solid", occupancy = "static" },
         stats = { sight_range = 6 },
         pools = { health = { maximum = 500 } },
         dying = { time = 2 },
@@ -1782,7 +1864,7 @@ pub const CONTENT: &str = r#"
     -- It turns back into a gateway the same way it became one.
     define_entity("warp_gate", {
         race = "conclave",
-        location = { domain = "land", size = { 3, 3 }, solidity = "solid" },
+        location = { domain = "land", size = { 3, 3 }, solidity = "solid", occupancy = "static" },
         stats = { sight_range = 6 },
         pools = { health = { maximum = 500 } },
         dying = { time = 2 },
@@ -1813,7 +1895,7 @@ pub const CONTENT: &str = r#"
 
     define_entity("photon_cannon", {
         race = "conclave",
-        location = { domain = "land", size = 1, solidity = "solid" },
+        location = { domain = "land", size = 1, solidity = "solid", occupancy = "static" },
         stats = { armor = 1,
             damage = 12, attack_range = 6, acquire_range = 7, attack_period = 20, damage_point = 5,
             sight_range = 8,
@@ -1835,7 +1917,8 @@ pub const CONTENT: &str = r#"
 
     define_entity("zealot", {
         race = "conclave",
-        location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
+        location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+        movement = MOVER,
         stats = {
             speed = "0.3", turn_rate = 30, pivot_rate = 30, weight = 3,
             damage = 8, attack_range = 1, acquire_range = 5, attack_period = 5, damage_point = 2,
@@ -1869,7 +1952,8 @@ pub const CONTENT: &str = r#"
     })
     define_entity("stalker", {
         race = "conclave",
-        location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
+        location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+        movement = MOVER,
         stats = {
             speed = "0.3", turn_rate = 30, pivot_rate = 30, weight = 3,
             damage = 10, attack_range = 5, acquire_range = 6, attack_period = 20, damage_point = 4,
@@ -1897,7 +1981,8 @@ pub const CONTENT: &str = r#"
     -- stand across a cliff's edge mid-stride.
     define_entity("stilt_walker", {
         race = "conclave",
-        location = { domain = "striding", size = { 2, 2 }, radius = "1", solidity = "solid" },
+        location = { domain = "striding", size = { 2, 2 }, solidity = "solid", occupancy = { claim = { radius = "1" } } },
+        movement = MOVER,
         targetable = GROUND | AIR,
         stats = {
             speed = "0.2", turn_rate = 20, pivot_rate = 20, weight = 8,
@@ -1931,7 +2016,8 @@ pub const CONTENT: &str = r#"
     -- cloak it was born with.
     define_entity("dark_templar", {
         race = "conclave",
-        location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
+        location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+        movement = MOVER,
         stats = {
             speed = "0.3", turn_rate = 30, pivot_rate = 30, weight = 3,
             damage = 20, attack_range = 1, acquire_range = 5, attack_period = 20, damage_point = 6,
@@ -1957,7 +2043,8 @@ pub const CONTENT: &str = r#"
     -- observer.
     define_entity("observer", {
         race = "conclave",
-        location = { domain = "air", size = 1, radius = "0.5", solidity = "solid" },
+        location = { domain = "air", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+        movement = MOVER,
         stats = {
             speed = "0.35", turn_rate = 30, pivot_rate = 30, weight = 1,
             sight_range = 9,
@@ -2020,7 +2107,8 @@ pub const CONTENT: &str = r#"
     -- concealed, itself excepted, and the veil moves with it.
     define_entity("arbiter", {
         race = "conclave",
-        location = { domain = "air", size = 1, radius = "0.5", solidity = "solid" },
+        location = { domain = "air", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+        movement = MOVER,
         stats = {
             speed = "0.3", turn_rate = 20, pivot_rate = 20, weight = 4,
             armor = 1,
@@ -2052,7 +2140,8 @@ pub const CONTENT: &str = r#"
     -- made its own is ground no ancient will stand in.
     define_entity("wisp", {
         race = "elves",
-        location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
+        location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+        movement = MOVER,
         stats = {
             speed = "0.3", turn_rate = 30, pivot_rate = 30, weight = 1, sight_range = 4,
             build_range = 1, harvest_range = 1,
@@ -2092,7 +2181,7 @@ pub const CONTENT: &str = r#"
     -- A mine is where it is, so creep under it is no bar, unlike the ancients.
     define_entity("entangled_mine", {
         race = "elves",
-        location = { domain = "land", size = { 2, 2 }, solidity = "solid" },
+        location = { domain = "land", size = { 2, 2 }, solidity = "solid", occupancy = "static" },
         stats = { sight_range = 6 },
         pools = { health = { maximum = 600 } },
         dying = { time = 2 },
@@ -2117,7 +2206,7 @@ pub const CONTENT: &str = r#"
         local uprooted = name .. "_uprooted"
         define_entity(name, {
             race = "elves",
-            location = { domain = "land", size = size, solidity = "solid" },
+            location = { domain = "land", size = size, solidity = "solid", occupancy = "static" },
             stats = rooted.stats,
             pools = rooted.pools,
             dying = { time = 2 },
@@ -2134,7 +2223,8 @@ pub const CONTENT: &str = r#"
         })
         define_entity(uprooted, {
             race = "elves",
-            location = { domain = "ground", size = size, radius = walker.radius, solidity = "solid" },
+            location = { domain = "ground", size = size, solidity = "solid", occupancy = { claim = { radius = walker.radius } } },
+            movement = MOVER,
             stats = walker.stats,
             pools = walker.pools,
             dying = { time = 2 },
@@ -2166,7 +2256,7 @@ pub const CONTENT: &str = r#"
     -- structure with no legs: a well stays where it was dug.
     define_entity("moon_well", {
         race = "elves",
-        location = { domain = "land", size = { 2, 2 }, solidity = "solid" },
+        location = { domain = "land", size = { 2, 2 }, solidity = "solid", occupancy = "static" },
         stats = { sight_range = 3, supply_provided = 6 },
         pools = { health = { maximum = 200 } },
         dying = { time = 2 },
@@ -2247,7 +2337,8 @@ pub const CONTENT: &str = r#"
     })
     define_entity("huntress", {
         race = "elves",
-        location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
+        location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+        movement = MOVER,
         stats = {
             speed = "0.35", turn_rate = 30, pivot_rate = 30, weight = 2,
             damage = 9, attack_range = 1, acquire_range = 6, attack_period = 5, damage_point = 2,
@@ -2296,7 +2387,8 @@ pub const CONTENT: &str = r#"
     -- ground or floats, nothing that flies.
     define_entity("naga", {
         race = "elves",
-        location = { domain = "amphibious", size = 1, radius = "0.5", solidity = "solid" },
+        location = { domain = "amphibious", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+        movement = MOVER,
         stats = {
             speed = "0.3", turn_rate = 24, pivot_rate = 24, weight = 3,
             damage = 11, attack_range = 3, acquire_range = 6, attack_period = 14, damage_point = 5,
@@ -2402,7 +2494,8 @@ pub const CONTENT: &str = r#"
     -- it.
     define_entity("scv", {
         race = "terran",
-        location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
+        location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+        movement = MOVER,
         stats = {
             speed = "0.3", turn_rate = 30, pivot_rate = 30, weight = 1, sight_range = 4,
             repair_speed = "1.0", repair_cost_factor = "0.25", repair_range = 1,
@@ -2444,7 +2537,7 @@ pub const CONTENT: &str = r#"
 
     define_entity("command_center", {
         race = "terran",
-        location = { domain = "land", size = { 3, 3 }, solidity = "solid" },
+        location = { domain = "land", size = { 3, 3 }, solidity = "solid", occupancy = "static" },
         stats = { sight_range = 9, supply_provided = 10, build_range = 1 },
         pools = { health = { maximum = 800 } },
         dying = { time = 2 },
@@ -2468,7 +2561,8 @@ pub const CONTENT: &str = r#"
     -- the map.
     define_entity("command_center_aloft", {
         race = "terran",
-        location = { domain = "air", size = { 3, 3 }, radius = "1.5", solidity = "solid" },
+        location = { domain = "air", size = { 3, 3 }, solidity = "solid", occupancy = { claim = { radius = "1.5" } } },
+        movement = MOVER,
         stats = {
             speed = "0.12", turn_rate = 6, pivot_rate = 6, pivot_angle = 90, weight = 12, sight_range = 9, supply_provided = 10,
         },
@@ -2490,7 +2584,7 @@ pub const CONTENT: &str = r#"
     -- it offers no dock, so it leaves nothing behind when it goes.
     define_entity("barracks", {
         race = "terran",
-        location = { domain = "land", size = { 3, 3 }, solidity = "solid" },
+        location = { domain = "land", size = { 3, 3 }, solidity = "solid", occupancy = "static" },
         stats = { sight_range = 6 },
         pools = { health = { maximum = 500 } },
         dying = { time = 2 },
@@ -2507,7 +2601,8 @@ pub const CONTENT: &str = r#"
     })
     define_entity("barracks_aloft", {
         race = "terran",
-        location = { domain = "air", size = { 3, 3 }, radius = "1.5", solidity = "solid" },
+        location = { domain = "air", size = { 3, 3 }, solidity = "solid", occupancy = { claim = { radius = "1.5" } } },
+        movement = MOVER,
         stats = {
             speed = "0.15", turn_rate = 6, pivot_rate = 6, pivot_angle = 90, weight = 10, sight_range = 6,
         },
@@ -2527,7 +2622,7 @@ pub const CONTENT: &str = r#"
 
     define_entity("factory", {
         race = "terran",
-        location = { domain = "land", size = { 3, 3 }, solidity = "solid" },
+        location = { domain = "land", size = { 3, 3 }, solidity = "solid", occupancy = "static" },
         stats = { sight_range = 6, build_range = 1 },
         pools = { health = { maximum = 500 } },
         dying = { time = 2 },
@@ -2546,7 +2641,8 @@ pub const CONTENT: &str = r#"
     })
     define_entity("factory_aloft", {
         race = "terran",
-        location = { domain = "air", size = { 3, 3 }, radius = "1.5", solidity = "solid" },
+        location = { domain = "air", size = { 3, 3 }, solidity = "solid", occupancy = { claim = { radius = "1.5" } } },
+        movement = MOVER,
         stats = {
             speed = "0.15", turn_rate = 6, pivot_rate = 6, pivot_angle = 90, weight = 10, sight_range = 6,
         },
@@ -2570,7 +2666,7 @@ pub const CONTENT: &str = r#"
     -- it and it is theirs.
     define_entity("comsat_station", {
         race = "terran",
-        location = { domain = "land", size = { 2, 2 }, solidity = "solid" },
+        location = { domain = "land", size = { 2, 2 }, solidity = "solid", occupancy = "static" },
         stats = { sight_range = 6,
         },
         pools = {
@@ -2593,7 +2689,8 @@ pub const CONTENT: &str = r#"
     -- plain sight for as long as its energy holds.
     define_entity("wraith", {
         race = "terran",
-        location = { domain = "air", size = 1, radius = "0.5", solidity = "solid" },
+        location = { domain = "air", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+        movement = MOVER,
         stats = {
             speed = "0.45", turn_rate = 30, pivot_rate = 30, weight = 3,
             damage = 8, attack_range = 5, acquire_range = 7, attack_period = 12, damage_point = 4,
@@ -2632,7 +2729,7 @@ pub const CONTENT: &str = r#"
     -- sees.
     define_entity("missile_turret", {
         race = "terran",
-        location = { domain = "land", size = 1, solidity = "solid" },
+        location = { domain = "land", size = 1, solidity = "solid", occupancy = "static" },
         stats = { armor = 1,
             damage = 12, attack_range = 7, acquire_range = 8, attack_period = 15, damage_point = 5,
             sight_range = 9,
@@ -2657,7 +2754,7 @@ pub const CONTENT: &str = r#"
     -- stands beside it again.
     define_entity("tech_lab", {
         race = "terran",
-        location = { domain = "land", size = { 2, 2 }, solidity = "solid" },
+        location = { domain = "land", size = { 2, 2 }, solidity = "solid", occupancy = "static" },
         stats = { sight_range = 5 },
         pools = { health = { maximum = 300 } },
         dying = { time = 2 },
@@ -2675,7 +2772,7 @@ pub const CONTENT: &str = r#"
     -- stands on it. It keeps its supply either way.
     define_entity("supply_depot", {
         race = "terran",
-        location = { domain = "land", size = { 2, 2 }, solidity = "solid" },
+        location = { domain = "land", size = { 2, 2 }, solidity = "solid", occupancy = "static" },
         stats = { sight_range = 3, supply_provided = 6 },
         pools = { health = { maximum = 200 } },
         dying = { time = 2 },
@@ -2691,7 +2788,7 @@ pub const CONTENT: &str = r#"
     })
     define_entity("supply_depot_lowered", {
         race = "terran",
-        location = { domain = "land", size = { 2, 2 }, solidity = "underfoot" },
+        location = { domain = "land", size = { 2, 2 }, solidity = "underfoot", occupancy = "static" },
         stats = { sight_range = 3, supply_provided = 6 },
         pools = { health = { maximum = 200 } },
         dying = { time = 2 },
@@ -2713,7 +2810,7 @@ pub const CONTENT: &str = r#"
     -- the refinery falls.
     define_entity("refinery", {
         race = "terran",
-        location = { domain = "land", size = { 2, 2 }, solidity = "solid" },
+        location = { domain = "land", size = { 2, 2 }, solidity = "solid", occupancy = "static" },
         stats = { sight_range = 4 },
         pools = { health = { maximum = 500 } },
         dying = { time = 2 },
@@ -2739,7 +2836,8 @@ pub const CONTENT: &str = r#"
     })
     define_entity("marine", {
         race = "terran",
-        location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
+        location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+        movement = MOVER,
         stats = {
             speed = "0.3", turn_rate = 30, pivot_rate = 30, weight = 2,
             damage = 6, attack_range = 4, acquire_range = 7, attack_period = 8, damage_point = 3,
@@ -2770,10 +2868,10 @@ pub const CONTENT: &str = r#"
     -- ground going down, revalidating it coming back up. A factory builds one
     -- with a tech lab docked, or without once siege mechanics are known, and
     -- only siege mechanics let it dig in.
-    local function tank(name, radius, extra)
+    local function tank(name, extra)
         local def = {
             race = "terran",
-            location = { domain = "ground", size = { 2, 2 }, radius = radius, solidity = "solid" },
+            location = { domain = "ground", size = { 2, 2 }, solidity = "solid", occupancy = { claim = { radius = "1" } } },
             dying = { time = 2 },
             tags = { "mechanical" },
             selection = { priority = 10 },
@@ -2781,7 +2879,8 @@ pub const CONTENT: &str = r#"
         for key, value in pairs(extra) do def[key] = value end
         define_entity(name, def)
     end
-    tank("tank", "1", {
+    tank("tank", {
+        movement = MOVER,
         stats = {
             speed = "0.18", turn_rate = 9, pivot_rate = 12, pivot_angle = 90,
             weight = 6, armor = 1, sight_range = 9,
@@ -2807,7 +2906,9 @@ pub const CONTENT: &str = r#"
         },
     })
 
-    tank("siege_tank", nil, {
+    -- Sieged, the tank holds still where it stands: a body with no
+    -- movement, fixed in contact; others walk around it and never push it.
+    tank("siege_tank", {
         stats = { armor = 1, sight_range = 11,
             -- Planted, the gun traverses: no arc, so it answers whatever comes
             -- into its reach from any side.
@@ -2875,7 +2976,8 @@ pub const CONTENT: &str = r#"
         } } }
     define_entity("acolyte", {
         race = "undead",
-        location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
+        location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+        movement = MOVER,
         stats = {
             speed = "0.3", turn_rate = 30, pivot_rate = 30, weight = 1, sight_range = 4,
             build_range = 1, harvest_range = 1,
@@ -2906,7 +3008,8 @@ pub const CONTENT: &str = r#"
 
     define_entity("ghoul", {
         race = "undead",
-        location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
+        location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+        movement = MOVER,
         stats = {
             speed = "0.35", turn_rate = 30, pivot_rate = 30, weight = 2,
             damage = 8, attack_range = 1, acquire_range = 6, attack_period = 8, damage_point = 4,
@@ -2933,7 +3036,8 @@ pub const CONTENT: &str = r#"
     -- falls apart.
     define_entity("skeleton", {
         race = "undead",
-        location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
+        location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+        movement = MOVER,
         stats = {
             speed = "0.3", turn_rate = 30, pivot_rate = 30, weight = 2,
             damage = 7, attack_range = 1, acquire_range = 6, attack_period = 14, damage_point = 6,
@@ -3023,7 +3127,8 @@ pub const CONTENT: &str = r#"
     })
     define_entity("necromancer", {
         race = "undead",
-        location = { domain = "ground", size = 1, radius = "0.5", solidity = "solid" },
+        location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+        movement = MOVER,
         stats = {
             speed = "0.28", turn_rate = 30, pivot_rate = 30, weight = 2,
             damage = 5, attack_range = 4, acquire_range = 6, attack_period = 20, damage_point = 8,
@@ -3049,7 +3154,7 @@ pub const CONTENT: &str = r#"
         local pools = { health = { maximum = health } }
         local def = {
             race = "undead",
-            location = { domain = "land", size = { 3, 3 }, solidity = "solid" },
+            location = { domain = "land", size = { 3, 3 }, solidity = "solid", occupancy = "static" },
             stats = stats,
             pools = pools,
             dying = { time = 2 },
@@ -3072,7 +3177,7 @@ pub const CONTENT: &str = r#"
             -- its growth finishes rather than when it starts.
             define_entity(rising, {
                 race = "undead",
-                location = { domain = "land", size = { 3, 3 }, solidity = "solid" },
+                location = { domain = "land", size = { 3, 3 }, solidity = "solid", occupancy = "static" },
                 stats = stats,
                 pools = pools,
                 dying = { time = 2 },
@@ -3107,7 +3212,7 @@ pub const CONTENT: &str = r#"
     -- where the gold is, so it needs no blight — and makes its own.
     define_entity("haunted_mine", {
         race = "undead",
-        location = { domain = "land", size = { 2, 2 }, solidity = "solid" },
+        location = { domain = "land", size = { 2, 2 }, solidity = "solid", occupancy = "static" },
         stats = { sight_range = 6 },
         pools = { health = { maximum = 600 } },
         dying = { time = 2 },
@@ -3130,7 +3235,7 @@ pub const CONTENT: &str = r#"
     -- answers everything; the nerubian one is the heavier gun, and flat.
     define_entity("ziggurat", {
         race = "undead",
-        location = { domain = "land", size = { 2, 2 }, solidity = "solid" },
+        location = { domain = "land", size = { 2, 2 }, solidity = "solid", occupancy = "static" },
         stats = { sight_range = 6, supply_provided = 10 },
         pools = { health = { maximum = 300 } },
         dying = { time = 2 },
@@ -3154,7 +3259,7 @@ pub const CONTENT: &str = r#"
     local function tower(name, health, stats, attack, price, rise_time, field_sources)
         define_entity(name, {
             race = "undead",
-            location = { domain = "land", size = { 2, 2 }, solidity = "solid" },
+            location = { domain = "land", size = { 2, 2 }, solidity = "solid", occupancy = "static" },
             stats = stats,
             pools = { health = { maximum = health } },
             dying = { time = 2 },
@@ -3184,7 +3289,7 @@ pub const CONTENT: &str = r#"
 
     define_entity("crypt", {
         race = "undead",
-        location = { domain = "land", size = { 3, 3 }, solidity = "solid" },
+        location = { domain = "land", size = { 3, 3 }, solidity = "solid", occupancy = "static" },
         stats = { sight_range = 6 },
         pools = { health = { maximum = 500 } },
         dying = { time = 2 },
@@ -3200,7 +3305,7 @@ pub const CONTENT: &str = r#"
     -- named for come from the field.
     define_entity("graveyard", {
         race = "undead",
-        location = { domain = "land", size = { 2, 2 }, solidity = "solid" },
+        location = { domain = "land", size = { 2, 2 }, solidity = "solid", occupancy = "static" },
         stats = { sight_range = 5 },
         pools = { health = { maximum = 300 } },
         dying = { time = 2 },
@@ -3213,7 +3318,7 @@ pub const CONTENT: &str = r#"
 
     define_entity("temple_of_the_damned", {
         race = "undead",
-        location = { domain = "land", size = { 3, 3 }, solidity = "solid" },
+        location = { domain = "land", size = { 3, 3 }, solidity = "solid", occupancy = "static" },
         stats = { sight_range = 6 },
         pools = { health = { maximum = 450 } },
         dying = { time = 2 },
@@ -3227,7 +3332,8 @@ pub const CONTENT: &str = r#"
         field_sources = blights(4),
     })
 
-"#;
+"#
+);
 
 /// Loads all demo content from Lua into the registry, then validates it. Runs at
 /// startup; a content error is a bug in the script above, so it panics.

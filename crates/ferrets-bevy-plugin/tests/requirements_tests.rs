@@ -9,7 +9,7 @@ use ferrets_content::{
     entity_effect::EntityEffect,
     entity_stats::EntityStatId,
     entity_type_def::EntityTypeDef,
-    location::Solidity,
+    location::{Occupancy, Outline, Solidity},
     pool::Pool,
     pool_def::PoolId,
     registry::ContentRegistry,
@@ -703,11 +703,14 @@ fn app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(utils::fixed("0.5")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: utils::fixed("0.5"),
+                    }),
                     utils::GROUND,
                 )
                 .with_movement(
+                    utils::movement(),
                     utils::fixed("0.5"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -723,8 +726,8 @@ fn app() -> App {
                     .with_location(
                         utils::GROUND_DOMAIN,
                         CellSize::ONE,
-                        None,
                         Solidity::Solid,
+                        Occupancy::Static,
                         utils::GROUND,
                     )
                     .with_pool(Pool::health(100))
@@ -786,8 +789,8 @@ fn coast_app() -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::new(2, 2),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(100)),

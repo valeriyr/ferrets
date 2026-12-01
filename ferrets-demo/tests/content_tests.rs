@@ -26,6 +26,7 @@ use ferrets_content::{
         MorphCancel, MorphCourse, MorphPlacement, MorphReason, PoolCarry, RevertCarry,
         ViaInterrupted,
     },
+    movement::{MovementDef, Precedence},
     pool::PoolInitial,
     pool_def::PoolId,
     pool_shift::PoolShift,
@@ -1450,7 +1451,8 @@ fn only_melee_shells_and_flat_guns_exclude_air() {
     // among them — the shells, the flat guns of the wagon and the tank, the
     // naga's spear, the stilt walker's gun, and the undead's flat gun and
     // raised blades cannot answer what flies. The swarm's spawn bites like the
-    // swarmling it is too young to be, and so do the burster and the tusker.
+    // swarmling it is too young to be, and so do the burster and the tusker;
+    // Brannoch, the boss's warden, fights hand to hand.
     let grounded: Vec<&str> = registry
         .entities()
         .filter(|def| def.can_attack())
@@ -1463,6 +1465,7 @@ fn only_melee_shells_and_flat_guns_exclude_air() {
         [
             "ancient_of_war_uprooted",
             "ancient_protector_uprooted",
+            "brannoch",
             "burster",
             "dark_templar",
             "ghoul",
@@ -1740,8 +1743,10 @@ fn boss_ships_come_at_half_health_and_fortress_full() {
                 "health".to_string(),
                 PoolInitial::Share(utils::fixed("0.5")),
             )],
-            "sea_fortress" => Vec::new(),
-            other => unreachable!("the boss places only ships and its fortress, not {other}"),
+            "sea_fortress" | "brannoch" => Vec::new(),
+            other => {
+                unreachable!("the boss places only ships, its fortress and Brannoch, not {other}")
+            }
         };
         assert_eq!(placement.pools, expected, "{}", placement.type_name);
     }
@@ -2839,7 +2844,7 @@ fn burrow_is_researched_at_hall_and_dug_out_onto_nearest_ground() {
         .find(|change| change.into_type() == "swarmling_burrowed")
         .expect("the swarmling digs in");
     assert_eq!(digging.requires(), [Requirement::Research(burrow)]);
-    assert_eq!(digging.placement(), MorphPlacement::Reserve);
+    assert_eq!(digging.placement(), MorphPlacement::Revalidate);
     assert_eq!(digging.cancel(), MorphCancel::Committed);
     assert!(digging.costs().is_empty(), "digging in is free");
 
@@ -3049,6 +3054,51 @@ fn swarm_growths_come_out_full_two_way_changes_keep_points_and_upgrades_keep_sha
             );
         }
     }
+}
+
+//
+// ─── Contact ──────────────────────────────────────────────────────────────────
+//
+
+#[test]
+fn movers_declare_their_contact_precedence() {
+    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let movement = |name: &str| {
+        registry
+            .entity(name)
+            .and_then(|def| def.movement)
+            .unwrap_or_else(|| panic!("'{name}' moves"))
+    };
+
+    // The tusker jostles every body at the default precedence the overlay
+    // reads (`DEFAULT_PRECEDENCE`, 5), as the grunt ranks; Brannoch ranks at
+    // 10 and jostles every body too; a boar ranks at 0, below them all, and
+    // jostles nobody's bodies alone.
+    assert_eq!(
+        movement("grunt"),
+        MovementDef::new(
+            Precedence::Level(Quantity::from(ferrets_demo::content::DEFAULT_PRECEDENCE)),
+            Relations::FRIENDLY | Relation::Neutral
+        )
+    );
+    assert_eq!(
+        movement("tusker"),
+        MovementDef::new(
+            Precedence::Level(Quantity::from(ferrets_demo::content::DEFAULT_PRECEDENCE)),
+            Relations::EVERY
+        )
+    );
+    assert_eq!(
+        movement("brannoch"),
+        MovementDef::new(Precedence::Level(Quantity::from(10)), Relations::EVERY)
+    );
+    assert_eq!(
+        movement("boar"),
+        MovementDef::new(
+            Precedence::Level(Quantity::from(0)),
+            Relation::Neutral.into()
+        )
+    );
 }
 
 //

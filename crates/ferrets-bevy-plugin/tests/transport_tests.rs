@@ -11,7 +11,7 @@ use ferrets_content::{
     entity_stats::EntityStatId,
     entity_type_def::EntityTypeDef,
     kinds::Kinds,
-    location::Solidity,
+    location::{Occupancy, Solidity},
     pool::Pool,
     registry::ContentRegistry,
     relation::Relation,
@@ -24,6 +24,7 @@ use ferrets_math::{FixedU64, fixed_uvec2::FixedUVec2};
 use ferrets_simulation::{
     beside::{Beside, Lean},
     command::{PlayerCommand, SelectMode},
+    components::stance::Stance,
     components::{
         hidden::{HiddenComponent, Inside},
         location::LocationComponent,
@@ -38,6 +39,7 @@ use ferrets_simulation::{
     map::Map,
     movement_model::MovementModel,
     order::{MoveGoal, Order},
+    session::GameSession,
     simulation_id::SimulationId,
     spawn::{self, Boarding, SetDown},
     statistics::Statistics,
@@ -1080,8 +1082,8 @@ fn wide_passenger_unloaded_at_cell_walks_on_as_move_does() {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(100))
@@ -1398,8 +1400,8 @@ fn passenger_unloads_only_within_unload_range() {
 fn own_soldiers_holding_unload_range_make_way_for_passenger() {
     // The same three cells in reach held by the raft's own idle soldiers: the
     // unload that finds no cell asks the one on (10,8), the cell it would
-    // take, off it, and the marine steps out there on the fourth tick, once it
-    // has walked clear.
+    // take, off it, and the marine steps out there on the fifth tick, once its
+    // step off it has ended.
     let mut app = raft_app();
     let (raft, raft_id) = utils::create_owned(&mut app, "raft", 10, 9, 0);
     let (marine, marine_id) = utils::create_owned(&mut app, "marine", 10, 7, 0);
@@ -1410,7 +1412,7 @@ fn own_soldiers_holding_unload_range_make_way_for_passenger() {
     }
 
     utils::unload(&mut app, raft_id, None);
-    utils::run_ticks(&mut app, 3);
+    utils::run_ticks(&mut app, 4);
     assert!(entity_def::boarded(app.world(), marine));
     utils::run_ticks(&mut app, 1);
     assert!(!entity_def::boarded(app.world(), marine));
@@ -2119,6 +2121,36 @@ fn turret_only_passenger_sits_ride_out() {
     );
 }
 
+#[test]
+fn passenger_is_set_down_as_its_stance_meets_planted_enemy() {
+    // A trooper at rest gives way to the planted enemy, so contact parts the
+    // two and it is set down on (4, 9), the enemy's circle 0.2 over it; one
+    // standing its ground lands planted, two planted bodies of one precedence
+    // that jostle neither each other never part, so (4, 9) is refused and it
+    // is set down on (3, 10), the next cell the raft tries.
+    assert_eq!(
+        unloaded_beside_planted_enemy(Stance::Defend, |_, _| {}),
+        CellPos::new(4, 9)
+    );
+    assert_eq!(
+        unloaded_beside_planted_enemy(Stance::StandGround, |_, _| {}),
+        CellPos::new(3, 10)
+    );
+}
+
+#[test]
+fn disabled_passenger_is_set_down_inert_whatever_its_stance() {
+    // As above, the trooper standing its ground, but switched off while
+    // aboard: a disabled body lands inert, gives way to the planted enemy,
+    // and is set down on (4, 9).
+    assert_eq!(
+        unloaded_beside_planted_enemy(Stance::StandGround, |app, trooper| {
+            utils::disable_for(app, trooper, 100)
+        }),
+        CellPos::new(4, 9)
+    );
+}
+
 //
 // ─── Helpers ────────────────────────────────────────────────────────────────
 //
@@ -2148,8 +2180,8 @@ fn raft_app_over(water: &[(u32, u32)], unload_range: u32) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(100))
@@ -2212,4 +2244,80 @@ fn board_walker_under_fire(app: &mut App, shooter: SimulationId, wagon: Entity) 
         .position;
     assert_eq!(went_in_at, utils::pos(11, 12));
     rifleman
+}
+
+/// The dry orders content on the continuous model with a 1×1 `raft`,
+/// static, that carries soldiers and sets them down beside it at once.
+fn soldier_raft_app() -> App {
+    utils::dry_orders_app(MovementModel::Continuous, &[], |registry, _| {
+        let mut trooper = registry
+            .entity("soldier")
+            .expect("the orders content declares a soldier")
+            .clone()
+            .with_stat(EntityStatId::CARGO_SIZE, FixedU64::ONE);
+        trooper.name = "trooper".to_string();
+        registry.register(trooper);
+        registry.register(
+            EntityTypeDef::new("raft")
+                .with_location(
+                    utils::GROUND_DOMAIN,
+                    CellSize::ONE,
+                    Solidity::Solid,
+                    Occupancy::Static,
+                    utils::GROUND,
+                )
+                .with_pool(Pool::health(100))
+                .with_stat(EntityStatId::CARGO_CAPACITY, FixedU64::from_num(4))
+                .with_stat(EntityStatId::LOAD_RANGE, FixedU64::from_num(3))
+                .with_stat(EntityStatId::UNLOAD_RANGE, FixedU64::ONE)
+                .with_stat(EntityStatId::LOAD_PERIOD, FixedU64::ZERO)
+                .with_stat(EntityStatId::UNLOAD_PERIOD, FixedU64::ZERO)
+                .with_transporter(
+                    Kinds::types(["trooper"]),
+                    Relation::Own.into(),
+                    PassengerFate::Eject,
+                    PassengerConduct::Shelter,
+                ),
+        );
+    })
+}
+
+/// Where a trooper of player 0's standing as `stance` is set down off the raft
+/// on (4, 10), with player 1's soldier standing its ground at (4.5, 8.7): its
+/// claim on (4, 8), its circle reaching 8.7 + 0.5 = 9.2, 0.2 into (4, 9), the
+/// first cell the raft sets down on; `aboard` is done to the trooper once it is
+/// aboard.
+fn unloaded_beside_planted_enemy(stance: Stance, aboard: impl FnOnce(&mut App, Entity)) -> CellPos {
+    let mut app = soldier_raft_app();
+    let (raft, raft_id) = utils::create_owned(&mut app, "raft", 4, 10, 0);
+    let (trooper, trooper_id) = utils::create_owned(&mut app, "trooper", 4, 12, 0);
+    utils::select(&mut app, trooper_id);
+    utils::push_command(&mut app, PlayerCommand::SetStance { stance });
+    utils::run_ticks(&mut app, utils::APPLY);
+    let (enemy, enemy_id) = utils::create_owned(&mut app, "soldier", 4, 6, 1);
+    utils::walk_onto(&mut app, enemy, utils::point("4.5", "8.7"), 20);
+    // Player 1's stance, carried on this tick's frame.
+    let at = app.world().resource::<GameSession>().tick();
+    utils::run_ticks_commanding(
+        &mut app,
+        utils::APPLY,
+        1,
+        at,
+        vec![
+            PlayerCommand::SelectById {
+                id: enemy_id,
+                mode: SelectMode::Replace,
+            },
+            PlayerCommand::SetStance {
+                stance: Stance::StandGround,
+            },
+        ],
+    );
+    utils::send_to(&mut app, trooper_id, raft_id);
+    utils::run_until_aboard(&mut app, raft, 1, 20);
+    aboard(&mut app, trooper);
+    utils::unload(&mut app, raft_id, None);
+    utils::run_ticks(&mut app, 5);
+    assert!(!entity_def::hidden(app.world(), trooper));
+    utils::anchor_of(app.world(), trooper)
 }

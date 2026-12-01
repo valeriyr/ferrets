@@ -15,7 +15,7 @@ use ferrets_content::{
     gateway::{Doors, Joins},
     kinds::Kinds,
     landing::Landing,
-    location::Solidity,
+    location::{Occupancy, Solidity},
     morph::{
         MorphCancel, MorphCourse, MorphInterrupted, MorphPlacement, MorphReason, MorphTransition,
         PoolCarry, RevertCarry, ViaInterrupted,
@@ -1828,8 +1828,8 @@ fn beast_waits_to_cross_while_nothing_in_other_ends_unload_range_takes_it() {
 fn own_critters_at_other_end_make_way_for_beast_crossing() {
     // The same ring at the far end held by the beast's own idle critters: the
     // crossing that finds no cell asks the one on (19, 19), the cell it would
-    // take, off it, and the beast crosses onto it on the fourth tick, once the
-    // critter has walked clear.
+    // take, off it, and the beast crosses onto it on the fifth tick, once the
+    // critter's step off it has ended.
     let mut app = app();
     let ((_, raiser_id), _) = tunnel_pair(&mut app, (5, 5), (20, 20));
     let (beast, beast_id) = utils::create_owned(&mut app, "beast", 4, 5, 0);
@@ -1842,7 +1842,7 @@ fn own_critters_at_other_end_make_way_for_beast_crossing() {
     }
 
     utils::board(&mut app, beast_id, raiser_id);
-    utils::run_ticks(&mut app, 3);
+    utils::run_ticks(&mut app, 4);
     assert_eq!(utils::anchor_of(app.world(), beast), CellPos::new(4, 5));
     utils::run_ticks(&mut app, 1);
     assert_eq!(utils::anchor_of(app.world(), beast), CellPos::new(19, 19));
@@ -2166,8 +2166,8 @@ fn register(app: &mut App) {
             .with_location(
                 utils::GROUND_DOMAIN,
                 CellSize::ONE,
-                None,
                 Solidity::Passable,
+                Occupancy::Static,
                 utils::GROUND,
             )
             .with_tags(["remains"])
@@ -2264,8 +2264,8 @@ fn register(app: &mut App) {
             .with_location(
                 utils::GROUND_DOMAIN,
                 CellSize::ONE,
-                None,
                 Solidity::Passable,
+                Occupancy::Static,
                 utils::GROUND,
             )
             .with_pool(Pool::health(5))

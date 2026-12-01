@@ -12,7 +12,7 @@ use ferrets_content::{
     field::{FieldAction, FieldDecay, FieldDef, FieldPlacement},
     kinds::Kinds,
     landing::Landing,
-    location::Solidity,
+    location::{Occupancy, Outline, Solidity},
     morph::{
         MorphCancel, MorphCourse, MorphInterrupted, MorphPlacement, MorphReason, MorphTransition,
         PoolCarry,
@@ -1183,8 +1183,8 @@ fn seated_app(slots: Vec<PlayerSlot>, local: PlayerId) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_resource_source("gold", DepletionPolicy::Persist),
@@ -1194,8 +1194,8 @@ fn seated_app(slots: Vec<PlayerSlot>, local: PlayerId) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::new(2, 2),
-                    None,
                     Solidity::Solid,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(100))
@@ -1247,11 +1247,14 @@ fn seated_app(slots: Vec<PlayerSlot>, local: PlayerId) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    Some(utils::fixed("0.25")),
                     Solidity::Solid,
+                    Occupancy::Claim(Outline::Circle {
+                        radius: utils::fixed("0.25"),
+                    }),
                     utils::GROUND,
                 )
                 .with_movement(
+                    utils::movement(),
                     utils::fixed("0.25"),
                     FixedU64::ONE,
                     FixedU64::from_num(360),
@@ -1264,8 +1267,8 @@ fn seated_app(slots: Vec<PlayerSlot>, local: PlayerId) -> App {
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
-                    None,
                     Solidity::Underfoot,
+                    Occupancy::Static,
                     utils::GROUND,
                 )
                 .with_pool(Pool::health(20)),
