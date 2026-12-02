@@ -47,6 +47,7 @@ cargo run --bin demo
 crates/
 ├── ferrets-bevy         Bevy integration for the ferrets simulation
 ├── ferrets-content      Content vocabulary and registry for the game engine
+├── ferrets-demo         Playable demo game built on the engine
 ├── ferrets-geometry     Cell-grid geometry and the projection distance metrics
 ├── ferrets-math         Fixed-point scalars, vectors, rectangles and angles
 ├── ferrets-nav-grid     Navigation grid — terrain, layers with their levels and slopes, occupancy
@@ -58,7 +59,6 @@ crates/
 ├── ferrets-script       Lua scripting runtime and game content loading
 ├── ferrets-simulation   Deterministic RTS simulation core
 └── ferrets-steam        Steam platform integration — achievements and P2P transport
-ferrets-demo             Playable demo game built on the engine
 ```
 
 ## License

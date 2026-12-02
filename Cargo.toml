@@ -10,6 +10,7 @@ resolver = "3"
 members = [
     "crates/ferrets-bevy",
     "crates/ferrets-content",
+    "crates/ferrets-demo",
     "crates/ferrets-geometry",
     "crates/ferrets-math",
     "crates/ferrets-nav-grid",
@@ -21,7 +22,6 @@ members = [
     "crates/ferrets-script",
     "crates/ferrets-simulation",
     "crates/ferrets-steam",
-    "ferrets-demo",
 ]
 
 [workspace.dependencies]
