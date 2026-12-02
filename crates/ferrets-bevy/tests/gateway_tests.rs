@@ -3,7 +3,7 @@
 mod utils;
 
 use bevy::prelude::*;
-use ferrets_bevy_plugin::ai::game_view;
+use ferrets_bevy::ai::game_view;
 use ferrets_content::{
     berths::BerthGroup,
     brood::OrphanFate,

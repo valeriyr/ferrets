@@ -54,7 +54,7 @@ fn main() -> ExitCode {
     };
 
     println!("replaying {path}: {} recorded ticks", last_tick + 1);
-    let report = ferrets_bevy_plugin::run_playback(rebuilt.app.world_mut());
+    let report = ferrets_bevy::run_playback(rebuilt.app.world_mut());
     match report.mismatch {
         Some(tick) => {
             println!("diverged at tick {tick} (stopped at tick {})", report.tick);

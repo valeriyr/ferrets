@@ -2340,7 +2340,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "ferrets-bevy-plugin"
+name = "ferrets-bevy"
 version = "0.1.0"
 dependencies = [
  "bevy",
@@ -2371,7 +2371,7 @@ name = "ferrets-demo"
 version = "0.1.0"
 dependencies = [
  "bevy",
- "ferrets-bevy-plugin",
+ "ferrets-bevy",
  "ferrets-content",
  "ferrets-geometry",
  "ferrets-math",

@@ -4,7 +4,7 @@
 
 mod utils;
 
-use ferrets_bevy_plugin::GameSet;
+use ferrets_bevy::GameSet;
 use utils::Announced;
 
 use bevy::prelude::*;

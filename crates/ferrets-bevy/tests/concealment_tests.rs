@@ -5,7 +5,7 @@
 mod utils;
 
 use bevy::prelude::*;
-use ferrets_bevy_plugin::{ai::game_view, map};
+use ferrets_bevy::{ai::game_view, map};
 use ferrets_content::{
     area::Area,
     attack::{AttackDef, Delivery, Slain, Weapon},

@@ -3,7 +3,7 @@
 mod utils;
 
 use bevy::{ecs::system::RunSystemOnce, prelude::*};
-use ferrets_bevy_plugin::PendingInput;
+use ferrets_bevy::PendingInput;
 use ferrets_content::{
     coverage::Coverage,
     field::FieldPlacement,

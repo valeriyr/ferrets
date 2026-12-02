@@ -4,7 +4,7 @@
 //! spawning needs `&mut World`.
 
 use bevy::prelude::*;
-use ferrets_bevy_plugin::{ReplayPlayback, instantiate_map};
+use ferrets_bevy::{ReplayPlayback, instantiate_map};
 use ferrets_content::player_stats::PlayerStatId;
 use ferrets_geometry::{cell_pos::CellPos, projection::Projection};
 use ferrets_math::FixedU64;
@@ -81,7 +81,7 @@ pub fn spawn_demo_scene(world: &mut World) {
 
     seed_player_stats(world);
 
-    ferrets_bevy_plugin::start_game(world);
+    ferrets_bevy::start_game(world);
 }
 
 /// Seeds the demo's baseline player stats for every occupied slot: a hard

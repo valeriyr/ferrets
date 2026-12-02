@@ -7,7 +7,7 @@
 mod utils;
 
 use bevy::prelude::*;
-use ferrets_bevy_plugin::{
+use ferrets_bevy::{
     ScenarioObjectives, install_scenario_runtime, instantiate_map, instantiate_scenario,
 };
 use ferrets_geometry::{cell_pos::CellPos, cell_size::CellSize, projection::Projection};

@@ -14,7 +14,7 @@ use bevy::{
     input::keyboard::{Key, KeyboardInput},
     prelude::*,
 };
-use ferrets_bevy_plugin::{install_game_resources, install_network_session};
+use ferrets_bevy::{install_game_resources, install_network_session};
 use ferrets_network::{
     bootstrap,
     lobby::{

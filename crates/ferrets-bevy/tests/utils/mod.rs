@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use bevy::{app::FixedMain, ecs::entity::EntityNotSpawnedError, prelude::*};
-use ferrets_bevy_plugin::{
+use ferrets_bevy::{
     GameSet, NetworkPlugin, NominalTimestep, PendingInput, SimulationPlugin, TickPacing, map,
     replay,
 };
@@ -2381,7 +2381,7 @@ pub fn effective_damage(app: &App, entity: Entity) -> FixedU64 {
 /// movers it registered, as a game's map is built, then starts the session.
 pub fn start_game(app: &mut App) {
     serve_movers(app);
-    ferrets_bevy_plugin::start_game(app.world_mut());
+    ferrets_bevy::start_game(app.world_mut());
 }
 
 /// Swaps the harness map for a fresh 32×32 one with the given projection and
@@ -6067,8 +6067,8 @@ pub fn net_app_with_slots(
     app.add_plugins(NetworkPlugin);
     // Supplies idle frames for AI slots with no installed runtime, as in a
     // real game; a no-op for the all-human rosters.
-    app.add_plugins(ferrets_bevy_plugin::ai::AiPlugin);
-    ferrets_bevy_plugin::install_network_session(app.world_mut(), net);
+    app.add_plugins(ferrets_bevy::ai::AiPlugin);
+    ferrets_bevy::install_network_session(app.world_mut(), net);
 
     {
         let mut registry = app.world_mut().resource_mut::<ContentRegistry>();

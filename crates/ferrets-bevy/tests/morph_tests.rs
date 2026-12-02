@@ -5,7 +5,7 @@
 mod utils;
 
 use bevy::prelude::{App, Mut};
-use ferrets_bevy_plugin::map;
+use ferrets_bevy::map;
 use ferrets_content::{
     attack::Slain,
     cost::Cost,

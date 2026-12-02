@@ -8,7 +8,7 @@ repository = "https://github.com/valeriyr/ferrets"
 [workspace]
 resolver = "3"
 members = [
-    "crates/ferrets-bevy-plugin",
+    "crates/ferrets-bevy",
     "crates/ferrets-content",
     "crates/ferrets-geometry",
     "crates/ferrets-math",
@@ -35,7 +35,7 @@ thiserror = "2.0"
 tokio = { version = "1.52", features = ["full"] }
 
 # Internal crates
-ferrets-bevy-plugin = { path = "crates/ferrets-bevy-plugin" }
+ferrets-bevy = { path = "crates/ferrets-bevy" }
 ferrets-content = { path = "crates/ferrets-content" }
 ferrets-geometry = { path = "crates/ferrets-geometry" }
 ferrets-math = { path = "crates/ferrets-math" }

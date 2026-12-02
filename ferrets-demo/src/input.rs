@@ -3,7 +3,7 @@
 //! `PendingInput`, so it flows through the deterministic command pipeline.
 
 use bevy::{prelude::*, window::PrimaryWindow};
-use ferrets_bevy_plugin::{NetworkActive, PauseIntent, PendingInput, SpeedIntent, tick};
+use ferrets_bevy::{NetworkActive, PauseIntent, PendingInput, SpeedIntent, tick};
 use ferrets_content::{
     build::BuilderAttendance,
     entity_type_def::{EntityTypeDef, EntityTypeId},

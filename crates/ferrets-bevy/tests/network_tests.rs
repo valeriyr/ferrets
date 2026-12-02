@@ -4,7 +4,7 @@
 mod utils;
 
 use bevy::prelude::*;
-use ferrets_bevy_plugin::{DropConfig, FrameMargins, NetworkSession, PeerCapacities, ReplayPlugin};
+use ferrets_bevy::{DropConfig, FrameMargins, NetworkSession, PeerCapacities, ReplayPlugin};
 use ferrets_content::registry::ContentRegistry;
 use ferrets_math::FixedU64;
 use ferrets_network::{
@@ -392,7 +392,7 @@ fn any_player_can_resume_pause_under_peer_authority() {
 
     // Player 0 pauses — the lower id, so its proposal wins any comparison.
     host.world_mut()
-        .resource_mut::<ferrets_bevy_plugin::PauseIntent>()
+        .resource_mut::<ferrets_bevy::PauseIntent>()
         .0 = Some(true);
     step_both(&mut host, &mut peer, 12);
     assert!(is_paused(&host) && is_paused(&peer), "both paused");
@@ -402,7 +402,7 @@ fn any_player_can_resume_pause_under_peer_authority() {
 
     // Player 1 — the higher id — resumes.
     peer.world_mut()
-        .resource_mut::<ferrets_bevy_plugin::PauseIntent>()
+        .resource_mut::<ferrets_bevy::PauseIntent>()
         .0 = Some(false);
     step_both(&mut host, &mut peer, 12);
 
@@ -433,7 +433,7 @@ fn duplicate_pause_at_on_frozen_tick_is_not_re_learned() {
     step_both(&mut host, &mut peer, 4);
 
     peer.world_mut()
-        .resource_mut::<ferrets_bevy_plugin::PauseIntent>()
+        .resource_mut::<ferrets_bevy::PauseIntent>()
         .0 = Some(true);
     step_both(&mut host, &mut peer, 12);
     assert!(is_paused(&host) && is_paused(&peer), "both paused");
@@ -837,7 +837,7 @@ fn drop_stops_requiring_dropped_players_frames() {
     world.resource_mut::<DropConfig>().timeout_steps = 1;
 
     world
-        .run_system_once(ferrets_bevy_plugin::detect_drops)
+        .run_system_once(ferrets_bevy::detect_drops)
         .expect("run detect_drops");
 
     // The drop stops the tick from requiring player 1's input: the blocked
@@ -1021,7 +1021,7 @@ fn losing_control_link_to_host_aborts_client() {
     let mut host = utils::net_app(a, 2);
     let mut peer = utils::net_app(b, 2);
     peer.world_mut()
-        .resource_mut::<ferrets_bevy_plugin::ControlLinks>()
+        .resource_mut::<ferrets_bevy::ControlLinks>()
         .lost
         .insert(0);
 
@@ -1041,7 +1041,7 @@ fn losing_every_control_link_aborts_decentralized_node() {
     let mut host = utils::net_app_configured(a, roster.clone(), Authority::Peers);
     let mut peer = utils::net_app_configured(b, roster, Authority::Peers);
     host.world_mut()
-        .resource_mut::<ferrets_bevy_plugin::ControlLinks>()
+        .resource_mut::<ferrets_bevy::ControlLinks>()
         .lost
         .insert(1);
 
@@ -1067,7 +1067,7 @@ fn losing_control_link_to_eliminated_player_does_not_abort() {
         .eliminate_player(1, 1);
     step_both(&mut host, &mut peer, 2);
     host.world_mut()
-        .resource_mut::<ferrets_bevy_plugin::ControlLinks>()
+        .resource_mut::<ferrets_bevy::ControlLinks>()
         .lost
         .insert(1);
 
@@ -1160,7 +1160,7 @@ fn manual_policy_holds_drop_until_game_approves() {
     // Well past the grace window: still stalled, still nobody dropped.
     assert!(!host.world().resource::<GameSession>().is_player_dropped(2));
     assert!(!peer.world().resource::<GameSession>().is_player_dropped(2));
-    let stall = host.world().resource::<ferrets_bevy_plugin::Stall>();
+    let stall = host.world().resource::<ferrets_bevy::Stall>();
     assert_eq!(
         stall.0.as_ref().map(|info| info.missing.clone()),
         Some(vec![2]),
@@ -1168,7 +1168,7 @@ fn manual_policy_holds_drop_until_game_approves() {
 
     // The game approves the drop on the deciding node; both nodes apply it.
     host.world_mut()
-        .resource_mut::<ferrets_bevy_plugin::DropIntent>()
+        .resource_mut::<ferrets_bevy::DropIntent>()
         .0
         .push(2);
     step_both(&mut host, &mut peer, 10);
@@ -1190,7 +1190,7 @@ fn peer_authority_pause_freezes_and_resumes_both_at_same_tick() {
 
     // The NON-host proposes the pause: there is no authority to ask.
     peer.world_mut()
-        .resource_mut::<ferrets_bevy_plugin::PauseIntent>()
+        .resource_mut::<ferrets_bevy::PauseIntent>()
         .0 = Some(true);
     step_both(&mut host, &mut peer, 12);
 
@@ -1203,7 +1203,7 @@ fn peer_authority_pause_freezes_and_resumes_both_at_same_tick() {
     assert_eq!(host.world().resource::<GameSession>().tick(), frozen);
 
     peer.world_mut()
-        .resource_mut::<ferrets_bevy_plugin::PauseIntent>()
+        .resource_mut::<ferrets_bevy::PauseIntent>()
         .0 = Some(false);
     step_both(&mut host, &mut peer, 12);
 
@@ -1229,14 +1229,14 @@ fn stale_pause_proposal_does_not_resurrect_after_its_tick_passed() {
     step_both(&mut host, &mut peer, 4);
 
     peer.world_mut()
-        .resource_mut::<ferrets_bevy_plugin::PauseIntent>()
+        .resource_mut::<ferrets_bevy::PauseIntent>()
         .0 = Some(true);
     step_both(&mut host, &mut peer, 12);
     let frozen = utils::tick(&host);
     assert!(host.world().resource::<GameSession>().is_paused());
 
     peer.world_mut()
-        .resource_mut::<ferrets_bevy_plugin::PauseIntent>()
+        .resource_mut::<ferrets_bevy::PauseIntent>()
         .0 = Some(false);
     step_both(&mut host, &mut peer, 12);
     assert!(!peer.world().resource::<GameSession>().is_paused());
@@ -1306,7 +1306,7 @@ fn game_with_mid_game_drop_records_and_replays_identically() {
         registry.register(utils::harness_soldier());
         registry.validate();
     }
-    ferrets_bevy_plugin::replay::playback::install_per_game(playback.world_mut(), replay);
+    ferrets_bevy::replay::playback::install_per_game(playback.world_mut(), replay);
     utils::start_game(&mut playback);
 
     for _ in 0..70 {
@@ -1314,9 +1314,7 @@ fn game_with_mid_game_drop_records_and_replays_identically() {
         playback.world_mut().run_schedule(FixedLast);
     }
 
-    let watched = playback
-        .world()
-        .resource::<ferrets_bevy_plugin::ReplayPlayback>();
+    let watched = playback.world().resource::<ferrets_bevy::ReplayPlayback>();
     assert!(
         watched.is_done(),
         "playback should reach the recording's end"
@@ -1406,7 +1404,7 @@ fn drop_decided_victory_replays_to_same_result() {
         registry.validate();
     }
     spawn_starting_units(&mut playback);
-    ferrets_bevy_plugin::replay::playback::install_per_game(playback.world_mut(), replay);
+    ferrets_bevy::replay::playback::install_per_game(playback.world_mut(), replay);
     utils::start_game(&mut playback);
 
     for _ in 0..70 {
@@ -1425,7 +1423,7 @@ fn drop_decided_victory_replays_to_same_result() {
     assert_eq!(
         playback
             .world()
-            .resource::<ferrets_bevy_plugin::ReplayPlayback>()
+            .resource::<ferrets_bevy::ReplayPlayback>()
             .mismatch(),
         None,
     );
@@ -1516,7 +1514,7 @@ fn lone_winner_victory_past_drop_replays_to_same_result() {
         registry.validate();
     }
     spawn_lone_winner_lineup(&mut playback);
-    ferrets_bevy_plugin::replay::playback::install_per_game(playback.world_mut(), replay);
+    ferrets_bevy::replay::playback::install_per_game(playback.world_mut(), replay);
     utils::start_game(&mut playback);
 
     for _ in 0..90 {
@@ -1535,7 +1533,7 @@ fn lone_winner_victory_past_drop_replays_to_same_result() {
     assert_eq!(
         playback
             .world()
-            .resource::<ferrets_bevy_plugin::ReplayPlayback>()
+            .resource::<ferrets_bevy::ReplayPlayback>()
             .mismatch(),
         None,
     );
@@ -1588,7 +1586,7 @@ fn non_drop_victory_replays_to_same_result() {
     let mut playback = combat_victory_app();
     playback.add_plugins(ReplayPlugin);
     spawn_combatants(&mut playback);
-    ferrets_bevy_plugin::replay::playback::install_per_game(playback.world_mut(), replay);
+    ferrets_bevy::replay::playback::install_per_game(playback.world_mut(), replay);
 
     for _ in 0..90 {
         if playback
@@ -1606,7 +1604,7 @@ fn non_drop_victory_replays_to_same_result() {
     assert_eq!(
         playback
             .world()
-            .resource::<ferrets_bevy_plugin::ReplayPlayback>()
+            .resource::<ferrets_bevy::ReplayPlayback>()
             .mismatch(),
         None,
     );
@@ -1716,12 +1714,12 @@ fn game_with_mid_game_elimination_records_and_replays_identically() {
     let mut playback = ffa_elimination_app();
     playback.add_plugins(ReplayPlugin);
     spawn_ffa_combatants(&mut playback);
-    ferrets_bevy_plugin::replay::playback::install_per_game(playback.world_mut(), replay);
+    ferrets_bevy::replay::playback::install_per_game(playback.world_mut(), replay);
 
     for _ in 0..80 {
         if playback
             .world()
-            .resource::<ferrets_bevy_plugin::ReplayPlayback>()
+            .resource::<ferrets_bevy::ReplayPlayback>()
             .is_done()
         {
             break;
@@ -1730,9 +1728,7 @@ fn game_with_mid_game_elimination_records_and_replays_identically() {
         playback.world_mut().run_schedule(FixedLast);
     }
 
-    let watched = playback
-        .world()
-        .resource::<ferrets_bevy_plugin::ReplayPlayback>();
+    let watched = playback.world().resource::<ferrets_bevy::ReplayPlayback>();
     assert!(
         watched.is_done(),
         "playback should reach the recording's end"
@@ -2098,12 +2094,12 @@ fn game_recorded_by_observer_node_replays_identically() {
     let mut playback = two_player_app();
     playback.add_plugins(ReplayPlugin);
     spawn_combatants(&mut playback);
-    ferrets_bevy_plugin::replay::playback::install_per_game(playback.world_mut(), replay);
+    ferrets_bevy::replay::playback::install_per_game(playback.world_mut(), replay);
 
     for _ in 0..120 {
         if playback
             .world()
-            .resource::<ferrets_bevy_plugin::ReplayPlayback>()
+            .resource::<ferrets_bevy::ReplayPlayback>()
             .is_done()
         {
             break;
@@ -2112,9 +2108,7 @@ fn game_recorded_by_observer_node_replays_identically() {
         playback.world_mut().run_schedule(FixedLast);
     }
 
-    let watched = playback
-        .world()
-        .resource::<ferrets_bevy_plugin::ReplayPlayback>();
+    let watched = playback.world().resource::<ferrets_bevy::ReplayPlayback>();
     assert_eq!(watched.mismatch(), None);
     assert_eq!(
         playback.world().resource::<GameSession>().result(),
@@ -2248,7 +2242,7 @@ const EXPENSIVE_TICK: FixedU64 = FixedU64::const_from_int(65);
 
 /// The capacity a node measuring `exec_millis` per tick reports.
 fn capacity_of(exec_millis: FixedU64) -> GameSpeed {
-    GameSpeed::new(ferrets_bevy_plugin::sustainable_factor(
+    GameSpeed::new(ferrets_bevy::sustainable_factor(
         exec_millis,
         utils::NOMINAL_MILLIS,
     ))

@@ -17,7 +17,7 @@ use bevy::{
     ui::{RelativeCursorPosition, Val2, widget::NodeImageMode},
     window::PrimaryWindow,
 };
-use ferrets_bevy_plugin::PendingInput;
+use ferrets_bevy::PendingInput;
 use ferrets_content::registry::ContentRegistry;
 use ferrets_simulation::{
     components::{

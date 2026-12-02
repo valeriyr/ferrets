@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use bevy::prelude::*;
-use ferrets_bevy_plugin::{PendingInput, ReplayPlayback, ScenarioObjectives};
+use ferrets_bevy::{PendingInput, ReplayPlayback, ScenarioObjectives};
 use ferrets_content::{
     cost::Cost,
     coverage::Coverage,

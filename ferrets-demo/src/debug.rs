@@ -1,7 +1,7 @@
 //! Debug overlay: a live input/sim readout, gizmos, and sandbox spawn.
 
 use bevy::{prelude::*, window::PrimaryWindow};
-use ferrets_bevy_plugin::{PendingInput, TickPacing};
+use ferrets_bevy::{PendingInput, TickPacing};
 use ferrets_geometry::{
     cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize, projection::Projection,
     shape::Shape,

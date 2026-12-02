@@ -10,7 +10,7 @@
 mod utils;
 
 use bevy::{ecs::system::RunSystemOnce, prelude::*};
-use ferrets_bevy_plugin::{PauseIntent, ReplayPlugin, Seek, Step, replay};
+use ferrets_bevy::{PauseIntent, ReplayPlugin, Seek, Step, replay};
 use ferrets_demo::{input, playback, time::NOMINAL_TICK_HZ};
 use ferrets_geometry::projection::Projection;
 use ferrets_replay::{
@@ -42,7 +42,7 @@ fn recorded_game_replays_to_identical_state() {
         .collect();
     let mut app = playback_app(replay);
 
-    let report = ferrets_bevy_plugin::run_playback(app.world_mut());
+    let report = ferrets_bevy::run_playback(app.world_mut());
 
     assert!(report.done, "played every recorded tick");
     assert_eq!(
@@ -78,8 +78,8 @@ fn replay_reaches_same_state_when_seeked_through() {
     } = record_walking_game(MovementModel::Continuous);
     let mut app = playback_app(replay);
 
-    let seeked = ferrets_bevy_plugin::run_until_tick(app.world_mut(), recorded / 2);
-    let report = ferrets_bevy_plugin::run_playback(app.world_mut());
+    let seeked = ferrets_bevy::run_until_tick(app.world_mut(), recorded / 2);
+    let report = ferrets_bevy::run_playback(app.world_mut());
 
     assert_eq!(seeked, recorded / 2, "the seek landed on its target");
     assert_eq!(report.tick, recorded + 1, "then played out to the end");
@@ -105,7 +105,7 @@ fn rebuild_replays_under_recorded_movement_model() {
     assert_eq!(cell.replay.header().movement_model, MovementModel::Cell);
 
     let mut rebuilt = playback::rebuild(cell.replay).expect("the recorded game rebuilds");
-    let report = ferrets_bevy_plugin::run_playback(rebuilt.app.world_mut());
+    let report = ferrets_bevy::run_playback(rebuilt.app.world_mut());
 
     assert_eq!(report.mismatch, None, "rebuilt under the recorded model");
     assert_eq!(positions(rebuilt.app.world_mut()), cell.walked);
@@ -171,7 +171,7 @@ fn seek_key_records_target_ahead() {
     let recorded = record_walking_game(MovementModel::Continuous);
     let mut app = playback_app(recorded.replay);
     app.world_mut().init_resource::<ButtonInput<KeyCode>>();
-    ferrets_bevy_plugin::run_until_tick(app.world_mut(), 10);
+    ferrets_bevy::run_until_tick(app.world_mut(), 10);
 
     press(&mut app, KeyCode::BracketRight);
     app.world_mut()
@@ -275,10 +275,10 @@ fn record_walking_game(model: MovementModel) -> Recorded {
 
     let started = positions(app.world_mut());
     for _ in 0..TICKS {
-        ferrets_bevy_plugin::run_tick(app.world_mut());
+        ferrets_bevy::run_tick(app.world_mut());
     }
     // The recorder writes the ticks that have completed, so flush the last one.
-    ferrets_bevy_plugin::record_input(app.world_mut());
+    ferrets_bevy::record_input(app.world_mut());
 
     let walked = positions(app.world_mut());
     let replay = Replay::read(buffer.bytes().as_slice()).expect("read replay");
@@ -299,6 +299,6 @@ fn playback_app(replay: Replay) -> App {
     app.world_mut()
         .resource_mut::<GameSession>()
         .set_finish_policy(FinishPolicy::Endless);
-    ferrets_bevy_plugin::replay::playback::install_per_game(app.world_mut(), replay);
+    ferrets_bevy::replay::playback::install_per_game(app.world_mut(), replay);
     app
 }

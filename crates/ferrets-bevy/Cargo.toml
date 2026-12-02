@@ -1,5 +1,5 @@
 [package]
-name = "ferrets-bevy-plugin"
+name = "ferrets-bevy"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true

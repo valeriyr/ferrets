@@ -19,7 +19,7 @@ path = "src/bin/replay.rs"
 bevy = { workspace = true, features = ["2d", "ui", "default_font", "bevy_audio"] }
 rfd = "0.17"
 
-ferrets-bevy-plugin.workspace = true
+ferrets-bevy.workspace = true
 ferrets-content.workspace = true
 ferrets-geometry.workspace = true
 ferrets-math.workspace = true

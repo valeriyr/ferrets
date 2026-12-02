@@ -1,7 +1,7 @@
 //! Replay file IO for the demo: record every game to disk, and watch one back
 //! through a native file-open dialog.
 //!
-//! The engine-side recording and playback systems live in `ferrets-bevy-plugin`; this
+//! The engine-side recording and playback systems live in `ferrets-bevy`; this
 //! module supplies the files they read and write, and the menu/teardown plumbing
 //! around them.
 
@@ -12,7 +12,7 @@ use std::{
 };
 
 use bevy::prelude::*;
-use ferrets_bevy_plugin::{ReplayPlayback, replay};
+use ferrets_bevy::{ReplayPlayback, replay};
 use ferrets_content::registry::ContentRegistry;
 use ferrets_replay::{
     header::{RecordedGame, ReplayHeader},
@@ -137,8 +137,8 @@ pub fn start_watching(world: &mut World) {
     };
 
     *world.resource_mut::<GameSession>() = playback::session(&resolved);
-    ferrets_bevy_plugin::install_game_resources(world);
-    ferrets_bevy_plugin::replay::playback::install_per_game(world, replay);
+    ferrets_bevy::install_game_resources(world);
+    ferrets_bevy::replay::playback::install_per_game(world, replay);
     // Hand a scenario to its scene spawner, so playback rebuilds exactly the
     // recorded scene from tick 0. No scenario runtime is installed — the
     // replay is the sole authority, and the win/loss check stands down during
@@ -169,7 +169,7 @@ pub fn teardown_session(world: &mut World) {
     // stores, the network session, recorder/playback, runtimes — so this exit
     // path need not know its roster; what `install_game_resources` clears at
     // the next game's start stays untouched here for the same reason.
-    ferrets_bevy_plugin::teardown_game_resources(world);
+    ferrets_bevy::teardown_game_resources(world);
 
     // Despawn the in-game HUD/overlay (sprites despawned with their sim entities).
     let ui: Vec<Entity> = world

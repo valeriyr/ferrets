@@ -182,7 +182,7 @@ fn replay_forensics() {
     let mut tracks: BTreeMap<SimulationId, (String, Vec<Sample>)> = BTreeMap::new();
     for _ in 0..last + 10 {
         let tick_started = Instant::now();
-        ferrets_bevy_plugin::run_tick(app.world_mut());
+        ferrets_bevy::run_tick(app.world_mut());
         let tick_took = tick_started.elapsed();
         if let Some((ticks, recomputes)) = &mut visibility_times {
             let world = app.world_mut();
@@ -502,9 +502,7 @@ fn replay_forensics() {
         }
     }
 
-    let playback = app
-        .world()
-        .resource::<ferrets_bevy_plugin::ReplayPlayback>();
+    let playback = app.world().resource::<ferrets_bevy::ReplayPlayback>();
     println!(
         "playback done: {}, checksum mismatch: {:?}",
         playback.is_done(),

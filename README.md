@@ -26,7 +26,7 @@
 
 **Replays** — Every session is streamed to a replay file as it runs, so a recording survives a crash. Playback feeds the recorded commands back through the simulation, and embedded checksums verify the replay stays in sync while it plays.
 
-**Rendering** — The simulation core knows nothing about graphics. `ferrets-bevy-plugin` drives it from a Bevy app, and `ferrets-demo` is a playable demo game that exercises every engine feature.
+**Rendering** — The simulation core knows nothing about graphics. `ferrets-bevy` drives it from a Bevy app, and `ferrets-demo` is a playable demo game that exercises every engine feature.
 
 ## Build & test
 
@@ -45,7 +45,7 @@ cargo run --bin demo
 
 ```text
 crates/
-├── ferrets-bevy-plugin  Bevy integration for the ferrets simulation
+├── ferrets-bevy         Bevy integration for the ferrets simulation
 ├── ferrets-content      Content vocabulary and registry for the game engine
 ├── ferrets-geometry     Cell-grid geometry and the projection distance metrics
 ├── ferrets-math         Fixed-point scalars, vectors, rectangles and angles

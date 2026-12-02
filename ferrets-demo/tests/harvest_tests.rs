@@ -4,7 +4,7 @@
 mod utils;
 
 use bevy::prelude::*;
-use ferrets_bevy_plugin::SimulationPlugin;
+use ferrets_bevy::SimulationPlugin;
 use ferrets_content::registry::ContentRegistry;
 use ferrets_demo::{content::CONTENT, map, ruleset, setup};
 use ferrets_script::{content, engine::lua::LuaEngine};

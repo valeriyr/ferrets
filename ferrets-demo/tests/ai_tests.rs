@@ -4,7 +4,7 @@
 mod utils;
 
 use bevy::prelude::*;
-use ferrets_bevy_plugin::{SimulationPlugin, ai::AiPlugin};
+use ferrets_bevy::{SimulationPlugin, ai::AiPlugin};
 use ferrets_content::registry::ContentRegistry;
 use ferrets_demo::{
     ai::{

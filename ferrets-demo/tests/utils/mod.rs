@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 
 use bevy::{app::FixedMain, ecs::system::RunSystemOnce, prelude::*};
-use ferrets_bevy_plugin::{PendingInput, SimulationPlugin};
+use ferrets_bevy::{PendingInput, SimulationPlugin};
 use ferrets_content::registry::ContentRegistry;
 use ferrets_demo::{content::CONTENT, minimap, render, ruleset, scenario, view};
 use ferrets_geometry::{cell_pos::CellPos, projection::Projection};
@@ -302,7 +302,7 @@ fn two_seat_app(role: LocalRole, data: MapData) -> App {
     {
         let world = app.world_mut();
         *world.resource_mut::<ContentRegistry>() = registry;
-        ferrets_bevy_plugin::start_game(world);
+        ferrets_bevy::start_game(world);
     }
     app
 }

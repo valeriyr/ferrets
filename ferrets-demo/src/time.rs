@@ -3,7 +3,7 @@
 //!
 //! Only the *choice* lives here. Holding to it is the engine's business — it
 //! scales this cadence by the chosen speed and throttles it when a tick, or a
-//! peer, cannot keep up (see `ferrets_bevy_plugin::tick`).
+//! peer, cannot keep up (see `ferrets_bevy::tick`).
 
 use ferrets_math::FixedU64;
 use ferrets_simulation::session::game_speed::GameSpeed;

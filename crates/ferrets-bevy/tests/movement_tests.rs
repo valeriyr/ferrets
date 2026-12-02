@@ -665,7 +665,7 @@ fn game_whose_map_serves_no_mover_does_not_start() {
     utils::register_orders_content(&mut app);
     // A map built before its content and never served it: starting the game
     // refuses it, before anything has run.
-    ferrets_bevy_plugin::start_game(app.world_mut());
+    ferrets_bevy::start_game(app.world_mut());
 }
 
 //

@@ -7,7 +7,7 @@ mod utils;
 use std::collections::BTreeMap;
 
 use bevy::prelude::*;
-use ferrets_bevy_plugin::ai::{AiPlugin, AiRuntimes, game_view, install_ai_runtimes};
+use ferrets_bevy::ai::{AiPlugin, AiRuntimes, game_view, install_ai_runtimes};
 use ferrets_content::{
     entity_stats::EntityStatId,
     entity_type_def::EntityTypeDef,
@@ -195,7 +195,7 @@ fn replay_playback_gates_ai_sources_off() {
     ]);
     app.add_plugins(AiPlugin);
     install_ai(&mut app, &[(1, COUNTER)]);
-    ferrets_bevy_plugin::replay::playback::install_per_game(app.world_mut(), empty_replay());
+    ferrets_bevy::replay::playback::install_per_game(app.world_mut(), empty_replay());
     utils::start_game(&mut app);
 
     utils::run_steps(&mut app, 1);

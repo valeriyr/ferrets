@@ -2,7 +2,7 @@
 //! band, and it outlives the unit that fired it.
 
 use bevy::prelude::*;
-use ferrets_bevy_plugin::map;
+use ferrets_bevy::map;
 use ferrets_content::{
     area::Area,
     attack::{AttackDef, Delivery, Slain, Weapon},

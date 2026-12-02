@@ -9,7 +9,7 @@
 //! with `x` right and `y` down.
 
 use bevy::prelude::*;
-use ferrets_bevy_plugin::{install_game_resources, install_scenario_runtime, instantiate_scenario};
+use ferrets_bevy::{install_game_resources, install_scenario_runtime, instantiate_scenario};
 use ferrets_content::registry::ContentRegistry;
 use ferrets_geometry::projection::Projection;
 use ferrets_script::{
@@ -194,7 +194,7 @@ pub fn spawn_scenario_scene(world: &mut World) {
     let scenario = world.resource::<CurrentScenario>().0.clone();
     instantiate_scenario(world, &scenario);
     setup::seed_player_stats(world);
-    ferrets_bevy_plugin::start_game(world);
+    ferrets_bevy::start_game(world);
 }
 
 fn place(

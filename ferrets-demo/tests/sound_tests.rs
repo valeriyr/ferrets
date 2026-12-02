@@ -11,7 +11,7 @@ use bevy::{
     prelude::*,
     window::PrimaryWindow,
 };
-use ferrets_bevy_plugin::TickPacing;
+use ferrets_bevy::TickPacing;
 use ferrets_content::{
     attack::Slain, entity_buffs::EntityBuffId, pool_def::PoolId, registry::ContentRegistry,
     skills::SkillId,

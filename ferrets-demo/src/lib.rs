@@ -5,7 +5,7 @@
 #![allow(clippy::type_complexity, clippy::too_many_arguments)]
 
 use bevy::prelude::*;
-use ferrets_bevy_plugin::{
+use ferrets_bevy::{
     GameSet, NetworkPlugin, NominalTimestep, ReplayPlayback, ReplayPlugin, SimulationPlugin,
     ai::AiPlugin,
 };
