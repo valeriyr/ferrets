@@ -11,6 +11,7 @@ members = [
     "crates/ferrets-bevy",
     "crates/ferrets-content",
     "crates/ferrets-demo",
+    "crates/ferrets-demo-content",
     "crates/ferrets-geometry",
     "crates/ferrets-math",
     "crates/ferrets-nav-grid",
@@ -37,6 +38,7 @@ tokio = { version = "1.52", features = ["full"] }
 # Internal crates
 ferrets-bevy = { path = "crates/ferrets-bevy" }
 ferrets-content = { path = "crates/ferrets-content" }
+ferrets-demo-content = { path = "crates/ferrets-demo-content" }
 ferrets-geometry = { path = "crates/ferrets-geometry" }
 ferrets-math = { path = "crates/ferrets-math" }
 ferrets-nav-grid = { path = "crates/ferrets-nav-grid" }

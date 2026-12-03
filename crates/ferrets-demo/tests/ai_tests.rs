@@ -1,25 +1,16 @@
-//! The demo's embedded AI script: it loads against the demo content and, in a
-//! headless game, builds its economy and army.
+//! The demo's AIs: the seats carry what their brains declare and, in a
+//! headless game, each brain builds its economy and army.
 
 mod utils;
 
 use bevy::prelude::*;
+
 use ferrets_bevy::{SimulationPlugin, ai::AiPlugin};
 use ferrets_content::registry::ContentRegistry;
-use ferrets_demo::{
-    ai::{
-        self, conclave_ai, elves_ai, human_ai, install_demo_ai, orc_ai, swarm_ai, terran_ai,
-        undead_ai,
-    },
-    content::CONTENT,
-    map, ruleset, setup,
-};
+use ferrets_demo::{ai, map, setup};
+use ferrets_demo_content::{maps::skirmish, ruleset};
+use ferrets_geometry::projection::Projection;
 use ferrets_math::FixedU64;
-use ferrets_script::{
-    ai::view::content::ContentView,
-    content,
-    engine::{ScriptEngine, lua::LuaEngine},
-};
 use ferrets_simulation::{
     components::{
         entity_info::EntityInfoComponent, location::LocationComponent, owner::OwnerComponent,
@@ -37,27 +28,8 @@ use ferrets_simulation::{
 };
 
 #[test]
-fn ai_scripts_load() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content");
-    let content = ContentView::from_registry(&registry, MovementModel::Continuous);
-
-    for script in [
-        human_ai(),
-        orc_ai(),
-        swarm_ai(),
-        conclave_ai(),
-        elves_ai(),
-        terran_ai(),
-        undead_ai(),
-    ] {
-        let runtime = LuaEngine.load_ai(&script, &content).expect("demo ai loads");
-        assert_eq!(runtime.period(), 20);
-    }
-}
-
-#[test]
 fn demo_seats_carry_what_their_brains_declare() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content");
+    let registry = ferrets_demo_content::load().expect("demo content");
 
     // Every demo brain plays fair: fog-limited, detecting through its
     // detectors — and the seat the lobby builds for a race says exactly that.
@@ -106,7 +78,7 @@ fn field_races_ai_build_economy_and_army() {
         GameSession::configured(
             LocalRole::Player(0),
             slots,
-            map::NAME,
+            skirmish::NAME,
             Authority::Host {
                 ai_hosting: AiHosting::Replicated,
             },
@@ -120,10 +92,10 @@ fn field_races_ai_build_economy_and_army() {
     {
         let world = app.world_mut();
         *world.resource_mut::<ContentRegistry>() =
-            content::load(&LuaEngine, CONTENT).expect("demo content");
+            ferrets_demo_content::load().expect("demo content");
         setup::spawn_demo_scene(world);
         let model = world.resource::<Map>().movement_model();
-        install_demo_ai(world, model);
+        ai::install_demo_ai(world, model);
     }
 
     for _ in 0..7000 {
@@ -180,7 +152,7 @@ fn elves_ai_builds_economy_and_army() {
         GameSession::configured(
             LocalRole::Player(0),
             slots,
-            map::NAME,
+            skirmish::NAME,
             Authority::Host {
                 ai_hosting: AiHosting::Replicated,
             },
@@ -194,10 +166,10 @@ fn elves_ai_builds_economy_and_army() {
     {
         let world = app.world_mut();
         *world.resource_mut::<ContentRegistry>() =
-            content::load(&LuaEngine, CONTENT).expect("demo content");
+            ferrets_demo_content::load().expect("demo content");
         setup::spawn_demo_scene(world);
         let model = world.resource::<Map>().movement_model();
-        install_demo_ai(world, model);
+        ai::install_demo_ai(world, model);
     }
 
     for _ in 0..7000 {
@@ -239,7 +211,7 @@ fn terran_ai_builds_economy_and_army() {
         GameSession::configured(
             LocalRole::Player(0),
             slots,
-            map::NAME,
+            skirmish::NAME,
             Authority::Host {
                 ai_hosting: AiHosting::Replicated,
             },
@@ -253,10 +225,10 @@ fn terran_ai_builds_economy_and_army() {
     {
         let world = app.world_mut();
         *world.resource_mut::<ContentRegistry>() =
-            content::load(&LuaEngine, CONTENT).expect("demo content");
+            ferrets_demo_content::load().expect("demo content");
         setup::spawn_demo_scene(world);
         let model = world.resource::<Map>().movement_model();
-        install_demo_ai(world, model);
+        ai::install_demo_ai(world, model);
     }
 
     for _ in 0..7000 {
@@ -304,7 +276,7 @@ fn undead_ai_builds_economy_and_army() {
         GameSession::configured(
             LocalRole::Player(0),
             slots,
-            map::NAME,
+            skirmish::NAME,
             Authority::Host {
                 ai_hosting: AiHosting::Replicated,
             },
@@ -318,10 +290,10 @@ fn undead_ai_builds_economy_and_army() {
     {
         let world = app.world_mut();
         *world.resource_mut::<ContentRegistry>() =
-            content::load(&LuaEngine, CONTENT).expect("demo content");
+            ferrets_demo_content::load().expect("demo content");
         setup::spawn_demo_scene(world);
         let model = world.resource::<Map>().movement_model();
-        install_demo_ai(world, model);
+        ai::install_demo_ai(world, model);
     }
 
     for _ in 0..7000 {
@@ -388,7 +360,7 @@ fn ai_builds_economy_and_army() {
         GameSession::configured(
             LocalRole::Player(0),
             slots,
-            map::NAME,
+            skirmish::NAME,
             Authority::Host {
                 ai_hosting: AiHosting::Replicated,
             },
@@ -402,10 +374,10 @@ fn ai_builds_economy_and_army() {
     {
         let world = app.world_mut();
         *world.resource_mut::<ContentRegistry>() =
-            content::load(&LuaEngine, CONTENT).expect("demo content");
+            ferrets_demo_content::load().expect("demo content");
         setup::spawn_demo_scene(world);
         let model = world.resource::<Map>().movement_model();
-        install_demo_ai(world, model);
+        ai::install_demo_ai(world, model);
     }
 
     // 350 seconds of game time — the 96×96 map's longer walks stretch the
@@ -473,14 +445,14 @@ fn boss_mans_its_fleet_and_defends_lake() {
         PlayerSlot::free(1),
         PlayerSlot::free(2),
         PlayerSlot::free(3),
-        PlayerSlot::environment(map::BOSS, AiVision::Filtered, AiDetection::Detectors),
+        PlayerSlot::environment(skirmish::BOSS, AiVision::Filtered, AiDetection::Detectors),
     ];
     let mut app = App::new();
     app.add_plugins(SimulationPlugin::new(
         GameSession::configured(
             LocalRole::Player(0),
             slots,
-            map::NAME,
+            skirmish::NAME,
             Authority::Host {
                 ai_hosting: AiHosting::Replicated,
             },
@@ -494,10 +466,10 @@ fn boss_mans_its_fleet_and_defends_lake() {
     {
         let world = app.world_mut();
         *world.resource_mut::<ContentRegistry>() =
-            content::load(&LuaEngine, CONTENT).expect("demo content");
+            ferrets_demo_content::load().expect("demo content");
         setup::spawn_demo_scene(world);
         let model = world.resource::<Map>().movement_model();
-        install_demo_ai(world, model);
+        ai::install_demo_ai(world, model);
     }
 
     // A lone archer strays to the lake shore, within a ship's aggro range.
@@ -513,13 +485,13 @@ fn boss_mans_its_fleet_and_defends_lake() {
     // up to the brain's cap of four — ships are free, so the boss's empty
     // stockpile never blocks production.
     assert_eq!(count_owned(world, 0, "archer"), 0);
-    assert_eq!(count_owned(world, map::BOSS, "ship"), 4);
-    assert_eq!(count_owned(world, map::BOSS, "sea_fortress"), 1);
+    assert_eq!(count_owned(world, skirmish::BOSS, "ship"), 4);
+    assert_eq!(count_owned(world, skirmish::BOSS, "sea_fortress"), 1);
     // The boss neither ends the game nor gets eliminated.
     let session = world.resource::<GameSession>();
     assert_eq!(session.result(), None);
     assert!(
-        !session.is_player_eliminated(map::BOSS),
+        !session.is_player_eliminated(skirmish::BOSS),
         "an environment seat is out of the running, not out of the game"
     );
 
@@ -528,7 +500,7 @@ fn boss_mans_its_fleet_and_defends_lake() {
     let sunk: Vec<Entity> = world
         .query::<(Entity, &EntityInfoComponent, &OwnerComponent)>()
         .iter(world)
-        .filter(|(_, info, owner)| info.type_name() == "ship" && owner.player() == map::BOSS)
+        .filter(|(_, info, owner)| info.type_name() == "ship" && owner.player() == skirmish::BOSS)
         .map(|(entity, _, _)| entity)
         .take(2)
         .collect();
@@ -538,7 +510,7 @@ fn boss_mans_its_fleet_and_defends_lake() {
     for _ in 0..600 {
         app.world_mut().run_schedule(FixedUpdate);
     }
-    assert_eq!(count_owned(app.world_mut(), map::BOSS, "ship"), 4);
+    assert_eq!(count_owned(app.world_mut(), skirmish::BOSS, "ship"), 4);
 }
 
 #[test]
@@ -565,9 +537,8 @@ fn ai_economy_runs_under_continuous_movement() {
         ),
         PlayerSlot::free(3),
     ];
-    let mut data = map::data();
-    data.set_movement_model(MovementModel::Continuous);
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content");
+    let data = skirmish::data(Projection::Isometric, MovementModel::Continuous);
+    let registry = ferrets_demo_content::load().expect("demo content");
     let game_map = Map::from_data(&data, &registry);
 
     let mut app = App::new();
@@ -575,7 +546,7 @@ fn ai_economy_runs_under_continuous_movement() {
         GameSession::configured(
             LocalRole::Player(0),
             slots,
-            map::NAME,
+            skirmish::NAME,
             Authority::Host {
                 ai_hosting: AiHosting::Replicated,
             },
@@ -589,10 +560,10 @@ fn ai_economy_runs_under_continuous_movement() {
     {
         let world = app.world_mut();
         *world.resource_mut::<ContentRegistry>() =
-            content::load(&LuaEngine, CONTENT).expect("demo content");
+            ferrets_demo_content::load().expect("demo content");
         setup::spawn_demo_scene(world);
         let model = world.resource::<Map>().movement_model();
-        install_demo_ai(world, model);
+        ai::install_demo_ai(world, model);
     }
 
     for _ in 0..5000 {

@@ -14,7 +14,13 @@ use bevy::{
     input::keyboard::{Key, KeyboardInput},
     prelude::*,
 };
+
 use ferrets_bevy::{install_game_resources, install_network_session};
+use ferrets_content::registry::ContentRegistry;
+use ferrets_demo_content::{
+    maps::{self, skirmish},
+    ruleset,
+};
 use ferrets_network::{
     bootstrap,
     lobby::{
@@ -43,10 +49,8 @@ use ferrets_simulation::{
     skirmish::Skirmish,
 };
 
-use ferrets_content::registry::ContentRegistry;
-
 use crate::{
-    ai, map, ruleset,
+    ai,
     settings::Settings,
     skirmish::CurrentSkirmish,
     states::{GameState, LobbyMode},
@@ -182,10 +186,11 @@ fn next_team(team: Option<TeamId>, seats: usize) -> Option<TeamId> {
     }
 }
 
-/// The chosen map's declaration. The lobby is driven by it: seats become
-/// rows, and the started skirmish is composed from it.
-fn map_data(name: &str) -> MapData {
-    map::by_name(name).unwrap_or_else(|| panic!("the lobby names an unknown map '{name}'"))
+/// The chosen map's declaration under the settings' projection and movement
+/// model.
+fn map_data(name: &str, settings: &Settings) -> MapData {
+    maps::by_name(name, settings.view.projection(), settings.movement_model)
+        .unwrap_or_else(|| panic!("the lobby names an unknown map '{name}'"))
 }
 
 /// A team's short label for the slot row: a number, or `-` for no team.
@@ -233,10 +238,10 @@ pub struct LobbyConfig {
 }
 
 impl LobbyConfig {
-    fn for_mode(mode: LobbyMode) -> Self {
+    fn for_mode(mode: LobbyMode, settings: &Settings) -> Self {
         // One configurable row per player seat the chosen map declares.
-        let map = map::NAME.to_string();
-        let seats = map_data(&map).player_seats().count();
+        let map = skirmish::NAME.to_string();
+        let seats = map_data(&map, settings).player_seats().count();
         let slots: Vec<SlotView> = (0..seats)
             .map(|i| SlotView {
                 kind: match (mode, i) {
@@ -359,8 +364,8 @@ pub struct ObserverText;
 //
 
 /// Builds the lobby config and (for network modes) opens the connection.
-pub fn enter_lobby(mut commands: Commands, mode: Res<LobbyMode>) {
-    let mut config = LobbyConfig::for_mode(*mode);
+pub fn enter_lobby(mut commands: Commands, mode: Res<LobbyMode>, settings: Res<Settings>) {
+    let mut config = LobbyConfig::for_mode(*mode, &settings);
     match *mode {
         LobbyMode::Host => match open_host(config.mode, TCP_PORT, config.slots.len()) {
             Ok(host) => {
@@ -999,7 +1004,12 @@ fn can_start(mode: &LobbyMode, link: Option<&LobbyLink>) -> bool {
 //
 
 /// Builds the lobby UI for the current mode.
-pub fn setup_lobby(mut commands: Commands, mode: Res<LobbyMode>, config: Res<LobbyConfig>) {
+pub fn setup_lobby(
+    mut commands: Commands,
+    mode: Res<LobbyMode>,
+    config: Res<LobbyConfig>,
+    settings: Res<Settings>,
+) {
     let is_client = *mode == LobbyMode::Client;
     let title = match *mode {
         LobbyMode::Local => "Local game",
@@ -1135,7 +1145,7 @@ pub fn setup_lobby(mut commands: Commands, mode: Res<LobbyMode>, config: Res<Lob
 
         // The environment combatants the map seats beyond the lobby's slots —
         // shown so every player knows, configured by no one.
-        for seat in map_data(&config.map).environment_seats() {
+        for seat in map_data(&config.map, &settings).environment_seats() {
             parent.spawn(row_node()).with_children(|row| {
                 row.spawn((
                     Text::new(format!("Slot {seat}: Environment")),
@@ -1458,7 +1468,7 @@ pub fn start_game(world: &mut World) {
     let mut skirmish = vacant_skirmish(
         world.resource::<LobbyConfig>(),
         world.resource::<ContentRegistry>(),
-        model,
+        world.resource::<Settings>(),
     );
     let seated = player_slots(
         world.resource::<LobbyConfig>(),
@@ -1567,16 +1577,16 @@ pub fn start_game(world: &mut World) {
 
 /// The vacant skirmish for the lobby's chosen map: one slot per map seat —
 /// player seats free, environment seats seated — and the default finish rule.
-/// `model` is the movement model of the map played.
+/// `settings` hold the projection and movement model of the map played.
 fn vacant_skirmish(
     config: &LobbyConfig,
     registry: &ContentRegistry,
-    model: MovementModel,
+    settings: &Settings,
 ) -> Skirmish {
     Skirmish {
         slots: {
-            let (vision, detection) = ai::environment_senses(registry, model);
-            player_slot::vacant_slots(&map_data(&config.map), vision, detection)
+            let (vision, detection) = ai::environment_senses(registry, settings.movement_model);
+            player_slot::vacant_slots(&map_data(&config.map, settings), vision, detection)
         },
         map: config.map.clone(),
         finish_policy: FinishPolicy::LastStanding {

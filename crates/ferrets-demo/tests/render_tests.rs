@@ -8,6 +8,7 @@ mod utils;
 use std::f32::consts::FRAC_1_SQRT_2;
 
 use bevy::{ecs::system::RunSystemOnce, prelude::*};
+
 use ferrets_content::{
     attack::{Delivery, Slain, Weapon},
     entity_stats::EntityStatId,
@@ -25,9 +26,9 @@ use ferrets_demo::{
         self, Directional, DrawnBearings, DrawnFacing, FogReveal, ObserverPerspective, PrevPos,
         Puffs, Sighted, SkillPulses,
     },
-    ruleset,
     time::NOMINAL_TICK_HZ,
 };
+use ferrets_demo_content::ruleset;
 use ferrets_geometry::{cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize};
 use ferrets_math::{FixedU64, facing::Facing};
 use ferrets_nav_grid::layer_mask::LayerMask;

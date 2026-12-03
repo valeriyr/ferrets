@@ -1,0 +1,16 @@
+[package]
+name = "ferrets-demo-content"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The demo's content: races, AI brains, maps, scenarios and ruleset."
+
+[dependencies]
+ferrets-content.workspace = true
+ferrets-geometry.workspace = true
+ferrets-math.workspace = true
+ferrets-nav-grid.workspace = true
+ferrets-script.workspace = true
+ferrets-simulation.workspace = true

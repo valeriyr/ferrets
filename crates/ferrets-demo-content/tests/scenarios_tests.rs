@@ -1,8 +1,11 @@
-//! The shipped story mission: its script loads against the real demo content
-//! and resolves to victory once a training camp and three archers are fielded,
-//! defeat once everything is gone.
+//! The demo's scenarios: each is found by its own name, and the story
+//! mission's script loads against the real demo content and resolves to
+//! victory once a training camp and three archers are fielded, defeat once
+//! everything is gone.
 
-use ferrets_demo::{content::CONTENT, scenario::builtin_mission};
+mod utils;
+
+use ferrets_demo_content::scenarios::{self, build_army};
 use ferrets_geometry::{
     cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize, projection::Projection,
 };
@@ -11,9 +14,8 @@ use ferrets_script::{
         content::ContentView,
         game::{EntityView, GameView, Whereabouts},
     },
-    content,
     engine::{ScriptEngine, lua::LuaEngine},
-    scenario::Outcome,
+    scenario::{Outcome, ScenarioRuntime},
 };
 use ferrets_simulation::movement_model::MovementModel;
 
@@ -61,18 +63,54 @@ fn mission_is_lost_when_everything_is_gone() {
     assert_eq!(status.outcome, Outcome::Defeat);
 }
 
+#[test]
+fn catalogue_lists_build_army() {
+    assert_eq!(scenarios::names().collect::<Vec<_>>(), [build_army::NAME]);
+}
+
+#[test]
+fn every_scenario_is_found_by_its_name() {
+    for name in scenarios::names() {
+        for (projection, movement_model) in utils::RULES {
+            let scenario = scenarios::by_name(name, projection, movement_model)
+                .unwrap_or_else(|| panic!("'{name}' is not found"));
+            assert_eq!(scenario.name, name);
+        }
+    }
+}
+
+#[test]
+fn every_scenario_map_is_built_under_projection_and_movement_model_asked_for() {
+    for name in scenarios::names() {
+        for (projection, movement_model) in utils::RULES {
+            let scenario =
+                scenarios::by_name(name, projection, movement_model).expect("listed scenario");
+            assert_eq!(scenario.map.projection(), projection, "{name}");
+            assert_eq!(scenario.map.movement_model(), movement_model, "{name}");
+        }
+    }
+}
+
+#[test]
+fn unknown_name_finds_no_scenario() {
+    assert_eq!(
+        scenarios::by_name("nowhere", Projection::Isometric, MovementModel::Cell),
+        None
+    );
+}
+
 //
 // ─── Helpers ────────────────────────────────────────────────────────────────
 //
 
 /// Loads the mission against a `ContentView` built from the real demo content,
 /// proving script and content agree.
-fn load_mission() -> Box<dyn ferrets_script::scenario::ScenarioRuntime> {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+fn load_mission() -> Box<dyn ScenarioRuntime> {
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let view = ContentView::from_registry(&registry, MovementModel::Continuous);
     LuaEngine
         .load_scenario(
-            &builtin_mission(Projection::Isometric, MovementModel::Cell).script,
+            &build_army::mission(Projection::Isometric, MovementModel::Cell).script,
             &view,
         )
         .expect("mission loads")

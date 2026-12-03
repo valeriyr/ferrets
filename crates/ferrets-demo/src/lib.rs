@@ -5,6 +5,7 @@
 #![allow(clippy::type_complexity, clippy::too_many_arguments)]
 
 use bevy::prelude::*;
+
 use ferrets_bevy::{
     GameSet, NetworkPlugin, NominalTimestep, ReplayPlayback, ReplayPlugin, SimulationPlugin,
     ai::AiPlugin,
@@ -26,7 +27,6 @@ pub mod minimap;
 pub mod playback;
 pub mod render;
 mod replay;
-pub mod ruleset;
 pub mod scenario;
 pub mod settings;
 pub mod setup;

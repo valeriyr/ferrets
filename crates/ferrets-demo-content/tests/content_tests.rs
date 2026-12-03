@@ -1,7 +1,5 @@
-//! The demo's embedded content script and map: they load, validate, and agree
-//! with each other.
-
-mod utils;
+//! The demo content and its maps: they load, validate, and agree with each
+//! other.
 
 use ferrets_content::{
     area::Area,
@@ -49,20 +47,19 @@ use ferrets_content::{
     terrains::Terrains,
     work::{Attachment, BerthStance, CrewLimit, WorkPresence},
 };
-use ferrets_demo::{content::CONTENT, map};
-use ferrets_geometry::{cell_pos::CellPos, cell_size::CellSize};
+use ferrets_demo_content::maps::{self, skirmish};
+use ferrets_geometry::{cell_pos::CellPos, cell_size::CellSize, projection::Projection};
 use ferrets_math::{FixedI64, FixedU64, fixed_vec2::FixedVec2};
 use ferrets_nav_grid::{
     layer_mask::LayerMask,
     mover_shape::MoverShape,
     slope::{Direction, Slope},
 };
-use ferrets_script::{content, engine::lua::LuaEngine};
-use ferrets_simulation::{entity_def, form::Form, map::Map};
+use ferrets_simulation::{entity_def, form::Form, map::Map, movement_model::MovementModel};
 
 #[test]
 fn content_loads_and_validates() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
 
     for name in [
         "gold_mine",
@@ -137,7 +134,6 @@ fn content_loads_and_validates() {
     assert!(registry.field("creep").is_some() && registry.field("power").is_some());
     assert!(registry.research("siege_tech").is_some());
     assert!(registry.skill("scanner_sweep").is_some());
-    assert!(registry.has_layer(map::GROUND) && registry.has_layer(map::AIR));
     for terrain in ["land", "shallow_water", "deep_water"] {
         assert!(registry.has_terrain(terrain), "missing terrain '{terrain}'");
     }
@@ -151,7 +147,7 @@ fn content_loads_and_validates() {
 
 #[test]
 fn farms_provide_supply_and_units_carry_supply_cost() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
 
     for name in ["farm", "pig_farm", "supply_depot"] {
         let farm = registry.entity(name).expect("farm is registered");
@@ -176,7 +172,7 @@ fn farms_provide_supply_and_units_carry_supply_cost() {
 
 #[test]
 fn worker_presences_are_all_reachable_in_play_and_differ_by_race() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
 
     let presences = |name: &str| {
         let def = registry.entity(name).expect("worker is registered");
@@ -260,7 +256,7 @@ fn worker_presences_are_all_reachable_in_play_and_differ_by_race() {
 
 #[test]
 fn wisp_banks_where_it_sits_and_elves_store_nothing() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let wisp = registry.entity("wisp").expect("wisp is registered");
     let carrier = wisp.resource_carrier.as_ref().expect("the wisp carries");
 
@@ -272,7 +268,7 @@ fn wisp_banks_where_it_sits_and_elves_store_nothing() {
         WorkPresence::Attached(Attachment::new(
             "canopy",
             BerthStance::Orbit {
-                radius: utils::fixed("0.3"),
+                radius: fixed("0.3"),
                 period: 60,
             },
         ))
@@ -285,7 +281,7 @@ fn wisp_banks_where_it_sits_and_elves_store_nothing() {
         WorkPresence::Attached(Attachment::new(
             "rim",
             BerthStance::Roaming {
-                speed: utils::fixed("0.05"),
+                speed: fixed("0.05"),
                 dwell: 40,
             },
         ))
@@ -338,7 +334,7 @@ fn wisp_banks_where_it_sits_and_elves_store_nothing() {
 
 #[test]
 fn elf_structures_root_and_uproot_as_pairs() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
 
     // The moon well is the one that stays dug in.
     let well = registry
@@ -410,7 +406,7 @@ fn elf_structures_root_and_uproot_as_pairs() {
 
 #[test]
 fn swarm_structures_are_built_by_drone_they_consume() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let drone = registry.entity("drone").expect("drone is registered");
     let builder = drone.builder.as_ref().expect("the drone builds");
 
@@ -448,7 +444,7 @@ fn swarm_structures_are_built_by_drone_they_consume() {
 
 #[test]
 fn hatchery_breeds_larvae_that_grow_into_drones_swarmlings_overlords_and_tuskers() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let hatchery = registry.entity("hatchery").expect("hatchery is registered");
     let brood = hatchery.breeder.as_ref().expect("the hatchery breeds");
     assert_eq!(brood.breeds(), "larva");
@@ -476,7 +472,7 @@ fn hatchery_breeds_larvae_that_grow_into_drones_swarmlings_overlords_and_tuskers
         group
             .points()
             .iter()
-            .all(|point| point.y == utils::signed_cells("3.5"))
+            .all(|point| point.y == signed_cells("3.5"))
     );
     let larva = registry.entity("larva").expect("larva is registered");
     assert_eq!(
@@ -524,7 +520,7 @@ fn hatchery_breeds_larvae_that_grow_into_drones_swarmlings_overlords_and_tuskers
         })
         .expect("a larva drains off creep");
     // 1.25 a tick over the 20 ticks of a second is the whole pool of 25.
-    assert_eq!(drain, utils::signed_cells("1.25"));
+    assert_eq!(drain, signed_cells("1.25"));
     assert_eq!(max_health, FixedU64::from_num(25));
     let [drone, swarmling, overlord, tusker] = larva.morphs.as_slice() else {
         panic!("the larva grows into exactly four things");
@@ -572,7 +568,7 @@ fn hatchery_breeds_larvae_that_grow_into_drones_swarmlings_overlords_and_tuskers
 
 #[test]
 fn hatchery_grows_into_hive_inside_cocoon_that_carries_its_brood() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let hatchery = registry.entity("hatchery").expect("hatchery is registered");
     let [growth] = hatchery.morphs.as_slice() else {
         panic!("the hatchery grows into exactly one thing");
@@ -651,7 +647,7 @@ fn hatchery_grows_into_hive_inside_cocoon_that_carries_its_brood() {
 
 #[test]
 fn killed_swarm_structures_burst_into_hatchlings_that_expire() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
 
     // Spawn nobody pays for and nobody keeps: four hundred ticks at twenty a
     // second is twenty seconds of a unit, and then it is gone.
@@ -708,7 +704,7 @@ fn killed_swarm_structures_burst_into_hatchlings_that_expire() {
 
 #[test]
 fn swarmling_grows_into_ravager_inside_cocoon() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let swarmling = registry
         .entity("swarmling")
         .expect("swarmling is registered");
@@ -743,7 +739,7 @@ fn swarmling_grows_into_ravager_inside_cocoon() {
 
 #[test]
 fn swarmling_grows_into_burster_once_acid_nest_stands() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let swarmling = registry
         .entity("swarmling")
         .expect("swarmling is registered");
@@ -781,7 +777,7 @@ fn swarmling_grows_into_burster_once_acid_nest_stands() {
 
 #[test]
 fn larva_grows_into_tusker_once_tusker_cavern_stands() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let cavern = registry
         .entity("tusker_cavern")
         .expect("tusker_cavern is registered");
@@ -799,17 +795,17 @@ fn larva_grows_into_tusker_once_tusker_cavern_stands() {
     );
     assert_eq!(
         tusker.location.and_then(|location| location.radius()),
-        Some(utils::fixed("0.5"))
+        Some(fixed("0.5"))
     );
 }
 
 #[test]
 fn ground_levels_block_ground_sight_alone() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let ground = registry
-        .layer(map::GROUND)
+        .layer(maps::GROUND)
         .expect("ground layer is registered");
-    let air = registry.layer(map::AIR).expect("air layer is registered");
+    let air = registry.layer(maps::AIR).expect("air layer is registered");
 
     assert_eq!(
         registry.layer_def(ground).relief_blocks(),
@@ -820,7 +816,7 @@ fn ground_levels_block_ground_sight_alone() {
 
 #[test]
 fn standing_stones_block_sight_and_huntress_sees_one_level_up() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let blocks_sight = |name: &str| {
         registry
             .entity(name)
@@ -844,8 +840,8 @@ fn standing_stones_block_sight_and_huntress_sees_one_level_up() {
 
 #[test]
 fn standing_stones_stand_on_land_map_places_them_on() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
-    let data = map::data();
+    let registry = ferrets_demo_content::load().expect("demo content loads");
+    let data = skirmish::data(Projection::Isometric, MovementModel::Cell);
     let live = Map::from_data(&data, &registry);
 
     let stones: Vec<_> = data
@@ -875,11 +871,11 @@ fn standing_stones_stand_on_land_map_places_them_on() {
 
 #[test]
 fn smoke_blocks_everyone_and_fog_cloud_blinds_enemies_alone() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let ground = registry
-        .layer(map::GROUND)
+        .layer(maps::GROUND)
         .expect("ground layer is registered");
-    let air = registry.layer(map::AIR).expect("air layer is registered");
+    let air = registry.layer(maps::AIR).expect("air layer is registered");
     let field =
         |name: &str| registry.field_def(registry.field(name).expect("the field is registered"));
 
@@ -920,11 +916,11 @@ fn swarm_and_undead_ground_spreads_on_ground_alone() {
     // Creep and blight are ground for walkers to stand and build on; what
     // flies over them answers to neither. Power, the veil and true sight are
     // for whatever stands or flies in them.
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let ground = registry
-        .layer(map::GROUND)
+        .layer(maps::GROUND)
         .expect("ground layer is registered");
-    let air = registry.layer(map::AIR).expect("air layer is registered");
+    let air = registry.layer(maps::AIR).expect("air layer is registered");
     let spreads_on = |name: &str| {
         let field = registry.field(name).expect("the field is registered");
         registry.field_def(field).spreads_on()
@@ -940,7 +936,7 @@ fn swarm_and_undead_ground_spreads_on_ground_alone() {
 
 #[test]
 fn blight_stays_once_nothing_sustains_it() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let blight = registry
         .field("blight")
         .expect("blight field is registered");
@@ -950,7 +946,7 @@ fn blight_stays_once_nothing_sustains_it() {
 
 #[test]
 fn creep_watches_for_its_spreader_and_power_does_not() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let creep = registry.field("creep").expect("creep field is registered");
     let power = registry.field("power").expect("power field is registered");
 
@@ -969,7 +965,7 @@ fn creep_watches_for_its_spreader_and_power_does_not() {
 
 #[test]
 fn conclave_probe_places_sites_and_nexus_projects_power() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let power = registry.field("power").expect("power field is registered");
 
     let probe = registry.entity("probe").expect("probe is registered");
@@ -1023,7 +1019,7 @@ fn conclave_probe_places_sites_and_nexus_projects_power() {
 
 #[test]
 fn war_drums_rallies_owned_units_for_stockpile_price() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
 
     let war_drums = registry
         .skill("war_drums")
@@ -1053,7 +1049,7 @@ fn war_drums_rallies_owned_units_for_stockpile_price() {
 
 #[test]
 fn grunt_and_shaman_carry_their_abilities() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
 
     let blood_rite = registry
         .skill("blood_rite")
@@ -1094,8 +1090,11 @@ fn grunt_and_shaman_carry_their_abilities() {
 
 #[test]
 fn map_builds_against_content_with_sea_lake_rivers_and_levels() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
-    let live = Map::from_data(&map::data(), &registry);
+    let registry = ferrets_demo_content::load().expect("demo content loads");
+    let live = Map::from_data(
+        &skirmish::data(Projection::Isometric, MovementModel::Cell),
+        &registry,
+    );
     let grid = live.nav_grid();
     let ground = registry
         .layer("ground")
@@ -1180,8 +1179,11 @@ fn map_builds_against_content_with_sea_lake_rivers_and_levels() {
 
 #[test]
 fn cliff_bands_ring_plateaus_mountain_and_mesa() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
-    let live = Map::from_data(&map::data(), &registry);
+    let registry = ferrets_demo_content::load().expect("demo content loads");
+    let live = Map::from_data(
+        &skirmish::data(Projection::Isometric, MovementModel::Cell),
+        &registry,
+    );
     let grid = live.nav_grid();
     let ground = registry
         .layer("ground")
@@ -1220,8 +1222,11 @@ fn cliff_bands_ring_plateaus_mountain_and_mesa() {
 
 #[test]
 fn soldiers_and_walkers_wade_rim_and_ships_keep_off_land() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
-    let live = Map::from_data(&map::data(), &registry);
+    let registry = ferrets_demo_content::load().expect("demo content loads");
+    let live = Map::from_data(
+        &skirmish::data(Projection::Isometric, MovementModel::Cell),
+        &registry,
+    );
     let fits = |name: &str, x, y| {
         live.nav_grid()
             .fits(CellPos::new(x, y), shape_of(&registry, &live, name))
@@ -1259,8 +1264,8 @@ fn soldiers_and_walkers_wade_rim_and_ships_keep_off_land() {
 
 #[test]
 fn fliers_are_in_air_and_occupy_it_alone() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
-    let air = registry.layer(map::AIR).expect("air layer is registered");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
+    let air = registry.layer(maps::AIR).expect("air layer is registered");
 
     for flier in [
         "gryphon_aloft",
@@ -1286,8 +1291,11 @@ fn fliers_are_in_air_and_occupy_it_alone() {
 
 #[test]
 fn only_naga_crosses_river_off_its_fords() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
-    let live = Map::from_data(&map::data(), &registry);
+    let registry = ferrets_demo_content::load().expect("demo content loads");
+    let live = Map::from_data(
+        &skirmish::data(Projection::Isometric, MovementModel::Cell),
+        &registry,
+    );
     let fits = |name: &str, x, y| {
         live.nav_grid()
             .fits(CellPos::new(x, y), shape_of(&registry, &live, name))
@@ -1302,7 +1310,7 @@ fn only_naga_crosses_river_off_its_fords() {
     // Of everything that moves in the ground layer over land, the naga alone
     // swims the deep water on the axis.
     let ground = registry
-        .layer(map::GROUND)
+        .layer(maps::GROUND)
         .expect("ground layer is registered");
     let land = registry.terrain("land").expect("land is registered");
     for def in registry.entities().filter(|def| def.can_move()) {
@@ -1324,8 +1332,11 @@ fn only_naga_crosses_river_off_its_fords() {
 
 #[test]
 fn river_channel_runs_into_lake_deep_water() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
-    let live = Map::from_data(&map::data(), &registry);
+    let registry = ferrets_demo_content::load().expect("demo content loads");
+    let live = Map::from_data(
+        &skirmish::data(Projection::Isometric, MovementModel::Cell),
+        &registry,
+    );
     let deep = registry.terrain("deep_water");
 
     // Down the vertical arm's axis from the north edge to the lake's middle,
@@ -1343,8 +1354,11 @@ fn river_channel_runs_into_lake_deep_water() {
 
 #[test]
 fn river_runs_three_deep_between_shallow_banks_and_fords_five_across() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
-    let live = Map::from_data(&map::data(), &registry);
+    let registry = ferrets_demo_content::load().expect("demo content loads");
+    let live = Map::from_data(
+        &skirmish::data(Projection::Isometric, MovementModel::Cell),
+        &registry,
+    );
     let terrain = |x, y| live.nav_grid().terrain(CellPos::new(x, y));
     let (land, shallow, deep) = (
         registry.terrain("land"),
@@ -1369,8 +1383,11 @@ fn river_runs_three_deep_between_shallow_banks_and_fords_five_across() {
 
 #[test]
 fn fliers_are_over_land_and_water_alike() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
-    let live = Map::from_data(&map::data(), &registry);
+    let registry = ferrets_demo_content::load().expect("demo content loads");
+    let live = Map::from_data(
+        &skirmish::data(Projection::Isometric, MovementModel::Cell),
+        &registry,
+    );
     let zeppelin = shape_of(&registry, &live, "zeppelin");
 
     // Deep water refuses walkers, land refuses ships, and the air domain is
@@ -1387,8 +1404,8 @@ fn fliers_are_over_land_and_water_alike() {
 
 #[test]
 fn only_tall_fortress_occupies_air() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
-    let air = registry.layer(map::AIR).expect("air layer is registered");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
+    let air = registry.layer(maps::AIR).expect("air layer is registered");
 
     // Exactly one standing thing is tall enough to be in a flier's way. If more
     // ever are, the air layer stops being mostly open and every flight across
@@ -1408,8 +1425,8 @@ fn only_tall_fortress_occupies_air() {
 
 #[test]
 fn missile_rack_bursts_in_air_sparing_its_side() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
-    let air = registry.layer(map::AIR).expect("air layer is registered");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
+    let air = registry.layer(maps::AIR).expect("air layer is registered");
     let rack = registry
         .turret("missile_rack")
         .expect("the rack is defined");
@@ -1418,7 +1435,7 @@ fn missile_rack_bursts_in_air_sparing_its_side() {
         registry.turret_def(rack).weapon().splash(),
         Some(&SplashDef::new(
             SplashShape::Circular,
-            (Area::Around(Quantity::from(1)), utils::fixed("0.5")),
+            (Area::Around(Quantity::from(1)), fixed("0.5")),
             Vec::new(),
             air,
             false
@@ -1443,8 +1460,8 @@ fn missile_rack_bursts_in_air_sparing_its_side() {
 
 #[test]
 fn only_melee_shells_and_flat_guns_exclude_air() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
-    let air = registry.layer(map::AIR).expect("air layer is registered");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
+    let air = registry.layer(maps::AIR).expect("air layer is registered");
 
     // Every weapon declares its layers; what stays deliberate per type is what
     // it leaves out. Only the melee blades and bites — the dark templar's
@@ -1492,7 +1509,7 @@ fn only_melee_shells_and_flat_guns_exclude_air() {
 
 #[test]
 fn shells_deny_bodies_that_rolling_guns_leave() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
 
     // Bringing siege is how an army denies a necromancer its material — and
     // it is the shells that do it, planted or carried. Everything that kills
@@ -1521,7 +1538,7 @@ fn shells_deny_bodies_that_rolling_guns_leave() {
 
 #[test]
 fn machines_are_mended_by_workers_and_sheltered_like_soldiers() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let mortar = registry.entity("mortar").expect("mortar is registered");
 
     // Every worker mends what is built and what is machined, so a race's
@@ -1559,7 +1576,7 @@ fn machines_are_mended_by_workers_and_sheltered_like_soldiers() {
 
 #[test]
 fn mortar_is_mended_not_healed_and_leaves_no_body() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let mortar = registry.entity("mortar").expect("mortar is registered");
 
     // A tube on a carriage: the medic passes it by, the SCV patches it up,
@@ -1589,7 +1606,7 @@ fn mortar_is_mended_not_healed_and_leaves_no_body() {
 
 #[test]
 fn narrowed_weapons_still_reach_lake_boss() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
 
     // The boss and its fleet are in the ground layer, as everything on the
     // surface is, so a weapon narrowed to the ground still fights them.
@@ -1611,9 +1628,9 @@ fn narrowed_weapons_still_reach_lake_boss() {
 fn lake_boss_towers_into_air_and_answers_to_anti_air_by_declaration() {
     // The fortress occupies the air to close it to fliers; that alone does not
     // make it an air target — its declaration does.
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
-    let ground = registry.layer(map::GROUND).unwrap();
-    let air = registry.layer(map::AIR).unwrap();
+    let registry = ferrets_demo_content::load().expect("demo content loads");
+    let ground = registry.layer(maps::GROUND).unwrap();
+    let air = registry.layer(maps::AIR).unwrap();
     let fortress = registry
         .entity("sea_fortress")
         .expect("the fortress is registered");
@@ -1628,7 +1645,7 @@ fn lake_boss_towers_into_air_and_answers_to_anti_air_by_declaration() {
 
 #[test]
 fn melee_cannot_reach_flier_but_ranged_can() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let flier = registry.entity("gryphon_aloft").expect("flier");
 
     assert!(
@@ -1663,9 +1680,9 @@ fn melee_cannot_reach_flier_but_ranged_can() {
 
 #[test]
 fn watch_tower_stands_on_ground_and_answers_to_anti_air() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
-    let ground = registry.layer(map::GROUND).unwrap();
-    let air = registry.layer(map::AIR).unwrap();
+    let registry = ferrets_demo_content::load().expect("demo content loads");
+    let ground = registry.layer(maps::GROUND).unwrap();
+    let air = registry.layer(maps::AIR).unwrap();
 
     let tower = registry.entity("watch_tower").expect("tower is registered");
     let occupied = tower.location.expect("the tower has a location").occupies();
@@ -1679,7 +1696,7 @@ fn watch_tower_stands_on_ground_and_answers_to_anti_air() {
 
 #[test]
 fn watch_tower_watches_and_guard_tower_fights() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let watch = registry.entity("watch_tower").expect("tower is registered");
     let guard = registry
         .entity("guard_tower")
@@ -1709,14 +1726,14 @@ fn watch_tower_watches_and_guard_tower_fights() {
 
 #[test]
 fn boss_placements_stand_on_water_their_domains_take() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
-    let data = map::data();
+    let registry = ferrets_demo_content::load().expect("demo content loads");
+    let data = skirmish::data(Projection::Isometric, MovementModel::Cell);
     let live = Map::from_data(&data, &registry);
 
     for placement in data
         .placements()
         .iter()
-        .filter(|p| p.owner == Some(map::BOSS))
+        .filter(|p| p.owner == Some(skirmish::BOSS))
     {
         let anchor = CellPos::new(placement.cell.0, placement.cell.1);
         assert!(
@@ -1732,17 +1749,14 @@ fn boss_placements_stand_on_water_their_domains_take() {
 
 #[test]
 fn boss_ships_come_at_half_health_and_fortress_full() {
-    let data = map::data();
+    let data = skirmish::data(Projection::Isometric, MovementModel::Cell);
     for placement in data
         .placements()
         .iter()
-        .filter(|placement| placement.owner == Some(map::BOSS))
+        .filter(|placement| placement.owner == Some(skirmish::BOSS))
     {
         let expected = match placement.type_name.as_str() {
-            "ship" => vec![(
-                "health".to_string(),
-                PoolInitial::Share(utils::fixed("0.5")),
-            )],
+            "ship" => vec![("health".to_string(), PoolInitial::Share(fixed("0.5")))],
             "sea_fortress" | "brannoch" => Vec::new(),
             other => {
                 unreachable!("the boss places only ships, its fortress and Brannoch, not {other}")
@@ -1754,7 +1768,7 @@ fn boss_ships_come_at_half_health_and_fortress_full() {
 
 #[test]
 fn gryphon_edges_wear_different_terms() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
 
     // Taking off checks nothing early and costs a beat of energy, read from the
     // form's own quickenable stat; landing is free, paced by a plain tick
@@ -1795,7 +1809,7 @@ fn gryphon_edges_wear_different_terms() {
 
 #[test]
 fn tower_upgrade_is_paid_and_refundable() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
 
     let tower = registry.entity("watch_tower").expect("tower is registered");
     let [upgrade] = tower.morphs.as_slice() else {
@@ -1838,7 +1852,7 @@ fn tower_upgrade_is_paid_and_refundable() {
 
 #[test]
 fn terran_gold_comes_through_refinery_alone() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let scv = registry.entity("scv").expect("scv defined");
     let gold = scv
         .resource_carrier
@@ -1870,7 +1884,7 @@ fn terran_gold_comes_through_refinery_alone() {
 
 #[test]
 fn every_terran_production_building_flies_but_depot() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     for (grounded, aloft) in [
         ("command_center", "command_center_aloft"),
         ("barracks", "barracks_aloft"),
@@ -1912,7 +1926,7 @@ fn every_terran_production_building_flies_but_depot() {
 
 #[test]
 fn planted_tank_carries_rolling_price_and_training_plus_planting_time() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let planted = registry.entity("siege_tank").expect("siege_tank defined");
 
     assert!(
@@ -1935,7 +1949,7 @@ fn planted_tank_carries_rolling_price_and_training_plus_planting_time() {
 
 #[test]
 fn command_center_stands_in_scaffolding_while_rising() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let scaffolding = registry
         .entity_buff("scaffolding")
         .expect("the scaffolding is registered");
@@ -1954,7 +1968,7 @@ fn command_center_stands_in_scaffolding_while_rising() {
 
 #[test]
 fn every_finished_terran_building_burns_under_its_fire_line() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let on_fire = registry
         .entity_buff("on_fire")
         .expect("the fire is registered");
@@ -1963,7 +1977,7 @@ fn every_finished_terran_building_burns_under_its_fire_line() {
         fire.lasting,
         Lasting::While(Requirement::All(vec![
             Requirement::Risen,
-            Requirement::Health(Bound::Share(Threshold::Under(utils::fixed("0.34")))),
+            Requirement::Health(Bound::Share(Threshold::Under(fixed("0.34")))),
         ]))
     );
     // Three points a second at 20 Hz: 0.15 a tick onto the drain.
@@ -2001,8 +2015,8 @@ fn every_finished_terran_building_burns_under_its_fire_line() {
 
 #[test]
 fn every_terran_building_rises_from_tenth_of_its_health() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
-    let tenth = RisePool::FollowsWork(RisePoolInitial::Share(utils::fixed("0.1")));
+    let registry = ferrets_demo_content::load().expect("demo content loads");
+    let tenth = RisePool::FollowsWork(RisePoolInitial::Share(fixed("0.1")));
     for def in registry.entities() {
         let Some(rise) = &def.rise else {
             continue;
@@ -2025,8 +2039,8 @@ fn every_terran_building_rises_from_tenth_of_its_health() {
 
 #[test]
 fn casters_start_at_quarter_of_their_energy() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
-    let quarter = PoolInitial::Share(utils::fixed("0.25"));
+    let registry = ferrets_demo_content::load().expect("demo content loads");
+    let quarter = PoolInitial::Share(fixed("0.25"));
     let energy_initial = |name: &str| {
         registry
             .entity(name)
@@ -2049,7 +2063,7 @@ fn casters_start_at_quarter_of_their_energy() {
 
 #[test]
 fn tank_is_built_with_tech_lab_docked_or_once_siege_tech_is_known() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let siege_tech = registry.research("siege_tech").expect("siege tech");
     let tank = registry.entity("tank").expect("tank is registered");
     assert_eq!(
@@ -2063,7 +2077,7 @@ fn tank_is_built_with_tech_lab_docked_or_once_siege_tech_is_known() {
 
 #[test]
 fn each_demo_unit_passive_holds_on_its_requirement() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let frenzy_ritual = registry.research("frenzy_ritual").expect("frenzy ritual");
     let at_sea = Requirement::Over {
         terrains: Terrains::Only(registry.terrain("deep_water").expect("deep water").into()),
@@ -2078,7 +2092,7 @@ fn each_demo_unit_passive_holds_on_its_requirement() {
             "grunt",
             "enraged",
             Requirement::All(vec![
-                Requirement::Health(Bound::Share(Threshold::Under(utils::fixed("0.3")))),
+                Requirement::Health(Bound::Share(Threshold::Under(fixed("0.3")))),
                 Requirement::Research(frenzy_ritual),
             ]),
         ),
@@ -2090,7 +2104,7 @@ fn each_demo_unit_passive_holds_on_its_requirement() {
         (
             "tank",
             "limping",
-            Requirement::Health(Bound::Share(Threshold::Under(utils::fixed("0.5")))),
+            Requirement::Health(Bound::Share(Threshold::Under(fixed("0.5")))),
         ),
         (
             "necromancer",
@@ -2114,7 +2128,7 @@ fn each_demo_unit_passive_holds_on_its_requirement() {
 
 #[test]
 fn shipyard_stands_in_shallows_and_trains_galleys() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let shallow = registry
         .terrain("shallow_water")
         .expect("shallow water is registered");
@@ -2164,7 +2178,7 @@ fn shipyard_stands_in_shallows_and_trains_galleys() {
 
 #[test]
 fn supply_depot_lowers_underfoot_and_raises_reserving_its_ground() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let raised = registry
         .entity("supply_depot")
         .expect("supply_depot is registered");
@@ -2206,7 +2220,7 @@ fn supply_depot_lowers_underfoot_and_raises_reserving_its_ground() {
 
 #[test]
 fn terran_changed_forms_are_mended_like_buildings_they_change_from() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     for (form, origin) in [
         ("supply_depot_lowered", "supply_depot"),
         ("command_center_aloft", "command_center"),
@@ -2229,7 +2243,7 @@ fn terran_changed_forms_are_mended_like_buildings_they_change_from() {
 
 #[test]
 fn naga_submerges_only_over_deep_water() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let at_sea = Requirement::Over {
         terrains: Terrains::Only(registry.terrain("deep_water").expect("deep water").into()),
         coverage: Coverage::Every,
@@ -2288,7 +2302,7 @@ fn naga_submerges_only_over_deep_water() {
 
 #[test]
 fn raising_dead_names_bodies_it_raises_from() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
 
     let raise_dead = registry
         .skill("raise_dead")
@@ -2323,7 +2337,7 @@ fn raising_dead_names_bodies_it_raises_from() {
 
 #[test]
 fn hall_rising_into_next_form_still_takes_wood() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
 
     // A ghoul with a load does not wait out the change: the form a hall wears
     // while it grows accepts what the finished hall accepts.
@@ -2340,7 +2354,7 @@ fn hall_rising_into_next_form_still_takes_wood() {
 
 #[test]
 fn rising_hall_carries_tier_it_has_reached() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let tagged = |name: &str| {
         registry
             .entity(name)
@@ -2362,8 +2376,8 @@ fn rising_hall_carries_tier_it_has_reached() {
 
 #[test]
 fn last_hall_is_only_one_that_fights() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
-    let air = registry.layer(map::AIR).expect("air layer is registered");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
+    let air = registry.layer(maps::AIR).expect("air layer is registered");
 
     for quiet in ["necropolis", "halls_of_the_dead"] {
         let def = registry.entity(quiet).expect("hall is registered");
@@ -2385,7 +2399,7 @@ fn last_hall_is_only_one_that_fights() {
 
 #[test]
 fn ziggurat_and_ghoul_numbers_hold_as_declared() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
 
     // Ten supply for eighty gold and thirty wood — eight gold a point, where
     // a farm's six for forty and twenty is under seven.
@@ -2406,7 +2420,7 @@ fn ziggurat_and_ghoul_numbers_hold_as_declared() {
 
 #[test]
 fn hardened_towers_and_grown_halls_carry_what_they_cost() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
 
     // A ziggurat is 80 gold, 30 wood and a hundred ticks; hardening adds a
     // hundred gold for the spirit tower and 120 gold with 40 wood for the
@@ -2433,7 +2447,7 @@ fn hardened_towers_and_grown_halls_carry_what_they_cost() {
 
 #[test]
 fn haunted_mine_seats_five_acolytes_in_star() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let mine = registry
         .entity("haunted_mine")
         .expect("haunted mine is registered");
@@ -2466,11 +2480,11 @@ fn haunted_mine_seats_five_acolytes_in_star() {
 
 #[test]
 fn true_sight_watches_nothing_and_reveals_ground_and_air() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let ground = registry
-        .layer(map::GROUND)
+        .layer(maps::GROUND)
         .expect("ground layer is registered");
-    let air = registry.layer(map::AIR).expect("air layer is registered");
+    let air = registry.layer(maps::AIR).expect("air layer is registered");
 
     // A detector sees by its own eyes; the field only says what hides under
     // it is seen. Over any cell, so the sea shelters no cloaked flier.
@@ -2492,7 +2506,7 @@ fn true_sight_watches_nothing_and_reveals_ground_and_air() {
 
 #[test]
 fn every_race_has_detector_sourcing_true_sight() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let true_sight = registry
         .field("true_sight")
         .expect("true_sight is registered");
@@ -2541,7 +2555,7 @@ fn every_race_has_detector_sourcing_true_sight() {
 
 #[test]
 fn dark_templar_observer_and_burrowed_swarmling_are_concealed_by_type() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     for concealed in ["dark_templar", "observer", "swarmling_burrowed"] {
         let def = registry.entity(concealed).expect("type is registered");
         assert_eq!(def.concealment, Concealment::Concealed, "'{concealed}'");
@@ -2556,7 +2570,7 @@ fn dark_templar_observer_and_burrowed_swarmling_are_concealed_by_type() {
 
 #[test]
 fn cloak_is_buff_kept_up_from_energy_that_nothing_but_decloak_ends() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let cloaked = registry
         .entity_buff("cloaked")
         .expect("cloaked is registered");
@@ -2566,7 +2580,7 @@ fn cloak_is_buff_kept_up_from_energy_that_nothing_but_decloak_ends() {
     assert_eq!(
         buff.lasting,
         Lasting::Upkeep {
-            costs: vec![Cost::Energy(utils::fixed("0.25"))],
+            costs: vec![Cost::Energy(fixed("0.25"))],
             period: 1,
         }
     );
@@ -2609,7 +2623,7 @@ fn cloak_is_buff_kept_up_from_energy_that_nothing_but_decloak_ends() {
 
 #[test]
 fn huntress_ambush_conceals_until_she_strikes_or_is_struck() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let ambushing = registry
         .entity_buff("ambushing")
         .expect("ambushing is registered");
@@ -2642,7 +2656,7 @@ fn huntress_ambush_conceals_until_she_strikes_or_is_struck() {
 
 #[test]
 fn huntress_dashes_four_cells_without_stopping_to_cast() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let dash = registry
         .skill_def(registry.skill("dash").expect("dash is registered"))
         .expect("dash is defined");
@@ -2675,7 +2689,7 @@ fn huntress_dashes_four_cells_without_stopping_to_cast() {
 
 #[test]
 fn arbiter_veils_its_side_but_not_itself() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let veil = registry.field("veil").expect("veil is registered");
 
     let arbiter = registry.entity("arbiter").expect("arbiter is registered");
@@ -2721,7 +2735,7 @@ fn arbiter_veils_its_side_but_not_itself() {
 
 #[test]
 fn declared_coverage_matches_what_each_effect_means() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
 
     // A coverage says how much of a footprint must be covered to stand
     // inside; outside is the rest. A conclave structure idles unless wholly
@@ -2758,11 +2772,11 @@ fn declared_coverage_matches_what_each_effect_means() {
 
 #[test]
 fn scanner_sweep_detects_what_it_watches() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let ground = registry
-        .layer(map::GROUND)
+        .layer(maps::GROUND)
         .expect("ground layer is registered");
-    let air = registry.layer(map::AIR).expect("air layer is registered");
+    let air = registry.layer(maps::AIR).expect("air layer is registered");
 
     let EntityCastEffect::Watch { detection, .. } = skill_effect(&registry, "scanner_sweep") else {
         panic!("the sweep is a watch");
@@ -2772,7 +2786,7 @@ fn scanner_sweep_detects_what_it_watches() {
 
 #[test]
 fn hall_creep_reaches_its_spread_and_fertile_creep_carries_it_further() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let creep = registry.field("creep").expect("creep is registered");
     let spread = registry
         .entity_stat("creep_spread")
@@ -2823,7 +2837,7 @@ fn hall_creep_reaches_its_spread_and_fertile_creep_carries_it_further() {
 
 #[test]
 fn burrow_is_researched_at_hall_and_dug_out_onto_nearest_ground() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let burrow = registry.research("burrow").expect("burrow is registered");
     for hall in ["hatchery", "hive"] {
         let def = registry.entity(hall).expect("hall is registered");
@@ -2868,7 +2882,7 @@ fn burrow_is_researched_at_hall_and_dug_out_onto_nearest_ground() {
 
 #[test]
 fn burrow_is_raised_exactly_where_aimed_anywhere_seen_and_dug_in_anywhere() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     // Raised by the warren, it breaks ground on the aimed cell or not at all,
     // creep or none, wherever its side sees.
     let raise = registry
@@ -2910,7 +2924,7 @@ fn burrow_is_raised_exactly_where_aimed_anywhere_seen_and_dug_in_anywhere() {
 
 #[test]
 fn vitality_drill_moves_pools_by_its_difference() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let drill = registry.player_buff_def(registry.player_buff("vitality_drill").unwrap());
     assert_eq!(
         drill.entity_modifiers,
@@ -2935,7 +2949,7 @@ fn vitality_drill_moves_pools_by_its_difference() {
 
 #[test]
 fn withering_keeps_its_victim_share() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let withering = registry.entity_buff_def(registry.entity_buff("withering").unwrap());
     assert_eq!(
         withering.effects,
@@ -2958,7 +2972,7 @@ fn withering_keeps_its_victim_share() {
 
 #[test]
 fn necromancer_off_blight_clamps_its_energy() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let necromancer = registry.entity("necromancer").unwrap();
     let drained = necromancer
         .field_effects
@@ -2980,7 +2994,7 @@ fn necromancer_off_blight_clamps_its_energy() {
 
 #[test]
 fn swarm_growths_come_out_full_two_way_changes_keep_points_and_upgrades_keep_share() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     for def in registry.entities() {
         for transition in &def.morphs {
             // What the swarm grows through an interim form, an egg or a
@@ -3062,7 +3076,7 @@ fn swarm_growths_come_out_full_two_way_changes_keep_points_and_upgrades_keep_sha
 
 #[test]
 fn movers_declare_their_contact_precedence() {
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content loads");
+    let registry = ferrets_demo_content::load().expect("demo content loads");
     let movement = |name: &str| {
         registry
             .entity(name)
@@ -3077,14 +3091,14 @@ fn movers_declare_their_contact_precedence() {
     assert_eq!(
         movement("grunt"),
         MovementDef::new(
-            Precedence::Level(Quantity::from(ferrets_demo::content::DEFAULT_PRECEDENCE)),
+            Precedence::Level(Quantity::from(ferrets_demo_content::DEFAULT_PRECEDENCE)),
             Relations::FRIENDLY | Relation::Neutral
         )
     );
     assert_eq!(
         movement("tusker"),
         MovementDef::new(
-            Precedence::Level(Quantity::from(ferrets_demo::content::DEFAULT_PRECEDENCE)),
+            Precedence::Level(Quantity::from(ferrets_demo_content::DEFAULT_PRECEDENCE)),
             Relations::EVERY
         )
     );
@@ -3107,7 +3121,7 @@ fn movers_declare_their_contact_precedence() {
 
 /// A berth point from decimal strings, in cells from the footprint's anchor.
 fn berth(x: &str, y: &str) -> FixedVec2 {
-    FixedVec2::new(utils::signed_cells(x), utils::signed_cells(y))
+    FixedVec2::new(signed_cells(x), signed_cells(y))
 }
 
 /// The shape the type named `name` plans with on `map`.
@@ -3160,4 +3174,16 @@ fn produced(registry: &ContentRegistry, name: &str) -> bool {
                 .as_ref()
                 .is_some_and(|trainer| trainer.can_train(name))
     })
+}
+
+/// A fixed-point value parsed from decimal digits.
+fn fixed(text: &str) -> FixedU64 {
+    text.parse()
+        .unwrap_or_else(|_| panic!("'{text}' is a value"))
+}
+
+/// A signed fixed-point value parsed from decimal digits.
+fn signed_cells(text: &str) -> FixedI64 {
+    text.parse()
+        .unwrap_or_else(|_| panic!("'{text}' is an offset in cells"))
 }

@@ -10,6 +10,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use bevy::{color::Luminance, prelude::*, sprite_render::AlphaMode2d};
+
 use ferrets_content::{
     detection::Detection,
     entity_stats::EntityStatId,
@@ -25,6 +26,7 @@ use ferrets_content::{
     tags,
     turret::TurretMount,
 };
+use ferrets_demo_content::maps;
 use ferrets_geometry::{cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize};
 use ferrets_math::{
     FixedU64,
@@ -513,7 +515,7 @@ const AIR_LIFT_PX: f32 = CELL_PX * 0.9;
 /// air on top of a surface — a fortress tall enough to wall the sky — is in
 /// that surface's domain and casts no flight shadow.
 fn airborne(registry: &ContentRegistry, def: &EntityTypeDef) -> bool {
-    match (registry.layer(map::AIR), def.location) {
+    match (registry.layer(maps::AIR), def.location) {
         (Some(air), Some(location)) => registry.domain_def(location.domain()).layer() == air,
         _ => false,
     }
@@ -3220,14 +3222,15 @@ pub fn spawn_terrain_tiles(
     mut commands: Commands,
     session: Res<GameSession>,
     scenario: Option<Res<CurrentScenario>>,
+    live: Res<Map>,
 ) {
-    let Some(map) = map::opened(&session, scenario.as_deref()) else {
+    let Some(map) = map::opened(&session, scenario.as_deref(), &live) else {
         return;
     };
 
     let (width, height) = (map.width(), map.height());
     let relief = map
-        .relief(map::GROUND)
+        .relief(maps::GROUND)
         .expect("the demo's ground spans levels");
     let level_at = |x: u32, y: u32| relief[(y * width + x) as usize].level;
     let slope_at = |x: u32, y: u32| relief[(y * width + x) as usize].slope;

@@ -2373,6 +2373,7 @@ dependencies = [
  "bevy",
  "ferrets-bevy",
  "ferrets-content",
+ "ferrets-demo-content",
  "ferrets-geometry",
  "ferrets-math",
  "ferrets-nav-grid",
@@ -2382,6 +2383,18 @@ dependencies = [
  "ferrets-script",
  "ferrets-simulation",
  "rfd",
+]
+
+[[package]]
+name = "ferrets-demo-content"
+version = "0.1.0"
+dependencies = [
+ "ferrets-content",
+ "ferrets-geometry",
+ "ferrets-math",
+ "ferrets-nav-grid",
+ "ferrets-script",
+ "ferrets-simulation",
 ]
 
 [[package]]

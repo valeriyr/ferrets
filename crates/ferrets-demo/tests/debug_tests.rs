@@ -1,6 +1,6 @@
 //! The debug overlay's colors for the bodies contact meets.
 
-use ferrets_demo::{content, debug};
+use ferrets_demo::debug;
 use ferrets_math::FixedU64;
 use ferrets_physics::body::{Bearing, Precedence, State};
 
@@ -18,7 +18,7 @@ fn body_is_drawn_by_its_rank_free_one_above_default_precedence_apart() {
         weight: FixedU64::ONE,
         precedence: Precedence::Level(FixedU64::from_num(level)),
     };
-    let default = content::DEFAULT_PRECEDENCE;
+    let default = ferrets_demo_content::DEFAULT_PRECEDENCE;
 
     assert_eq!(
         debug::rank_color(at(State::Idle, default)),

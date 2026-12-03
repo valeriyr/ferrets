@@ -4,8 +4,9 @@
 mod utils;
 
 use bevy::{ecs::system::RunSystemOnce, prelude::*};
+
 use ferrets_demo::hud::{self, FinalStatsText};
-use ferrets_demo::ruleset;
+use ferrets_demo_content::{maps::skirmish, ruleset};
 use ferrets_simulation::{
     events::SpendCause,
     movement_model::MovementModel,
@@ -94,7 +95,7 @@ fn free_and_environment_seats_get_no_row() {
             PlayerSlot::free(2),
             PlayerSlot::environment(3, AiVision::Omniscient, AiDetection::Detectors),
         ],
-        ferrets_demo::map::NAME,
+        skirmish::NAME,
         Authority::Host {
             ai_hosting: AiHosting::Replicated,
         },

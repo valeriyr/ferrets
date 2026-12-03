@@ -26,7 +26,7 @@
 
 **Replays** — Every session is streamed to a replay file as it runs, so a recording survives a crash. Playback feeds the recorded commands back through the simulation, and embedded checksums verify the replay stays in sync while it plays.
 
-**Rendering** — The simulation core knows nothing about graphics. `ferrets-bevy` drives it from a Bevy app, and `ferrets-demo` is a playable demo game that exercises every engine feature.
+**Rendering** — The simulation core knows nothing about graphics. `ferrets-bevy` drives it from a Bevy app, and `ferrets-demo` is a playable demo game that exercises every engine feature; its content — the races, their AI brains, the maps, the scenario and the ruleset — lives in `ferrets-demo-content`, as a game built on the engine would keep its own.
 
 ## Build & test
 
@@ -45,20 +45,21 @@ cargo run --bin demo
 
 ```text
 crates/
-├── ferrets-bevy         Bevy integration for the ferrets simulation
-├── ferrets-content      Content vocabulary and registry for the game engine
-├── ferrets-demo         Playable demo game built on the engine
-├── ferrets-geometry     Cell-grid geometry and the projection distance metrics
-├── ferrets-math         Fixed-point scalars, vectors, rectangles and angles
-├── ferrets-nav-grid     Navigation grid — terrain, layers with their levels and slopes, occupancy
-├── ferrets-network      Lockstep P2P networking for deterministic multiplayer
-├── ferrets-pathfinder   Deterministic RTS pathfinding
-├── ferrets-physics      Contact resolution for continuous-model unit bodies
-├── ferrets-random       Deterministic randomness — integer mixing, the same on every peer
-├── ferrets-replay       Replay recording and deterministic playback
-├── ferrets-script       Lua scripting runtime and game content loading
-├── ferrets-simulation   Deterministic RTS simulation core
-└── ferrets-steam        Steam platform integration — achievements and P2P transport
+├── ferrets-bevy          Bevy integration for the ferrets simulation
+├── ferrets-content       Content vocabulary and registry for the game engine
+├── ferrets-demo          Playable demo game built on the engine
+├── ferrets-demo-content  The demo's races, AI brains, maps, scenarios and ruleset
+├── ferrets-geometry      Cell-grid geometry and the projection distance metrics
+├── ferrets-math          Fixed-point scalars, vectors, rectangles and angles
+├── ferrets-nav-grid      Navigation grid — terrain, layers with their levels and slopes, occupancy
+├── ferrets-network       Lockstep P2P networking for deterministic multiplayer
+├── ferrets-pathfinder    Deterministic RTS pathfinding
+├── ferrets-physics       Contact resolution for continuous-model unit bodies
+├── ferrets-random        Deterministic randomness — integer mixing, the same on every peer
+├── ferrets-replay        Replay recording and deterministic playback
+├── ferrets-script        Lua scripting runtime and game content loading
+├── ferrets-simulation    Deterministic RTS simulation core
+└── ferrets-steam         Steam platform integration — achievements and P2P transport
 ```
 
 ## License

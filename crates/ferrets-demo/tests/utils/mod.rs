@@ -1,13 +1,17 @@
 #![allow(dead_code)]
 
 use bevy::{app::FixedMain, ecs::system::RunSystemOnce, prelude::*};
+
 use ferrets_bevy::{PendingInput, SimulationPlugin};
 use ferrets_content::registry::ContentRegistry;
-use ferrets_demo::{content::CONTENT, minimap, render, ruleset, scenario, view};
+use ferrets_demo::{minimap, render, scenario, view};
+use ferrets_demo_content::{
+    maps::{self, skirmish},
+    ruleset,
+    scenarios::build_army,
+};
 use ferrets_geometry::{cell_pos::CellPos, projection::Projection};
-
-use ferrets_math::{FixedI64, FixedU64, fixed_uvec2::FixedUVec2};
-use ferrets_script::{content, engine::lua::LuaEngine};
+use ferrets_math::{FixedU64, fixed_uvec2::FixedUVec2};
 use ferrets_simulation::{
     command::{PlayerCommand, SelectMode},
     components::{
@@ -80,8 +84,8 @@ pub fn scenario_app(model: MovementModel) -> App {
         Some("human"),
         None,
     )];
-    let mission = scenario::builtin_mission(Projection::Isometric, model);
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content");
+    let mission = build_army::mission(Projection::Isometric, model);
+    let registry = ferrets_demo_content::load().expect("demo content");
     let game_map = Map::from_data(&mission.map, &registry);
 
     let mut app = App::new();
@@ -89,7 +93,7 @@ pub fn scenario_app(model: MovementModel) -> App {
         GameSession::configured(
             LocalRole::Player(0),
             slots,
-            "build_army",
+            mission.map.name(),
             Authority::Host {
                 ai_hosting: AiHosting::Replicated,
             },
@@ -124,16 +128,14 @@ pub fn demo_map_app(model: MovementModel) -> App {
 
 /// [`demo_map_app`] on a node playing `role`.
 pub fn demo_map_app_as(role: LocalRole, model: MovementModel) -> App {
-    let mut data = ferrets_demo::map::data();
-    data.set_movement_model(model);
-    two_seat_app(role, data)
+    two_seat_app(role, skirmish::data(Projection::Isometric, model))
 }
 
 /// A headless game like [`demo_map_app_as`] on a 96×96 field of land all at
 /// one level, for tests about anything but the terrain.
 pub fn land_app_as(role: LocalRole, model: MovementModel) -> App {
     let mut data = MapData::new("field", Projection::Isometric, 96, 96, "land");
-    data.add_relief(ferrets_demo::map::GROUND, 1);
+    data.add_relief(maps::GROUND, 1);
     data.set_movement_model(model);
     two_seat_app(role, data)
 }
@@ -211,11 +213,6 @@ pub fn cells(text: &str) -> FixedU64 {
     FixedU64::from_str(text).unwrap_or_else(|_| panic!("'{text}' is a length in cells"))
 }
 
-/// The same, where the value can point backwards.
-pub fn signed_cells(text: &str) -> FixedI64 {
-    FixedI64::from_str(text).unwrap_or_else(|_| panic!("'{text}' is an offset in cells"))
-}
-
 /// A position pinned to the bit — captured from a probe run and asserted
 /// exactly ever after: any drift is a lockstep desync.
 pub fn position_bits(x: u64, y: u64) -> FixedUVec2 {
@@ -281,7 +278,7 @@ fn two_seat_app(role: LocalRole, data: MapData) -> App {
         PlayerSlot::occupied(0, PlayerType::Human, Some("human"), None),
         PlayerSlot::occupied(1, PlayerType::Human, Some("orc"), None),
     ];
-    let registry = content::load(&LuaEngine, CONTENT).expect("demo content");
+    let registry = ferrets_demo_content::load().expect("demo content");
     let game_map = Map::from_data(&data, &registry);
 
     let mut app = App::new();

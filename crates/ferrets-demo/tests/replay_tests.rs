@@ -12,6 +12,7 @@ mod utils;
 use bevy::{ecs::system::RunSystemOnce, prelude::*};
 use ferrets_bevy::{PauseIntent, ReplayPlugin, Seek, Step, replay};
 use ferrets_demo::{input, playback, time::NOMINAL_TICK_HZ};
+use ferrets_demo_content::{maps::skirmish, ruleset, scenarios};
 use ferrets_geometry::projection::Projection;
 use ferrets_replay::{
     buffer::SharedBuffer,
@@ -27,6 +28,7 @@ use ferrets_simulation::{
     movement_model::MovementModel,
     session::{GameSession, finish_policy::FinishPolicy},
     simulation_id::SimulationId,
+    skirmish::Skirmish,
 };
 
 #[test]
@@ -109,6 +111,27 @@ fn rebuild_replays_under_recorded_movement_model() {
 
     assert_eq!(report.mismatch, None, "rebuilt under the recorded model");
     assert_eq!(positions(rebuilt.app.world_mut()), cell.walked);
+}
+
+#[test]
+fn skirmish_recording_resolves_its_map_under_recorded_rules() {
+    let registry = ferrets_demo_content::load().expect("demo content");
+    let header = ReplayHeader::new(
+        RecordedGame::Skirmish(Skirmish {
+            slots: Vec::new(),
+            map: skirmish::NAME.to_string(),
+            finish_policy: FinishPolicy::Endless,
+            rules: ruleset::demo(),
+        }),
+        MovementModel::Continuous,
+        Projection::Orthogonal,
+    );
+
+    let resolved = playback::resolve(&header, &registry).expect("the skirmish resolves");
+
+    assert_eq!(resolved.data.name(), skirmish::NAME);
+    assert_eq!(resolved.data.projection(), Projection::Orthogonal);
+    assert_eq!(resolved.data.movement_model(), MovementModel::Continuous);
 }
 
 //
@@ -241,7 +264,7 @@ fn record_walking_game(model: MovementModel) -> Recorded {
     app.add_plugins(ReplayPlugin);
     let buffer = SharedBuffer::default();
     let header = ReplayHeader::new(
-        RecordedGame::Scenario("build_army".to_string()),
+        RecordedGame::Scenario(scenarios::build_army::NAME.to_string()),
         model,
         Projection::Isometric,
     );

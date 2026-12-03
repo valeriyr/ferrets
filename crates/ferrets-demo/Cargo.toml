@@ -21,6 +21,7 @@ rfd = "0.17"
 
 ferrets-bevy.workspace = true
 ferrets-content.workspace = true
+ferrets-demo-content.workspace = true
 ferrets-geometry.workspace = true
 ferrets-math.workspace = true
 ferrets-nav-grid.workspace = true

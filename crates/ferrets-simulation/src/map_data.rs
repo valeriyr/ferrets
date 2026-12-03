@@ -122,11 +122,6 @@ impl MapData {
         self.movement_model = model;
     }
 
-    /// Replaces the distance metric the map was constructed with.
-    pub fn set_projection(&mut self, projection: Projection) {
-        self.projection = projection;
-    }
-
     /// Returns the playable width in cells.
     pub fn width(&self) -> u32 {
         self.width

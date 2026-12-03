@@ -4,8 +4,10 @@
 //! spawning needs `&mut World`.
 
 use bevy::prelude::*;
+
 use ferrets_bevy::{ReplayPlayback, instantiate_map};
 use ferrets_content::player_stats::PlayerStatId;
+use ferrets_demo_content::{maps, race};
 use ferrets_geometry::{cell_pos::CellPos, projection::Projection};
 use ferrets_math::FixedU64;
 use ferrets_simulation::{
@@ -18,7 +20,7 @@ use ferrets_simulation::{
     spawn::{self, At},
 };
 
-use crate::{map, settings::Settings};
+use crate::settings::Settings;
 
 /// The rules to build the scene's map under, in order of authority: a replay
 /// states the ones its recorded game was played with, a live game takes the
@@ -58,11 +60,9 @@ pub fn spawn_demo_scene(world: &mut World) {
     // The session names the map; every entry path validated the name, so a
     // miss here is a configuration bug, not user input.
     let name = world.resource::<GameSession>().map().to_string();
-    let mut map =
-        map::by_name(&name).unwrap_or_else(|| panic!("the session names an unknown map '{name}'"));
     let (model, projection) = map_rules(world);
-    map.set_movement_model(model);
-    map.set_projection(projection);
+    let map = maps::by_name(&name, projection, model)
+        .unwrap_or_else(|| panic!("the session names an unknown map '{name}'"));
     instantiate_map(world, &map);
 
     for (player, race) in &occupied {
@@ -85,11 +85,7 @@ pub fn spawn_demo_scene(world: &mut World) {
 }
 
 /// Seeds the demo's baseline player stats for every occupied slot: a hard
-/// supply ceiling well above what a map's farms can provide, so the headroom
-/// players actually play against comes from their standing buildings.
-///
-/// Every game mode's spawner runs this before starting the session, so the
-/// ceiling holds however the session was configured.
+/// supply ceiling above what a map's farms provide.
 pub fn seed_player_stats(world: &mut World) {
     let players: Vec<PlayerId> = {
         let session = world.resource::<GameSession>();
@@ -102,14 +98,9 @@ pub fn seed_player_stats(world: &mut World) {
 }
 
 fn spawn_base(world: &mut World, player: PlayerId, race: &str, (x, y): (u32, u32)) {
-    let (hall, worker) = match race {
-        "human" => ("town_hall", "peasant"),
-        "swarm" => ("hatchery", "drone"),
-        "conclave" => ("nexus", "probe"),
-        "elves" => ("tree_of_life", "wisp"),
-        "terran" => ("command_center", "scv"),
-        "undead" => ("necropolis", "acolyte"),
-        _ => ("great_hall", "peon"),
+    let Some(base) = race::by_name(race) else {
+        eprintln!("no start for race '{race}'; player {player} gets no base");
+        return;
     };
     let mut place = |type_name: &str, x: u32, y: u32| {
         if spawn::spawn_placed(
@@ -125,7 +116,7 @@ fn spawn_base(world: &mut World, player: PlayerId, race: &str, (x, y): (u32, u32
             eprintln!("base cell ({x},{y}) cannot host '{type_name}'; spawn skipped");
         }
     };
-    place(hall, x, y);
-    place(worker, x + 3, y);
-    place(worker, x + 3, y + 1);
+    place(base.hall, x, y);
+    place(base.worker, x + 3, y);
+    place(base.worker, x + 3, y + 1);
 }

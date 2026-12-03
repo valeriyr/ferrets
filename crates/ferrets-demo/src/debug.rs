@@ -1,14 +1,15 @@
 //! Debug overlay: a live input/sim readout, gizmos, and sandbox spawn.
 
 use bevy::{prelude::*, window::PrimaryWindow};
+
 use ferrets_bevy::{PendingInput, TickPacing};
+use ferrets_content::registry::ContentRegistry;
+use ferrets_demo_content::maps;
 use ferrets_geometry::{
     cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize, projection::Projection,
     shape::Shape,
 };
 use ferrets_math::{FixedU64, fixed_uvec2::FixedUVec2};
-
-use ferrets_content::registry::ContentRegistry;
 use ferrets_nav_grid::{layer_id::LayerId, layer_mask::LayerMask, slope::Slope};
 use ferrets_physics::body::{Bearing, Precedence, Rank};
 use ferrets_simulation::{
@@ -30,9 +31,8 @@ use ferrets_simulation::{
 };
 
 use crate::{
-    content, hud,
+    hud,
     input::{self, Clicked, InputMode},
-    map,
     render::{self, CELL_PX, FogReveal, Smoothing},
     sound::Muted,
     states::InGameUi,
@@ -56,7 +56,7 @@ impl Default for DebugState {
     fn default() -> Self {
         Self {
             grid: true,
-            layer: map::GROUND.into(),
+            layer: maps::GROUND.into(),
             spawn_type: "archer".into(),
         }
     }
@@ -451,7 +451,9 @@ pub fn rank_color(bearing: Bearing) -> Color {
         Rank::Free | Rank::Working => match bearing {
             Bearing::Movable { precedence, .. }
                 if precedence
-                    > Precedence::Level(FixedU64::from_num(content::DEFAULT_PRECEDENCE)) =>
+                    > Precedence::Level(FixedU64::from_num(
+                        ferrets_demo_content::DEFAULT_PRECEDENCE,
+                    )) =>
             {
                 ABOVE_BODY
             }

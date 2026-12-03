@@ -10,13 +10,14 @@
 //! file.
 
 use bevy::prelude::*;
+
 use ferrets_bevy::{ReplayPlugin, SimulationPlugin};
 use ferrets_content::registry::ContentRegistry;
+use ferrets_demo_content::{maps, scenarios};
 use ferrets_replay::{
     header::{RecordedGame, ReplayHeader},
     replay::Replay,
 };
-use ferrets_script::{content, engine::lua::LuaEngine};
 use ferrets_simulation::{
     map::Map,
     map_data::MapData,
@@ -33,7 +34,11 @@ use ferrets_simulation::{
     },
 };
 
-use crate::{ai, map, scenario, scenario::CurrentScenario, setup};
+use crate::{
+    ai,
+    scenario::{self, CurrentScenario},
+    setup,
+};
 
 /// What a recording resolves to in the demo's own content: everything needed to
 /// rebuild the recorded game.
@@ -71,10 +76,9 @@ pub fn resolve(header: &ReplayHeader, registry: &ContentRegistry) -> Result<Reso
     let projection = header.projection;
     let (slots, map_name, finish_policy, data, scenario, rules) = match header.game.clone() {
         RecordedGame::Scenario(name) => {
-            let mission = scenario::builtin_mission(projection, model);
-            if name != mission.name {
+            let Some(mission) = scenarios::by_name(&name, projection, model) else {
                 return Err(format!("the replay needs unknown scenario '{name}'"));
-            }
+            };
             let rules = mission.rules;
             (
                 {
@@ -89,11 +93,9 @@ pub fn resolve(header: &ReplayHeader, registry: &ContentRegistry) -> Result<Reso
             )
         }
         RecordedGame::Skirmish(skirmish) => {
-            let Some(mut data) = map::by_name(&skirmish.map) else {
+            let Some(data) = maps::by_name(&skirmish.map, projection, model) else {
                 return Err(format!("the replay needs unknown map '{}'", skirmish.map));
             };
-            data.set_movement_model(model);
-            data.set_projection(projection);
             (
                 skirmish.slots,
                 skirmish.map,
@@ -141,7 +143,7 @@ pub fn session(resolved: &ResolvedGame) -> GameSession {
 /// Rebuilds `replay`'s game into a headless app with the recording installed as
 /// the sole frame source, ready to be advanced tick by tick.
 pub fn rebuild(replay: Replay) -> Result<Rebuilt, String> {
-    let registry = content::load(&LuaEngine, crate::content::CONTENT)
+    let registry = ferrets_demo_content::load()
         .map_err(|error| format!("demo content failed to load: {error}"))?;
     let resolved = resolve(replay.header(), &registry)?;
     let last_tick = replay.last_tick();

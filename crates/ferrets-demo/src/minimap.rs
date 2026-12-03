@@ -17,8 +17,10 @@ use bevy::{
     ui::{RelativeCursorPosition, Val2, widget::NodeImageMode},
     window::PrimaryWindow,
 };
+
 use ferrets_bevy::PendingInput;
 use ferrets_content::registry::ContentRegistry;
+use ferrets_demo_content::maps;
 use ferrets_simulation::{
     components::{
         entity_info::EntityInfoComponent, last_hit::LastHitComponent, location::LocationComponent,
@@ -366,8 +368,9 @@ pub fn spawn_minimap(
     mut images: ResMut<Assets<Image>>,
     session: Res<GameSession>,
     scenario: Option<Res<CurrentScenario>>,
+    live: Res<Map>,
 ) {
-    let Some(data) = map::opened(&session, scenario.as_deref()) else {
+    let Some(data) = map::opened(&session, scenario.as_deref(), &live) else {
         return;
     };
     let (width, height) = (data.width(), data.height());
@@ -378,7 +381,7 @@ pub fn spawn_minimap(
             continue;
         };
         let level = data
-            .relief(map::GROUND)
+            .relief(maps::GROUND)
             .expect("the demo's ground spans levels")[index]
             .level;
         let index = index as u32;

@@ -7,8 +7,9 @@
 mod utils;
 
 use bevy::prelude::{App, Entity, World};
+
 use ferrets_content::{entity_stats::EntityStatId, pool_def::PoolId, registry::ContentRegistry};
-use ferrets_demo::map;
+use ferrets_demo_content::maps;
 use ferrets_geometry::cell_pos::CellPos;
 use ferrets_math::FixedU64;
 use ferrets_simulation::{
@@ -103,8 +104,8 @@ fn ground_building_does_not_block_flight() {
 
     let world = app.world();
     let registry = world.resource::<ContentRegistry>();
-    let ground = registry.layer(map::GROUND).unwrap();
-    let air = registry.layer(map::AIR).unwrap();
+    let ground = registry.layer(maps::GROUND).unwrap();
+    let air = registry.layer(maps::AIR).unwrap();
     let live = world.resource::<Map>();
 
     for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
@@ -138,8 +139,8 @@ fn tall_building_blocks_flight() {
 
     let world = app.world();
     let registry = world.resource::<ContentRegistry>();
-    let ground = registry.layer(map::GROUND).unwrap();
-    let air = registry.layer(map::AIR).unwrap();
+    let ground = registry.layer(maps::GROUND).unwrap();
+    let air = registry.layer(maps::AIR).unwrap();
     let live = world.resource::<Map>();
 
     for dy in 0..3 {
@@ -459,7 +460,7 @@ fn wide_flier_claims_its_whole_footprint() {
     let world = app.world();
     let air = world
         .resource::<ContentRegistry>()
-        .layer(map::AIR)
+        .layer(maps::AIR)
         .expect("air layer");
     let live = world.resource::<Map>();
     for dy in 0..2 {

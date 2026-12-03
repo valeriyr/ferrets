@@ -4,7 +4,7 @@
 mod utils;
 
 use ferrets_content::{entity_stats::EntityStatId, pool_def::PoolId, registry::ContentRegistry};
-use ferrets_demo::map;
+use ferrets_demo_content::maps;
 use ferrets_geometry::cell_pos::CellPos;
 use ferrets_math::FixedU64;
 use ferrets_simulation::{
@@ -44,8 +44,8 @@ fn taking_off_swaps_occupied_layer() {
 
     let world = app.world();
     let registry = world.resource::<ContentRegistry>();
-    let ground = registry.layer(map::GROUND).unwrap();
-    let air = registry.layer(map::AIR).unwrap();
+    let ground = registry.layer(maps::GROUND).unwrap();
+    let air = registry.layer(maps::AIR).unwrap();
     let live = world.resource::<Map>();
     for dy in 0..2 {
         for dx in 0..2 {
@@ -94,7 +94,10 @@ fn landing_is_refused_when_ground_is_taken() {
     );
     // And it must still hold its own air, not have been quietly displaced.
     let world = app.world();
-    let air = world.resource::<ContentRegistry>().layer(map::AIR).unwrap();
+    let air = world
+        .resource::<ContentRegistry>()
+        .layer(maps::AIR)
+        .unwrap();
     assert!(
         world
             .resource::<Map>()

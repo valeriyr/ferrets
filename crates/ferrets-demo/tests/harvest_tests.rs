@@ -4,10 +4,11 @@
 mod utils;
 
 use bevy::prelude::*;
+
 use ferrets_bevy::SimulationPlugin;
 use ferrets_content::registry::ContentRegistry;
-use ferrets_demo::{content::CONTENT, map, ruleset, setup};
-use ferrets_script::{content, engine::lua::LuaEngine};
+use ferrets_demo::{map, setup};
+use ferrets_demo_content::{maps::skirmish, ruleset};
 use ferrets_simulation::{
     components::{
         entity_info::EntityInfoComponent, location::LocationComponent,
@@ -36,7 +37,7 @@ fn worker_harvests_wood_on_demo_map() {
         GameSession::configured(
             LocalRole::Player(0),
             slots,
-            map::NAME,
+            skirmish::NAME,
             Authority::Host {
                 ai_hosting: AiHosting::Replicated,
             },
@@ -49,7 +50,7 @@ fn worker_harvests_wood_on_demo_map() {
     {
         let world = app.world_mut();
         *world.resource_mut::<ContentRegistry>() =
-            content::load(&LuaEngine, CONTENT).expect("demo content");
+            ferrets_demo_content::load().expect("demo content");
         setup::spawn_demo_scene(world);
     }
 
