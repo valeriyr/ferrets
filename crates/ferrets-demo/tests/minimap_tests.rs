@@ -5,14 +5,15 @@
 
 mod utils;
 
-use std::f32::consts::{FRAC_1_SQRT_2, SQRT_2};
+use std::f32::consts;
 
 use bevy::{ecs::system::RunSystemOnce, prelude::*};
+
+use ferrets_bevy::simulation::visibility::Sighting;
 use ferrets_demo::{
     minimap::{self, Canvas},
     render::{FogReveal, Sighted},
 };
-use ferrets_simulation::visibility::Sighting;
 
 //
 // ─── Widget geometry ──────────────────────────────────────────────────────────
@@ -95,7 +96,7 @@ fn overhang_reaches_across_square_frame_but_not_below_it() {
     // shorter — so it needs room to the side and none above or below.
     let past = minimap::overhang(192.0, (96, 96));
     assert!(
-        (past.x - 192.0 * (SQRT_2 - 1.0) / 2.0).abs() < 1e-3,
+        (past.x - 192.0 * (consts::SQRT_2 - 1.0) / 2.0).abs() < 1e-3,
         "{past}"
     );
     assert_eq!(past.y, 0.0);
@@ -507,8 +508,14 @@ fn diamond_look_widens_and_flattens_widget() {
 
     let (across, down) = footprint(look_matrix(&mut app));
 
-    assert!((across - SQRT_2).abs() < 1e-5, "spans {across} across");
-    assert!((down - FRAC_1_SQRT_2).abs() < 1e-5, "spans {down} down");
+    assert!(
+        (across - consts::SQRT_2).abs() < 1e-5,
+        "spans {across} across"
+    );
+    assert!(
+        (down - consts::FRAC_1_SQRT_2).abs() < 1e-5,
+        "spans {down} down"
+    );
 }
 
 //

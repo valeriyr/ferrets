@@ -6,7 +6,8 @@
 mod utils;
 
 use bevy::prelude::*;
-use ferrets_bevy::{ai::game_view, map};
+
+use ferrets_bevy::{ai, map};
 use ferrets_content::{
     area::Area,
     detection::Detection,
@@ -159,14 +160,14 @@ fn ai_view_hides_fogged_enemies_only_when_fog_limited() {
     utils::run_ticks(&mut app, utils::APPLY);
 
     let world = app.world();
-    let fog_limited = game_view(
+    let fog_limited = ai::game_view(
         world,
         0,
         "human",
         AiVision::Filtered,
         AiDetection::Detectors,
     );
-    let omniscient = game_view(
+    let omniscient = ai::game_view(
         world,
         0,
         "human",

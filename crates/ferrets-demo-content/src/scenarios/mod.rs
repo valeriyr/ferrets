@@ -2,8 +2,10 @@
 
 pub mod build_army;
 
-use ferrets_geometry::projection::Projection;
-use ferrets_simulation::{movement_model::MovementModel, scenario::Scenario};
+use ferrets_bevy::{
+    geometry::projection::Projection,
+    simulation::{movement_model::MovementModel, scenario::Scenario},
+};
 
 /// Builds a scenario under a projection and a movement model.
 type Constructor = fn(Projection, MovementModel) -> Scenario;

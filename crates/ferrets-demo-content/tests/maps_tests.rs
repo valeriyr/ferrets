@@ -3,9 +3,11 @@
 
 mod utils;
 
+use ferrets_bevy::{
+    geometry::projection::Projection,
+    simulation::{map::Map, movement_model::MovementModel},
+};
 use ferrets_demo_content::maps::{self, build_army, skirmish};
-use ferrets_geometry::projection::Projection;
-use ferrets_simulation::{map::Map, movement_model::MovementModel};
 
 #[test]
 fn catalogue_lists_skirmish_and_build_army() {

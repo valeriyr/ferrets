@@ -3,7 +3,8 @@
 mod utils;
 
 use bevy::prelude::*;
-use ferrets_bevy::ai::game_view;
+
+use ferrets_bevy::ai;
 use ferrets_content::{
     berths::BerthGroup,
     brood::OrphanFate,
@@ -1861,7 +1862,7 @@ fn own_burrow_lists_everyone_in_its_warren_to_brain() {
     utils::send_to(&mut app, beast_id, entrance_id);
     utils::run_ticks(&mut app, utils::APPLY + 10);
 
-    let view = game_view(
+    let view = ai::game_view(
         app.world_mut(),
         0,
         "beasts",
@@ -1894,7 +1895,7 @@ fn thicket_lists_own_and_allied_passengers_to_brain_but_not_enemys() {
     spawn::change_owner(app.world_mut(), beasts[1].0, 1, thicket_id, Lean::Nothing);
     spawn::change_owner(app.world_mut(), beasts[2].0, 2, thicket_id, Lean::Nothing);
 
-    let view = game_view(
+    let view = ai::game_view(
         app.world_mut(),
         0,
         "beasts",

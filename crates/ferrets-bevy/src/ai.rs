@@ -12,6 +12,7 @@
 use std::collections::BTreeMap;
 
 use bevy::{ecs::world::EntityRef, prelude::*};
+
 use ferrets_content::{
     entity_stats::EntityStatId, holder::Holder, pool_def::PoolId, registry::ContentRegistry,
     relation::Relation,
@@ -40,7 +41,7 @@ use ferrets_simulation::{
     },
     entity_def::{self, Operation},
     entity_index::EntityIndex,
-    input::{InputFrames, PlayerFrame, SYNC_LATENCY},
+    input::{self, InputFrames, PlayerFrame},
     links,
     map::Map,
     order::Order,
@@ -56,8 +57,8 @@ use ferrets_simulation::{
 };
 
 use crate::{
-    FixedUpdateSet, ReplayPlayback, network::NetworkSession, session_is_active,
-    session_is_not_paused,
+    FixedUpdateSet, netplay::NetworkSession, recording::playback::ReplayPlayback,
+    session_is_active, session_is_not_paused,
 };
 
 /// Ticks a think is offset per player id, spreading the work so co-hosted
@@ -165,7 +166,7 @@ pub fn supply_unmanned_input(
     ai_active: Option<Res<AiActive>>,
 ) {
     let is_host = net.is_none_or(|net| net.0.is_host_node());
-    let target = session.tick() + SYNC_LATENCY;
+    let target = session.tick() + input::SYNC_LATENCY;
 
     for slot in session.slots() {
         if session.is_player_out(slot.id()) || !session.sources_locally(slot, is_host) {
@@ -192,7 +193,7 @@ pub fn supply_unmanned_input(
 pub fn supply_ai_input(world: &mut World) {
     let session = world.resource::<GameSession>();
     let tick = session.tick();
-    let target = tick + SYNC_LATENCY;
+    let target = tick + input::SYNC_LATENCY;
     let ai_players = sourced_ai_players(world);
 
     // Take the runtimes out of the world so the view can borrow it while the

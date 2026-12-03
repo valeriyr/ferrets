@@ -7,9 +7,11 @@ mod utils;
 use std::time::Duration;
 
 use bevy::prelude::*;
+
 use ferrets_bevy::{
-    MIN_NOMINAL_SHARE, MIN_PEER_THROTTLE, NO_THROTTLE, NetworkActive, PauseIntent, PeerCapacities,
-    SpeedIntent, TARGET_LOAD, ThrottleConfig, TickPacing,
+    intents::{pause::PauseIntent, speed::SpeedIntent},
+    netplay::{NetworkActive, PeerCapacities},
+    tick::{self, ThrottleConfig, TickPacing},
 };
 use ferrets_math::FixedU64;
 use ferrets_simulation::{
@@ -78,8 +80,11 @@ fn tick_within_its_share_is_not_throttled() {
     // Anything up to its share of the budget — 65% of 50 ms — runs in full. The
     // boundary is stated as the share itself rather than as 32.5 ms: fixed-point
     // holds 0.65 to the last bit it has, not to the last decimal.
-    assert_eq!(local(FixedU64::from_num(1), ONE), NO_THROTTLE);
-    assert_eq!(local(utils::NOMINAL_MILLIS * TARGET_LOAD, ONE), NO_THROTTLE);
+    assert_eq!(local(FixedU64::from_num(1), ONE), tick::NO_THROTTLE);
+    assert_eq!(
+        local(utils::NOMINAL_MILLIS * tick::TARGET_LOAD, ONE),
+        tick::NO_THROTTLE
+    );
 }
 
 #[test]
@@ -87,8 +92,8 @@ fn tick_filling_whole_budget_is_throttled_to_target_share() {
     // Costing the entire budget leaves nothing for whatever the game draws
     // between ticks, so the cadence drops to where the cost is the share again —
     // and a tick costing four budgets drops to a quarter of that.
-    assert_eq!(local(utils::NOMINAL_MILLIS, ONE), TARGET_LOAD);
-    assert_eq!(local(utils::NOMINAL_MILLIS * 4, ONE), TARGET_LOAD / 4);
+    assert_eq!(local(utils::NOMINAL_MILLIS, ONE), tick::TARGET_LOAD);
+    assert_eq!(local(utils::NOMINAL_MILLIS * 4, ONE), tick::TARGET_LOAD / 4);
 }
 
 #[test]
@@ -97,7 +102,7 @@ fn throttling_never_speeds_game_up() {
     for factor in ["0.25", "1", "8"] {
         assert_eq!(
             local(FixedU64::DELTA, fixed(factor)),
-            NO_THROTTLE,
+            tick::NO_THROTTLE,
             "at {factor}x"
         );
     }
@@ -113,7 +118,7 @@ fn floor_is_share_of_nominal_whatever_speed_was_chosen() {
         let speed = fixed(factor);
         assert_eq!(
             local(FixedU64::from_num(10000), speed),
-            MIN_NOMINAL_SHARE / speed,
+            tick::MIN_NOMINAL_SHARE / speed,
             "at {factor}x",
         );
     }
@@ -123,10 +128,10 @@ fn floor_is_share_of_nominal_whatever_speed_was_chosen() {
 fn floor_never_forces_slow_speed_faster() {
     // A cadence already below the floor is the player's choice, not a stall, so
     // the floor collapses to no throttle at all rather than speeding it up.
-    let slower_than_the_floor = MIN_NOMINAL_SHARE / 2;
+    let slower_than_the_floor = tick::MIN_NOMINAL_SHARE / 2;
     assert_eq!(
         local(FixedU64::from_num(10000), slower_than_the_floor),
-        NO_THROTTLE
+        tick::NO_THROTTLE
     );
 }
 
@@ -142,14 +147,14 @@ fn frames_arriving_with_headroom_do_not_throttle() {
     // traveled.
     for margin in ["1", "1.5", "2"] {
         assert_eq!(
-            ferrets_bevy::throttle_for(
+            tick::throttle_for(
                 FixedU64::from_num(1),
                 budget(ONE),
                 ONE,
                 Some(fixed(margin)),
                 None,
             ),
-            NO_THROTTLE,
+            tick::NO_THROTTLE,
             "with a lead of {margin}",
         );
     }
@@ -160,7 +165,7 @@ fn margin_under_headroom_eases_cadence_off() {
     // Half a tick of headroom halves the cadence, handing the late peer twice
     // the wall time per tick.
     assert_eq!(
-        ferrets_bevy::throttle_for(
+        tick::throttle_for(
             FixedU64::from_num(1),
             budget(ONE),
             ONE,
@@ -172,14 +177,14 @@ fn margin_under_headroom_eases_cadence_off() {
     // No lead at all stops there rather than dropping to the floor: frames that
     // simply are not arriving are what blocking and the drop rule are for.
     assert_eq!(
-        ferrets_bevy::throttle_for(
+        tick::throttle_for(
             FixedU64::from_num(1),
             budget(ONE),
             ONE,
             Some(FixedU64::ZERO),
             None
         ),
-        MIN_PEER_THROTTLE,
+        tick::MIN_PEER_THROTTLE,
     );
 }
 
@@ -188,7 +193,7 @@ fn peer_that_cannot_hold_cadence_caps_it() {
     // At 1x a peer good for only 0.8x pulls everyone to 0.8x, while one good for
     // more than was chosen constrains nothing.
     assert_eq!(
-        ferrets_bevy::throttle_for(
+        tick::throttle_for(
             FixedU64::from_num(1),
             budget(ONE),
             ONE,
@@ -198,14 +203,14 @@ fn peer_that_cannot_hold_cadence_caps_it() {
         fixed("0.8"),
     );
     assert_eq!(
-        ferrets_bevy::throttle_for(
+        tick::throttle_for(
             FixedU64::from_num(1),
             budget(ONE),
             ONE,
             None,
             Some(FixedU64::from_num(4))
         ),
-        NO_THROTTLE,
+        tick::NO_THROTTLE,
     );
 }
 
@@ -216,24 +221,24 @@ fn peer_beyond_accommodating_is_left_to_drop_rule() {
     // tick, and the drop rule decides — it has the grace window, the authority and
     // the game's own say, none of which a throttle has any business guessing at.
     assert_eq!(
-        ferrets_bevy::throttle_for(
+        tick::throttle_for(
             FixedU64::from_num(1),
             budget(ONE),
             ONE,
             None,
             Some(fixed("0.1"))
         ),
-        MIN_PEER_THROTTLE,
+        tick::MIN_PEER_THROTTLE,
     );
     assert_eq!(
-        ferrets_bevy::throttle_for(
+        tick::throttle_for(
             FixedU64::from_num(1),
             budget(ONE),
             ONE,
             Some(FixedU64::ZERO),
             Some(fixed("0.1")),
         ),
-        MIN_PEER_THROTTLE,
+        tick::MIN_PEER_THROTTLE,
         "two peer troubles together are no worse than one",
     );
 }
@@ -243,9 +248,9 @@ fn own_cost_floor_is_deeper_than_peer_floor() {
     // Nobody can be dropped to fix this node's own tick cost, so slowing down is
     // the only recourse there is and the floor goes deeper.
     let hopeless = local(FixedU64::from_num(10000), ONE);
-    assert_eq!(hopeless, MIN_NOMINAL_SHARE);
+    assert_eq!(hopeless, tick::MIN_NOMINAL_SHARE);
     assert!(
-        hopeless < MIN_PEER_THROTTLE,
+        hopeless < tick::MIN_PEER_THROTTLE,
         "own trouble may cost more than someone else's",
     );
 }
@@ -255,18 +260,18 @@ fn peer_cap_is_read_against_chosen_speed() {
     // A peer good for 2x is no constraint at 1x, but at 4x it is half of what was
     // asked for.
     assert_eq!(
-        ferrets_bevy::throttle_for(
+        tick::throttle_for(
             FixedU64::DELTA,
             budget(ONE),
             ONE,
             None,
             Some(FixedU64::from_num(2))
         ),
-        NO_THROTTLE,
+        tick::NO_THROTTLE,
     );
     let quick = FixedU64::from_num(4);
     assert_eq!(
-        ferrets_bevy::throttle_for(
+        tick::throttle_for(
             FixedU64::DELTA,
             budget(quick),
             quick,
@@ -283,7 +288,7 @@ fn tightest_of_three_wins() {
     // budget; the throttle answers to whichever is tightest.
     let full = budget(ONE);
     assert_eq!(
-        ferrets_bevy::throttle_for(
+        tick::throttle_for(
             full,
             full,
             ONE,
@@ -294,7 +299,7 @@ fn tightest_of_three_wins() {
         "this node's own cost",
     );
     assert_eq!(
-        ferrets_bevy::throttle_for(
+        tick::throttle_for(
             FixedU64::DELTA,
             full,
             ONE,
@@ -305,14 +310,14 @@ fn tightest_of_three_wins() {
         "delivery",
     );
     assert_eq!(
-        ferrets_bevy::throttle_for(
+        tick::throttle_for(
             FixedU64::DELTA,
             full,
             ONE,
             Some(FixedU64::from_num(2)),
             Some(fixed("0.2"))
         ),
-        MIN_PEER_THROTTLE,
+        tick::MIN_PEER_THROTTLE,
         "the slowest peer",
     );
 }
@@ -326,16 +331,16 @@ fn sustainable_factor_reads_tick_cost_against_nominal_budget() {
     // A tick costing a whole nominal tick can be held at the target share of
     // normal speed; twice that at half of it, a quarter of it at four times.
     assert_eq!(
-        ferrets_bevy::sustainable_factor(utils::NOMINAL_MILLIS, utils::NOMINAL_MILLIS),
-        TARGET_LOAD
+        tick::sustainable_factor(utils::NOMINAL_MILLIS, utils::NOMINAL_MILLIS),
+        tick::TARGET_LOAD
     );
     assert_eq!(
-        ferrets_bevy::sustainable_factor(utils::NOMINAL_MILLIS * 2, utils::NOMINAL_MILLIS),
-        TARGET_LOAD / 2,
+        tick::sustainable_factor(utils::NOMINAL_MILLIS * 2, utils::NOMINAL_MILLIS),
+        tick::TARGET_LOAD / 2,
     );
     assert_eq!(
-        ferrets_bevy::sustainable_factor(utils::NOMINAL_MILLIS / 4, utils::NOMINAL_MILLIS),
-        TARGET_LOAD * 4,
+        tick::sustainable_factor(utils::NOMINAL_MILLIS / 4, utils::NOMINAL_MILLIS),
+        tick::TARGET_LOAD * 4,
     );
 }
 
@@ -345,8 +350,8 @@ fn sustainable_factor_halves_when_tick_cost_doubles() {
     // about the cadence in force, which a throttle would already have lowered.
     let cost = FixedU64::from_num(20);
     assert_eq!(
-        ferrets_bevy::sustainable_factor(cost * 2, utils::NOMINAL_MILLIS),
-        ferrets_bevy::sustainable_factor(cost, utils::NOMINAL_MILLIS) / 2,
+        tick::sustainable_factor(cost * 2, utils::NOMINAL_MILLIS),
+        tick::sustainable_factor(cost, utils::NOMINAL_MILLIS) / 2,
     );
 }
 
@@ -364,7 +369,7 @@ fn game_that_turns_throttling_off_keeps_its_chosen_cadence() {
     app.update();
 
     assert_eq!(timestep(&app), Duration::from_millis(50));
-    assert_eq!(throttle(&app), NO_THROTTLE);
+    assert_eq!(throttle(&app), tick::NO_THROTTLE);
 }
 
 #[test]
@@ -377,7 +382,7 @@ fn throttling_on_reacts_to_same_tick_cost() {
 
     app.update();
 
-    assert_eq!(throttle(&app), MIN_NOMINAL_SHARE);
+    assert_eq!(throttle(&app), tick::MIN_NOMINAL_SHARE);
 }
 
 #[test]
@@ -392,7 +397,7 @@ fn game_that_turns_sharing_off_ignores_what_peers_report() {
 
     app.update();
 
-    assert_eq!(throttle(&app), NO_THROTTLE);
+    assert_eq!(throttle(&app), tick::NO_THROTTLE);
 }
 
 #[test]
@@ -478,7 +483,7 @@ fn paused_game_is_not_throttled() {
 
     app.update();
 
-    assert_eq!(throttle(&app), NO_THROTTLE);
+    assert_eq!(throttle(&app), tick::NO_THROTTLE);
     assert_eq!(timestep(&app), Duration::from_millis(50));
 }
 
@@ -491,7 +496,7 @@ fn manually_driven_tick_is_not_measured() {
     let before = app.world().resource::<TickPacing>().exec_millis;
     let tick = utils::tick(&app);
 
-    ferrets_bevy::run_tick(app.world_mut());
+    tick::run_tick(app.world_mut());
 
     assert!(
         utils::tick(&app) > tick,
@@ -517,11 +522,11 @@ fn nodes_at_different_cadences_compute_identical_state() {
     // Set the pacing rather than provoking it: the throttle is computed in
     // `First`, which driving ticks by hand does not run, and how it is *derived*
     // is what the tests above are for.
-    slow.world_mut().resource_mut::<TickPacing>().throttle = MIN_NOMINAL_SHARE;
+    slow.world_mut().resource_mut::<TickPacing>().throttle = tick::MIN_NOMINAL_SHARE;
 
     for _ in 0..30 {
-        ferrets_bevy::run_tick(quick.world_mut());
-        ferrets_bevy::run_tick(slow.world_mut());
+        tick::run_tick(quick.world_mut());
+        tick::run_tick(slow.world_mut());
     }
 
     assert_ne!(
@@ -553,7 +558,7 @@ fn budget(speed: FixedU64) -> FixedU64 {
 
 /// The throttle from this node's own tick cost, with no peers in the picture.
 fn local(exec_millis: FixedU64, speed: FixedU64) -> FixedU64 {
-    ferrets_bevy::throttle_for(exec_millis, budget(speed), speed, None, None)
+    tick::throttle_for(exec_millis, budget(speed), speed, None, None)
 }
 
 fn throttle(app: &App) -> FixedU64 {

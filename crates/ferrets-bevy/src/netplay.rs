@@ -1,7 +1,7 @@
-//! Bevy wiring for lockstep networking.
+//! Bevy wiring for a game played over a network session.
 //!
 //! Bridges the [`NetSession`] to the simulation each `FixedUpdate`: [`net_receive`]
-//! injects remote players' frames, [`flush_input`](crate::flush_input) records the
+//! injects remote players' frames, [`flush_input`](crate::input::flush_input) records the
 //! local frame, [`net_broadcast`] (re)broadcasts the frame window, [`net_checksum`]
 //! exchanges per-tick state hashes to catch desyncs, and [`net_control`]
 //! applies tick-aligned pauses and drops decided by the session's
@@ -12,6 +12,7 @@
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
 use bevy::prelude::*;
+
 use ferrets_math::FixedU64;
 use ferrets_network::{
     message::control::{ControlMessage, InGameMessage, Proposer},
@@ -19,8 +20,8 @@ use ferrets_network::{
     session::NetSession,
 };
 use ferrets_simulation::{
-    checksum::{self, CHECKSUM_INTERVAL},
-    input::{InputFrames, SYNC_LATENCY},
+    checksum,
+    input::{self, InputFrames},
     session::{
         GameResult, GameSession, authority::Authority, drop_policy::DropPolicy,
         game_speed::GameSpeed, local_role::LocalRole, player_id::PlayerId,
@@ -40,7 +41,7 @@ use crate::{
 /// then every node reaches it and applies the change there. While the session is
 /// paused no delay is possible: the tick is frozen, so a tick ahead of it never
 /// arrives, and a change applies at the current one instead.
-const CONTROL_DELAY: u32 = SYNC_LATENCY * 2;
+const CONTROL_DELAY: u32 = input::SYNC_LATENCY * 2;
 
 /// Ticks between capacity reports, and the age at which a peer's last report is
 /// forgotten. Reporting is paced in ticks rather than wall time so it needs no
@@ -1078,7 +1079,10 @@ pub fn net_broadcast(
     let relays = net.0.relays();
     let is_host = net.0.is_host_node();
 
-    let mut window = frames.frames_in_range(tick.saturating_sub(SYNC_LATENCY), tick + SYNC_LATENCY);
+    let mut window = frames.frames_in_range(
+        tick.saturating_sub(input::SYNC_LATENCY),
+        tick + input::SYNC_LATENCY,
+    );
     window.retain(|frame| {
         let sourced = session
             .slot(frame.player)
@@ -1099,7 +1103,7 @@ pub fn net_broadcast(
 pub fn net_checksum(world: &mut World) {
     let tick = world.resource::<GameSession>().tick();
 
-    if tick.is_multiple_of(CHECKSUM_INTERVAL) {
+    if tick.is_multiple_of(checksum::CHECKSUM_INTERVAL) {
         let hash = checksum::state_checksum(world);
         world
             .resource_mut::<DesyncTracker>()

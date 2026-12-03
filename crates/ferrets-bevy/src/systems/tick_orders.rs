@@ -1,4 +1,5 @@
 use bevy::prelude::*;
+
 use ferrets_simulation::{
     components::order_queue::OrderQueueComponent, entity_def, entity_index::EntityIndex, game_loop,
 };

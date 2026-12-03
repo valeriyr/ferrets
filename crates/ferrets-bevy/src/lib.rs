@@ -1,11 +1,13 @@
-//! Bevy integration for the ferrets simulation.
+//! The ferrets RTS engine as a Bevy plugin.
 //!
 //! # Setup
 //!
 //! ```ignore
 //! use bevy::prelude::*;
-//! use ferrets_bevy::SimulationPlugin;
-//! use ferrets_simulation::{map::Map, session::GameSession};
+//! use ferrets_bevy::{
+//!     SimulationPlugin,
+//!     simulation::{map::Map, session::GameSession},
+//! };
 //!
 //! App::new()
 //!     .add_plugins(MinimalPlugins)
@@ -28,104 +30,142 @@
 //!
 //! ```text
 //! ── Receive ──────────────────────────────────────────────────────────────────
-//! net_receive        — remote players' frames land; peers' checksums recorded
-//! net_control        — tick-aligned pause/speed/drop decisions apply
+//! netplay::net_receive
+//!     remote players' frames land; peers' checksums recorded
+//! netplay::net_control
+//!     tick-aligned pause/speed/drop decisions apply
 //! ── Sources ──────────────────────────────────────────────────────────────────
-//! supply_replay_input — the recording, the sole frame source during playback
-//! supply_unmanned_input — idle frames for locally-sourced slots with no brain
-//! supply_ai_input    — scripted AI frame source (thinks on its cadence)
+//! recording::playback::supply_replay_input
+//!     the recording, the sole frame source during playback
+//! ai::supply_unmanned_input
+//!     idle frames for locally-sourced slots with no brain
+//! ai::supply_ai_input
+//!     scripted AI frame source (thinks on its cadence)
 //! ── Commit ───────────────────────────────────────────────────────────────────
-//! flush_input        — drain PendingInput into InputFrames (runs while session is active)
+//! input::flush_input
+//!     drain PendingInput into InputFrames (runs while session is active)
 //! ── Decide ───────────────────────────────────────────────────────────────────
-//! detect_drops       — a stall past its grace window becomes a drop
+//! netplay::detect_drops
+//!     a stall past its grace window becomes a drop
 //! ── Broadcast ────────────────────────────────────────────────────────────────
-//! net_broadcast      — (re)broadcast the frame window
-//! net_checksum       — exchange this tick's state hash
+//! netplay::net_broadcast
+//!     (re)broadcast the frame window
+//! netplay::net_checksum
+//!     exchange this tick's state hash
 //! ── Execute ──────────────────────────────────────────────────────────────────
-//! command_executor   — translate InputFrames → OrderQueueComponent mutations
+//! systems::command_executor
+//!     translate InputFrames → OrderQueueComponent mutations
 //! ── Simulate ─────────────────────────────────────────────────────────────────
 //! [ApplyDeferred]
-//! process_dying      — exclusive system; advance Die orders, despawn entities that
-//!                      finished dying
-//! refit_held_buffs   — exclusive system; end every buff held `While` a requirement
-//!                      its bearer no longer meets, whoever applied it, and apply
-//!                      each passive of a type to the instances that meet its
-//!                      requirement, ahead of the concealment marker and the
-//!                      stat fold that read them
-//! recompute_visibility — exclusive system; refresh each player's fog of war from
-//!                      owned entities' sight, the fields they cover and the
-//!                      watches they hold, before acquisition/AI read it
-//! recompute_entity_stats — exclusive system; fold each entity's buffs and its owner's
-//!                      player-level buffs and modifiers into effective stats, the
-//!                      once-per-tick snapshot consumers read
-//! follow_work        — exclusive system; line up each pool of every rising
-//!                      entity with its work under the maxima just folded, and
-//!                      settle the pools of each entity risen since the last fold
-//! recompute_player_stats — exclusive system; refold player stats from applied
-//!                      modifiers and what the player's active buffs grant
-//! refresh_nav_hierarchy — fold the static footprint changes
-//!                      reported since the last fold into the navigation
-//!                      hierarchy
-//! flee               — exclusive system; fleeing-stance entities run from fresh hits
-//! auto_engage        — exclusive system; stance-driven target acquisition for idle
-//!                      entities
-//! note_idleness      — exclusive system; mark busy every entity given an order
-//!                      before the orders run, and note since when the rest
-//!                      have stood idle
-//! tick_orders        — exclusive system; full order lifecycle for alive entities:
-//!                        prepare phase: flush canceled entries, New → InProcessing,
-//!                          Suspended → resumed, insert driver components
-//!                        watch phase: suspended watchers may interrupt their running
-//!                          sub-order (attack-move/guard scanning mid-walk)
-//!                        process phase: advance InProcessing front order, remove driver
-//!                          components on finish, push chase sub-orders on suspend
-//! lose_rises_outside_fields — exclusive system; end each rise bound to field
-//!                      rules whose footprint left them
-//! advance_unattended — exclusive system; put in a tick on each unattended
-//!                      rising entity
-//! dispatch_rallies   — exclusive system; give every unit an order released or
-//!                      risen this tick its rally order
-//! advance_berths     — exclusive system; move seated workers between the berths
-//!                      their stance walks them round
-//! advance_brood      — exclusive system; take lingering broodlings into each
-//!                      breeder's berths, then deliver the births it owes and
-//!                      the one its timer brings
-//! advance_annexes    — exclusive system; re-derive which primary each annex
-//!                      stands with, apply what its terms do to one left
-//!                      standing alone, and hand over the annexes a claim
-//!                      gives away
-//! note_idleness      — again, once every order of the tick has run: record how
-//!                      long each order queue has stood empty
-//! process_garrison_attacks, process_turrets — exclusive systems; the fights
-//!                      outside the order lifecycle
-//! resolve_pushing    — exclusive system; continuous-model bodies push each
-//!                      other apart, each claim following its body
-//! process_impacts    — exclusive system; land shots whose flight time has elapsed,
-//!                      where the same-tick delivery path lands its damage
-//! process_pending_reveals — exclusive system; retry reappearing entities that finished
-//!                      an order while boxed-in and still await a free cell
-//! process_entity_buffs — exclusive system; age entities' timed buffs (expiries
-//!                      land next tick)
-//! process_player_buffs — exclusive system; age players' timed buffs likewise
-//! age_watches        — take a tick off each watch over the map, dropping those
-//!                      that have run out
-//! process_entity_skills — exclusive system; age entity-skill cooldowns by one tick
-//! process_player_skills — exclusive system; age player-skill cooldowns
-//! process_energy_flow — exclusive system; move energy pools by energy_regen
-//!                      net of energy_drain, held under max_energy
-//! process_health_flow — exclusive system; move health pools by health_regen
-//!                      net of health_drain, held under max_health,
-//!                      skipping the dying
-//! process_lifetimes  — exclusive system; age every timed life by a tick and end
-//!                      the ones whose time is up
-//! process_entity_ai  — per-entity AI think (throttled, every N ticks) [not yet implemented]
-//! check_game_result  — apply the finish policy; may end the session (last player
-//!                      standing, or a scripted scenario's verdict)
-//! check_claim_plane  — exclusive system; in debug builds, assert the claim plane
-//!                      holds exactly the claims of the bodies on the grid and
-//!                      the reservations of changes under way, and that the
-//!                      bodies stand where the grid can read them
-//! tick_counter       — advance the simulation tick
+//! systems::process_dying
+//!     exclusive system; advance Die orders, despawn entities that finished dying
+//! game_loop::fields::recompute_fields
+//!     exclusive system; recompute every field from the sources standing this
+//!     tick
+//! game_loop::stand::perform_standing_acts
+//!     exclusive system; perform the one-off acts of every entity that has just
+//!     come to stand
+//! game_loop::buffs::refit_held_buffs
+//!     exclusive system; end every buff held `While` a requirement its bearer no
+//!     longer meets, whoever applied it, and apply each passive of a type to the
+//!     instances that meet its requirement, ahead of the concealment marker and the
+//!     stat fold that read them
+//! game_loop::conceal::refit_concealment
+//!     exclusive system; refit the concealment marker from what conceals each
+//!     entity this tick
+//! game_loop::visibility::recompute_visibility
+//!     exclusive system; refresh each player's fog of war from owned entities'
+//!     sight, the fields they cover and the watches they hold, before
+//!     acquisition/AI read it
+//! game_loop::stats::recompute_entity_stats
+//!     exclusive system; fold each entity's buffs and its owner's player-level
+//!     buffs and modifiers into effective stats, the once-per-tick snapshot
+//!     consumers read
+//! game_loop::rise::follow_work
+//!     exclusive system; line up each pool of every rising entity with its work
+//!     under the maxima just folded, and settle the pools of each entity risen
+//!     since the last fold
+//! game_loop::stats::recompute_player_stats
+//!     exclusive system; refold player stats from applied modifiers and what the
+//!     player's active buffs grant
+//! systems::refresh_nav_hierarchy
+//!     fold the static footprint changes reported since the last fold into the
+//!     navigation hierarchy
+//! game_loop::flee::tick
+//!     exclusive system; fleeing-stance entities run from fresh hits
+//! game_loop::auto_engage::tick
+//!     exclusive system; stance-driven target acquisition for idle entities
+//! game_loop::orders::note_idleness
+//!     exclusive system; mark busy every entity given an order before the orders
+//!     run, and note since when the rest have stood idle
+//! systems::tick_orders
+//!     exclusive system; full order lifecycle for alive entities:
+//!       prepare phase: flush canceled entries, New → InProcessing,
+//!         Suspended → resumed, insert driver components
+//!       watch phase: suspended watchers may interrupt their running
+//!         sub-order (attack-move/guard scanning mid-walk)
+//!       process phase: advance InProcessing front order, remove driver
+//!         components on finish, push chase sub-orders on suspend
+//! game_loop::rise::lose_outside_fields
+//!     exclusive system; end each rise bound to field rules whose footprint left
+//!     them
+//! game_loop::rise::advance_unattended
+//!     exclusive system; put in a tick on each unattended rising entity
+//! game_loop::rally::dispatch
+//!     exclusive system; give every unit an order released or risen this tick its
+//!     rally order
+//! berths::advance
+//!     exclusive system; move seated workers between the berths their stance walks
+//!     them round
+//! game_loop::brood::advance
+//!     exclusive system; take lingering broodlings into each breeder's berths, then
+//!     deliver the births it owes and the one its timer brings
+//! annex::advance
+//!     exclusive system; re-derive which primary each annex stands with, apply what
+//!     its terms do to one left standing alone, and hand over the annexes a claim
+//!     gives away
+//! game_loop::orders::note_idleness
+//!     again, once every order of the tick has run: record how long each order
+//!     queue has stood empty
+//! game_loop::garrison::process_garrison_attacks, game_loop::turret::process_turrets
+//!     exclusive systems; the fights outside the order lifecycle
+//! game_loop::pushing::resolve
+//!     exclusive system; continuous-model bodies push each other apart, each claim
+//!     following its body
+//! game_loop::impacts::process_impacts
+//!     exclusive system; land shots whose flight time has elapsed, where the
+//!     same-tick delivery path lands its damage
+//! game_loop::pending_reveal::process_pending_reveals
+//!     exclusive system; retry reappearing entities that finished an order while
+//!     boxed-in and still await a free cell
+//! game_loop::buffs::process_entity_buffs
+//!     exclusive system; age entities' timed buffs (expiries land next tick)
+//! game_loop::buffs::process_player_buffs
+//!     exclusive system; age players' timed buffs likewise
+//! systems::age_watches
+//!     take a tick off each watch over the map, dropping those that have run out
+//! game_loop::skills::process_entity_skills
+//!     exclusive system; age entity-skill cooldowns by one tick
+//! game_loop::skills::process_player_skills
+//!     exclusive system; age player-skill cooldowns
+//! game_loop::flows::process_energy_flow
+//!     exclusive system; move energy pools by energy_regen net of energy_drain,
+//!     held under max_energy
+//! game_loop::flows::process_health_flow
+//!     exclusive system; move health pools by health_regen net of health_drain,
+//!     held under max_health, skipping the dying
+//! game_loop::lifetimes::process_lifetimes
+//!     exclusive system; age every timed life by a tick and end the ones whose time
+//!     is up
+//! systems::check_game_result
+//!     apply the finish policy; may end the session (last player standing, or a
+//!     scripted scenario's verdict)
+//! game_loop::claim_plane::check
+//!     exclusive system; in debug builds, assert the claim plane holds exactly the
+//!     claims of the bodies on the grid and the reservations of changes under way,
+//!     and that the bodies stand where the grid can read them
+//! game_loop::tick_counter::tick
+//!     exclusive system; advance the simulation tick
 //! ```
 //!
 //! Use `.after(SimulationSet)` to read sim state after the tick completes; the
@@ -138,53 +178,67 @@
 //! measured to cost (see [`tick`]). None of it is visible to the simulation.
 
 pub mod ai;
-mod input;
+pub mod input;
 pub mod intents;
 pub mod map;
-pub mod network;
-pub mod replay;
+pub mod netplay;
+pub mod recording;
 pub mod scenario;
-mod simulation;
 mod systems;
 pub mod tick;
 
-pub use ferrets_simulation::spawn;
-pub use input::PendingInput;
-pub use intents::{
-    pause::{PauseIntent, apply_local_pause},
-    speed::{SpeedIntent, apply_local_speed},
-};
-pub use map::instantiate_map;
-pub use network::{
-    BlockedStreak, ControlLinks, DesyncTracker, DropConfig, DropIntent, FrameMargins,
-    NetworkActive, NetworkPlugin, NetworkSession, PeerCapacities, PendingPause, PendingSpeed,
-    Stall, StallInfo, StallVotes, detect_drops, install_network_session, net_broadcast,
-    net_checksum, net_control, net_receive,
-};
-pub use replay::{
-    ReplayPlugin,
-    playback::{
-        PlaybackReport, ReplayPlayback, run_playback, supply_replay_input, verify_replay_checksum,
-    },
-    recorder::{ReplayRecorder, record_input},
-};
-pub use scenario::{
-    ScenarioObjectives, ScenarioRuntimes, install_scenario_runtime, instantiate_scenario,
-    remove_scenario_runtime,
-};
-pub use systems::flush_input;
-pub use tick::{
-    MARGIN_HEADROOM, MAX_FACTOR, MIN_NOMINAL_SHARE, MIN_PEER_THROTTLE, ManualTick, NO_THROTTLE,
-    NominalTimestep, Seek, Step, TARGET_LOAD, ThrottleConfig, TickPacing, apply_seek, apply_step,
-    mark_tick_start, measure_tick, run_tick, run_tick_while_paused, run_until_tick,
-    sustainable_factor, sync_fixed_timestep, throttle_for,
-};
+pub use ferrets_content as content;
+pub use ferrets_geometry as geometry;
+pub use ferrets_math as math;
+pub use ferrets_nav_grid as nav_grid;
+pub use ferrets_network as network;
+pub use ferrets_pathfinder as pathfinder;
+pub use ferrets_physics as physics;
+pub use ferrets_random as random;
+pub use ferrets_replay as replay;
+pub use ferrets_script as script;
+pub use ferrets_simulation as simulation;
 
 use std::sync::Mutex;
 
 use bevy::prelude::*;
+
 use ferrets_content::registry::ContentRegistry;
-use ferrets_simulation::{map::Map, session::GameSession};
+use ferrets_simulation::{
+    annex, berths,
+    bore_id::BoreIds,
+    control_groups::ControlGroups,
+    entity_index::EntityIndex,
+    events::EventRecord,
+    game_loop::{self, movement::MovePlanShare},
+    impacts::PendingImpacts,
+    input::{InputFrames, PlayerFrame},
+    links::LinkPassengers,
+    map::Map,
+    player_buffs::PlayerBuffs,
+    player_research::PlayerResearch,
+    player_skills::PlayerSkills,
+    player_stats::PlayerStats,
+    resources::PlayerResources,
+    selection::Selection,
+    session::{GameSession, player_slot::PlayerSlot},
+    simulation_id::SimulationIds,
+    statistics::Statistics,
+};
+
+use crate::{
+    input::PendingInput,
+    intents::{pause, speed},
+    netplay::NetworkActive,
+    recording::{
+        playback::{self, ReplayPlayback},
+        recorder,
+    },
+    systems::{
+        age_watches, check_game_result, command_executor, process_dying, refresh_nav_hierarchy,
+        retire_events, tick_orders,
+    },
+};
 
 /// System set containing all simulation systems.
 ///
@@ -269,18 +323,6 @@ pub(crate) enum FixedLastSet {
     Measure,
 }
 
-fn session_is_active(session: Res<GameSession>) -> bool {
-    session.is_active()
-}
-
-fn session_is_not_paused(session: Res<GameSession>) -> bool {
-    !session.is_paused()
-}
-
-fn session_is_advancing(session: Res<GameSession>) -> bool {
-    session.is_advancing()
-}
-
 /// (Re)installs the per-game state: sizes the per-player stores to the session's
 /// slots and clears everything a previous game in the same app may have left
 /// behind. Call at game start once [`GameSession`] holds the finalized
@@ -291,19 +333,20 @@ fn session_is_advancing(session: Res<GameSession>) -> bool {
 /// transient state, the control plane's pending decisions and observations, and
 /// what the cadence measured — so a game need not know which of the engine's
 /// resources are per-game and which last the app's lifetime. Left alone are the
-/// game's own choices ([`DropConfig`], [`ThrottleConfig`]) and the cadence it
-/// installed ([`NominalTimestep`]).
+/// game's own choices ([`DropConfig`](netplay::DropConfig),
+/// [`ThrottleConfig`](tick::ThrottleConfig)) and the cadence it installed
+/// ([`NominalTimestep`](tick::NominalTimestep)).
 ///
 /// The map-shaped resources — [`Map`], [`VisibilityGrid`] and the field grid —
 /// are not installed here: the scene spawner builds them from the game's map
-/// data (see [`instantiate_map`]).
+/// data (see [`instantiate_map`](map::instantiate_map)).
 pub fn install_game_resources(world: &mut World) {
     // Each subsystem owns its own per-game roster; this only gathers them so
     // every entry path installs the same set.
-    simulation::install_per_game(world);
-    intents::pause::install_per_game(world);
-    intents::speed::install_per_game(world);
-    network::install_per_game(world);
+    install_simulation_per_game(world);
+    pause::install_per_game(world);
+    speed::install_per_game(world);
+    netplay::install_per_game(world);
     tick::install_per_game(world);
 }
 
@@ -329,14 +372,14 @@ pub fn start_game(world: &mut World) {
 /// stays the game's to clean up.
 pub fn teardown_game_resources(world: &mut World) {
     // The mirror of installing: each subsystem removes its own.
-    simulation::remove_per_game(world);
-    intents::pause::remove_per_game(world);
-    intents::speed::remove_per_game(world);
-    network::remove_per_game(world);
+    remove_simulation_per_game(world);
+    pause::remove_per_game(world);
+    speed::remove_per_game(world);
+    netplay::remove_per_game(world);
     ai::remove_ai_runtimes(world);
     scenario::remove_scenario_runtime(world);
-    replay::recorder::remove_per_game(world);
-    replay::playback::remove_per_game(world);
+    recorder::remove_per_game(world);
+    playback::remove_per_game(world);
     tick::remove_per_game(world);
 }
 
@@ -366,9 +409,9 @@ impl Plugin for SimulationPlugin {
         // that own them, so the plugin cannot drift from what the game-start
         // installers build.
         map::install_map(app.world_mut(), map);
-        simulation::install_per_game(app.world_mut());
-        intents::pause::install_per_game(app.world_mut());
-        intents::speed::install_per_game(app.world_mut());
+        install_simulation_per_game(app.world_mut());
+        pause::install_per_game(app.world_mut());
+        speed::install_per_game(app.world_mut());
         tick::install_per_game(app.world_mut());
         app.init_resource::<ContentRegistry>()
             .init_resource::<tick::NominalTimestep>()
@@ -413,11 +456,11 @@ impl Plugin for SimulationPlugin {
             )
             .add_systems(
                 FixedLast,
-                systems::collect_statistics.in_set(FixedLastSet::Work),
+                game_loop::tally::collect.in_set(FixedLastSet::Work),
             )
             .add_systems(
                 FixedLast,
-                systems::retire_events.in_set(FixedLastSet::Retire),
+                retire_events::retire_events.in_set(FixedLastSet::Retire),
             )
             .add_systems(FixedLast, tick::measure_tick.in_set(FixedLastSet::Measure))
             // A requested step or seek runs its ticks itself, so it belongs
@@ -436,12 +479,10 @@ impl Plugin for SimulationPlugin {
                     // pending placeholder, and steering that would carry into
                     // the next game (`configure` replaces the slots, not the
                     // pause or the speed).
-                    intents::pause::apply_local_pause.run_if(
-                        session_is_active.and(not(resource_exists::<network::NetworkActive>)),
-                    ),
-                    intents::speed::apply_local_speed.run_if(
-                        session_is_active.and(not(resource_exists::<network::NetworkActive>)),
-                    ),
+                    pause::apply_local_pause
+                        .run_if(session_is_active.and(not(resource_exists::<NetworkActive>))),
+                    speed::apply_local_speed
+                        .run_if(session_is_active.and(not(resource_exists::<NetworkActive>))),
                     tick::apply_step.run_if(resource_exists::<tick::Step>),
                     tick::apply_seek.run_if(resource_exists::<tick::Seek>),
                 )
@@ -458,7 +499,7 @@ impl Plugin for SimulationPlugin {
                 // during replay playback — the replay drives every slot itself, and a
                 // second local frame would collide with the recorded one.
                 (
-                    flush_input
+                    input::flush_input
                         .in_set(FixedUpdateSet::Commit)
                         .run_if(not(resource_exists::<ReplayPlayback>)),
                     // Not while an installed recording has nothing for this
@@ -466,9 +507,9 @@ impl Plugin for SimulationPlugin {
                     // from the queue, so letting it run past the recording's end
                     // would un-block the session on the warmup frames the engine
                     // seeded and replay ticks that were never recorded.
-                    systems::command_executor
+                    command_executor::command_executor
                         .in_set(FixedUpdateSet::Execute)
-                        .run_if(not(replay::playback::replay_exhausted)),
+                        .run_if(not(playback::replay_exhausted)),
                 )
                     .run_if(session_is_active.and(session_is_not_paused)),
             )
@@ -479,7 +520,7 @@ impl Plugin for SimulationPlugin {
                 // ApplyDeferred makes command_executor's deferred mutations visible first.
                 (
                     ApplyDeferred,
-                    systems::process_dying,
+                    process_dying::process_dying,
                     // Refresh fields, let what has just come to stand act on
                     // them, refit the concealment marker from this tick's
                     // fields and buffs, then refresh fog of war, before
@@ -491,15 +532,15 @@ impl Plugin for SimulationPlugin {
                     // no longer granting sight, and a field that grants vision
                     // read as it stands this tick.
                     (
-                        systems::recompute_fields,
-                        systems::perform_standing_acts,
+                        game_loop::fields::recompute_fields,
+                        game_loop::stand::perform_standing_acts,
                         // Buffs held on a requirement are refitted before the
                         // marker a buff's concealment sets and before the
                         // fold, so what one grants or takes away is in force
                         // the tick its requirement is met or lapses.
-                        systems::refit_held_buffs,
-                        systems::refit_concealment,
-                        systems::recompute_visibility,
+                        game_loop::buffs::refit_held_buffs,
+                        game_loop::conceal::refit_concealment,
+                        game_loop::visibility::recompute_visibility,
                     )
                         .chain(),
                     // Fold active buffs into effective stats before consumers
@@ -509,24 +550,28 @@ impl Plugin for SimulationPlugin {
                     // one risen last tick has its pools settled, under the
                     // maxima just folded, before any order heals or spends
                     // from them; a tick of work moves the line as it is put in.
-                    (systems::recompute_entity_stats, systems::follow_work).chain(),
-                    systems::recompute_player_stats,
+                    (
+                        game_loop::stats::recompute_entity_stats,
+                        game_loop::rise::follow_work,
+                    )
+                        .chain(),
+                    game_loop::stats::recompute_player_stats,
                     // Static footprint changes reported since the last fold —
                     // by the commands and the deaths above, or by last tick's
                     // passes after it — are folded into the navigation
                     // hierarchy before initiative and the orders read its
                     // regions; set-downs in the commands and the deaths read
                     // the last fold.
-                    systems::refresh_nav_hierarchy,
+                    refresh_nav_hierarchy::refresh_nav_hierarchy,
                     // Stance-driven initiative first, so a fresh engagement or
                     // flee response executes on the same tick it was decided.
-                    systems::flee,
-                    systems::auto_engage,
+                    game_loop::flee::tick,
+                    game_loop::auto_engage::tick,
                     // Every order given before the orders run is in the
                     // queues — the commands', flight's and acquisition's — so
                     // one given now makes its entity busy even if it ends
                     // this tick.
-                    systems::note_idleness,
+                    game_loop::orders::note_idleness,
                     // A rise bound to field rules whose field left it this
                     // tick ends before its tick of rise goes in. Unattended
                     // rising entities put in their tick right after the crews
@@ -544,16 +589,16 @@ impl Plugin for SimulationPlugin {
                     // just landed, been raised or lifted off is answered for
                     // in the tick it did so.
                     (
-                        systems::tick_orders,
-                        systems::lose_rises_outside_fields,
-                        systems::advance_unattended,
-                        systems::dispatch_rallies,
-                        systems::advance_berths,
-                        systems::advance_brood,
-                        systems::advance_annexes,
+                        tick_orders::tick_orders,
+                        game_loop::rise::lose_outside_fields,
+                        game_loop::rise::advance_unattended,
+                        game_loop::rally::dispatch,
+                        berths::advance,
+                        game_loop::brood::advance,
+                        annex::advance,
                         // Every order of the tick has run, rallies included:
                         // what stands idle now has stood idle since now.
-                        systems::note_idleness,
+                        game_loop::orders::note_idleness,
                     )
                         .chain(),
                     // The two fights that run outside the order lifecycle, right
@@ -562,43 +607,126 @@ impl Plugin for SimulationPlugin {
                     // firing from its holder, and the turrets a body carries.
                     // Both read positions the orders have already settled this
                     // tick.
-                    (systems::process_garrison_attacks, systems::process_turrets).chain(),
+                    (
+                        game_loop::garrison::process_garrison_attacks,
+                        game_loop::turret::process_turrets,
+                    )
+                        .chain(),
                     // Continuous-model contact: bodies moved by their orders
                     // this tick push each other apart before anything reads
                     // the settled positions.
-                    systems::resolve_pushing,
+                    game_loop::pushing::resolve,
                     // Shots released earlier land here — the same point in the tick
                     // where a hit delivered without a projectile is applied, so both
                     // delivery paths reach their victims on the same schedule.
-                    systems::process_impacts,
-                    systems::process_pending_reveals,
+                    game_loop::impacts::process_impacts,
+                    game_loop::pending_reveal::process_pending_reveals,
                     // Age timed buffs; expiries land in the next tick's
                     // recompute snapshots.
                     (
-                        systems::process_entity_buffs,
-                        systems::process_player_buffs,
-                        systems::age_watches,
+                        game_loop::buffs::process_entity_buffs,
+                        game_loop::buffs::process_player_buffs,
+                        age_watches::age_watches,
                     )
                         .chain(),
                     // Skill cooldowns tick down and the per-entity pools refill,
                     // after every source of damage and spending this tick has been
                     // applied.
-                    systems::process_entity_skills,
-                    systems::process_player_skills,
+                    game_loop::skills::process_entity_skills,
+                    game_loop::skills::process_player_skills,
                     (
-                        systems::process_energy_flow,
-                        systems::process_health_flow,
-                        systems::process_lifetimes,
+                        game_loop::flows::process_energy_flow,
+                        game_loop::flows::process_health_flow,
+                        game_loop::lifetimes::process_lifetimes,
                     )
                         .chain(),
                     // Every pass that writes claims has run: the claim plane
                     // is checked against the bodies on it.
-                    (systems::check_game_result, systems::check_claim_plane).chain(),
-                    systems::tick_counter,
+                    (
+                        check_game_result::check_game_result,
+                        game_loop::claim_plane::check,
+                    )
+                        .chain(),
+                    game_loop::tick_counter::tick,
                 )
                     .chain()
                     .in_set(FixedUpdateSet::Simulate)
                     .run_if(session_is_advancing),
             );
     }
+}
+
+/// (Re)installs the simulation's own per-game state — the stores the tick
+/// reads and writes: sizes the per-player stores to the session's slots and
+/// clears everything transient a previous game in the same app may have left
+/// behind.
+fn install_simulation_per_game(world: &mut World) {
+    let session = world.resource::<GameSession>();
+    let player_count = session.slots().len();
+    let frames = warmup_input_frames(session.slots());
+    world.insert_resource(Selection::new(player_count));
+    world.insert_resource(ControlGroups::new(player_count));
+    world.insert_resource(PlayerResources::new(player_count));
+    world.insert_resource(PlayerStats::new(player_count));
+    world.insert_resource(PlayerSkills::new(player_count));
+    world.insert_resource(PlayerBuffs::new(player_count));
+    world.insert_resource(PlayerResearch::new(player_count));
+    world.insert_resource(Statistics::new(player_count));
+    world.insert_resource(frames);
+    world.insert_resource(EntityIndex::default());
+    world.insert_resource(SimulationIds::default());
+    world.insert_resource(PendingImpacts::default());
+    world.insert_resource(LinkPassengers::default());
+    world.insert_resource(BoreIds::default());
+    world.insert_resource(EventRecord::default());
+    world.insert_resource(PendingInput::default());
+    world.insert_resource(MovePlanShare::default());
+}
+
+/// Removes the simulation's per-game state when leaving a game: despawns every
+/// simulation entity and resets the stores and the session to their pre-game
+/// state.
+fn remove_simulation_per_game(world: &mut World) {
+    let entities: Vec<Entity> = world
+        .resource::<EntityIndex>()
+        .all_entries()
+        .into_iter()
+        .map(|(_, entity)| entity)
+        .collect();
+    for entity in entities {
+        world.despawn(entity);
+    }
+    // The pending session has no slots, so re-installing sizes every per-player
+    // store to nothing and resets the rest.
+    world.insert_resource(GameSession::pending());
+    install_simulation_per_game(world);
+}
+
+/// Builds the input queue with the lockstep warmup pre-seeded: ticks
+/// `0..SYNC_LATENCY` can never be targeted by a source scheduling `SYNC_LATENCY`
+/// ahead, so every occupied slot is recorded idle for them — otherwise the loop
+/// would block at startup. Unoccupied slots get nothing: no tick requires their
+/// input. Seeded identically on every peer, so it stays deterministic.
+fn warmup_input_frames(slots: &[PlayerSlot]) -> InputFrames {
+    let mut frames = InputFrames::new(slots.len());
+    for tick in 0..ferrets_simulation::input::SYNC_LATENCY {
+        for slot in slots {
+            if slot.player_type().is_some() {
+                frames.push_frame(PlayerFrame::idle(slot.id(), tick));
+            }
+        }
+    }
+    frames
+}
+
+fn session_is_active(session: Res<GameSession>) -> bool {
+    session.is_active()
+}
+
+fn session_is_not_paused(session: Res<GameSession>) -> bool {
+    !session.is_paused()
+}
+
+fn session_is_advancing(session: Res<GameSession>) -> bool {
+    session.is_advancing()
 }

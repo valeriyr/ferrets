@@ -1,7 +1,6 @@
 #![allow(dead_code)]
 
-use ferrets_geometry::projection::Projection;
-use ferrets_simulation::movement_model::MovementModel;
+use ferrets_bevy::{geometry::projection::Projection, simulation::movement_model::MovementModel};
 
 /// Both projections, each with a different movement model.
 pub const RULES: [(Projection, MovementModel); 2] = [

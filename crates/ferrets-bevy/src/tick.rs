@@ -11,10 +11,11 @@
 use std::time::{Duration, Instant};
 
 use bevy::{app::FixedMain, prelude::*};
+
 use ferrets_math::FixedU64;
 use ferrets_simulation::session::GameSession;
 
-use crate::network::{FrameMargins, NetworkActive, PeerCapacities};
+use crate::netplay::{FrameMargins, NetworkActive, PeerCapacities};
 
 /// The shortest tick the cadence may be scaled down to, so an extreme speed
 /// factor cannot ask for a zero-length timestep.

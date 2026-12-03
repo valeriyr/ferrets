@@ -1,9 +1,9 @@
 //! The mission's map: a small field with the lone player's base, a gold
 //! mine within reach and a small wood grove.
 
-use ferrets_geometry::projection::Projection;
-use ferrets_simulation::{
-    map_data::MapData, movement_model::MovementModel, session::player_id::PlayerId,
+use ferrets_bevy::{
+    geometry::projection::Projection,
+    simulation::{map_data::MapData, movement_model::MovementModel, session::player_id::PlayerId},
 };
 
 use crate::maps;

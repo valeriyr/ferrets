@@ -6,16 +6,20 @@
 mod utils;
 
 use bevy::prelude::*;
-use ferrets_geometry::cell_pos::CellPos;
-use ferrets_math::fixed_uvec2::FixedUVec2;
-use ferrets_simulation::{
-    components::{
-        location::LocationComponent, order_queue::OrderQueueComponent,
-        resource::ResourceSourceComponent,
+
+use ferrets_bevy::{
+    geometry::cell_pos::CellPos,
+    math::fixed_uvec2::FixedUVec2,
+    simulation::{
+        components::{
+            location::LocationComponent, order_queue::OrderQueueComponent,
+            resource::ResourceSourceComponent,
+        },
+        entity_def,
+        entity_index::EntityIndex,
+        movement_model::MovementModel,
+        order::{MoveGoal, Order},
     },
-    entity_def,
-    movement_model::MovementModel,
-    order::{MoveGoal, Order},
 };
 
 #[test]
@@ -155,7 +159,7 @@ fn harvest_of_unreachable_tree_switches_to_reachable_neighbor() {
     );
     let world = app.world();
     let center_entity = world
-        .resource::<ferrets_simulation::entity_index::EntityIndex>()
+        .resource::<EntityIndex>()
         .alive(center)
         .expect("the walled tree still stands");
     assert_eq!(

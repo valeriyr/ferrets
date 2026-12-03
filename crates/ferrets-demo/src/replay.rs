@@ -8,25 +8,34 @@
 use std::{
     fs::File,
     path::PathBuf,
-    time::{SystemTime, UNIX_EPOCH},
+    time::{self, SystemTime},
 };
 
 use bevy::prelude::*;
-use ferrets_bevy::{ReplayPlayback, replay};
-use ferrets_content::registry::ContentRegistry;
-use ferrets_replay::{
-    header::{RecordedGame, ReplayHeader},
-    recorder::Recorder,
-    replay::Replay,
-};
-use ferrets_simulation::{
-    map::Map,
-    session::{GameResult, GameSession},
+
+use ferrets_bevy::{
+    content::registry::ContentRegistry,
+    recording::{
+        playback::{self, ReplayPlayback},
+        recorder,
+    },
+    replay::{
+        self,
+        header::{RecordedGame, ReplayHeader},
+        recorder::Recorder,
+        replay::Replay,
+    },
+    simulation::{
+        self,
+        map::Map,
+        session::{GameResult, GameSession},
+    },
 };
 
 use crate::{
-    map, playback,
+    map,
     render::{Ghosts, SkillPulses},
+    restage,
     scenario::CurrentScenario,
     skirmish::CurrentSkirmish,
     states::{GameState, InGameUi},
@@ -86,7 +95,7 @@ pub fn start_recording(world: &mut World) {
     };
     match Recorder::new(file, &header) {
         Ok(recorder) => {
-            replay::recorder::install_per_game(world, recorder);
+            recorder::install_per_game(world, recorder);
             world.insert_resource(RecordingPath(path));
         }
         Err(error) => eprintln!("failed to start replay recording: {error}"),
@@ -117,7 +126,7 @@ pub fn start_watching(world: &mut World) {
         }
     };
 
-    let current = ferrets_simulation::VERSION;
+    let current = simulation::VERSION;
     if replay.header().engine_version != current {
         eprintln!(
             "warning: replay recorded by engine {} but this build is {current}; it may not replay faithfully",
@@ -128,7 +137,7 @@ pub fn start_watching(world: &mut World) {
     // Resolve the recorded game's content before touching the session, so an
     // unknown scenario or map leaves the menu alive. The same resolution the
     // headless runner uses, so the two cannot rebuild different games.
-    let resolved = match playback::resolve(replay.header(), world.resource::<ContentRegistry>()) {
+    let resolved = match restage::resolve(replay.header(), world.resource::<ContentRegistry>()) {
         Ok(resolved) => resolved,
         Err(error) => {
             eprintln!("{error}");
@@ -136,9 +145,9 @@ pub fn start_watching(world: &mut World) {
         }
     };
 
-    *world.resource_mut::<GameSession>() = playback::session(&resolved);
+    *world.resource_mut::<GameSession>() = restage::session(&resolved);
     ferrets_bevy::install_game_resources(world);
-    ferrets_bevy::replay::playback::install_per_game(world, replay);
+    playback::install_per_game(world, replay);
     // Hand a scenario to its scene spawner, so playback rebuilds exactly the
     // recorded scene from tick 0. No scenario runtime is installed — the
     // replay is the sole authority, and the win/loss check stands down during
@@ -199,7 +208,7 @@ pub fn teardown_session(world: &mut World) {
 }
 
 /// Opens and reads a replay file.
-fn open_replay(path: &PathBuf) -> ferrets_replay::Result<Replay> {
+fn open_replay(path: &PathBuf) -> replay::Result<Replay> {
     let file = File::open(path)?;
     Replay::read(std::io::BufReader::new(file))
 }
@@ -209,7 +218,7 @@ fn new_replay_path() -> std::io::Result<PathBuf> {
     let dir = replays_dir();
     std::fs::create_dir_all(&dir)?;
     let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
+        .duration_since(time::UNIX_EPOCH)
         .map(|elapsed| elapsed.as_millis())
         .unwrap_or(0);
     Ok(dir.join(format!("{stamp}.frep")))

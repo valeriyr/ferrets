@@ -5,24 +5,26 @@ mod utils;
 
 use bevy::prelude::*;
 
-use ferrets_bevy::SimulationPlugin;
-use ferrets_content::registry::ContentRegistry;
+use ferrets_bevy::{
+    SimulationPlugin,
+    content::registry::ContentRegistry,
+    simulation::{
+        components::{
+            entity_info::EntityInfoComponent, location::LocationComponent,
+            order_queue::OrderQueueComponent,
+        },
+        order::Order,
+        resources::PlayerResources,
+        session::{
+            GameSession, ai_hosting::AiHosting, authority::Authority, drop_policy::DropPolicy,
+            finish_policy::FinishPolicy, local_role::LocalRole, player_slot::PlayerSlot,
+            player_type::PlayerType,
+        },
+        simulation_id::SimulationId,
+    },
+};
 use ferrets_demo::{map, setup};
 use ferrets_demo_content::{maps::skirmish, ruleset};
-use ferrets_simulation::{
-    components::{
-        entity_info::EntityInfoComponent, location::LocationComponent,
-        order_queue::OrderQueueComponent,
-    },
-    order::Order,
-    resources::PlayerResources,
-    session::{
-        GameSession, ai_hosting::AiHosting, authority::Authority, drop_policy::DropPolicy,
-        finish_policy::FinishPolicy, local_role::LocalRole, player_slot::PlayerSlot,
-        player_type::PlayerType,
-    },
-    simulation_id::SimulationId,
-};
 
 #[test]
 fn worker_harvests_wood_on_demo_map() {

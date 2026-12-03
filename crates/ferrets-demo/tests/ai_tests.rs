@@ -5,27 +5,30 @@ mod utils;
 
 use bevy::prelude::*;
 
-use ferrets_bevy::{SimulationPlugin, ai::AiPlugin};
-use ferrets_content::registry::ContentRegistry;
+use ferrets_bevy::{
+    SimulationPlugin,
+    ai::AiPlugin,
+    content::registry::ContentRegistry,
+    geometry::projection::Projection,
+    math::FixedU64,
+    simulation::{
+        components::{
+            entity_info::EntityInfoComponent, location::LocationComponent, owner::OwnerComponent,
+        },
+        map::Map,
+        movement_model::MovementModel,
+        player_research::PlayerResearch,
+        session::{
+            GameSession, ai_detection::AiDetection, ai_hosting::AiHosting, ai_vision::AiVision,
+            authority::Authority, drop_policy::DropPolicy, finish_policy::FinishPolicy,
+            local_role::LocalRole, player_id::PlayerId, player_slot::PlayerSlot,
+            player_type::PlayerType,
+        },
+        spawn,
+    },
+};
 use ferrets_demo::{ai, map, setup};
 use ferrets_demo_content::{maps::skirmish, ruleset};
-use ferrets_geometry::projection::Projection;
-use ferrets_math::FixedU64;
-use ferrets_simulation::{
-    components::{
-        entity_info::EntityInfoComponent, location::LocationComponent, owner::OwnerComponent,
-    },
-    map::Map,
-    movement_model::MovementModel,
-    player_research::PlayerResearch,
-    session::{
-        GameSession, ai_detection::AiDetection, ai_hosting::AiHosting, ai_vision::AiVision,
-        authority::Authority, drop_policy::DropPolicy, finish_policy::FinishPolicy,
-        local_role::LocalRole, player_id::PlayerId, player_slot::PlayerSlot,
-        player_type::PlayerType,
-    },
-    spawn,
-};
 
 #[test]
 fn demo_seats_carry_what_their_brains_declare() {

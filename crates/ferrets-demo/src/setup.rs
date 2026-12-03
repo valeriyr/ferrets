@@ -5,20 +5,23 @@
 
 use bevy::prelude::*;
 
-use ferrets_bevy::{ReplayPlayback, instantiate_map};
-use ferrets_content::player_stats::PlayerStatId;
-use ferrets_demo_content::{maps, race};
-use ferrets_geometry::{cell_pos::CellPos, projection::Projection};
-use ferrets_math::FixedU64;
-use ferrets_simulation::{
-    components::field_source::FieldReach,
-    map::Map,
-    movement_model::MovementModel,
-    player_stats::PlayerStats,
-    resources::PlayerResources,
-    session::{GameSession, player_id::PlayerId},
-    spawn::{self, At},
+use ferrets_bevy::{
+    content::player_stats::PlayerStatId,
+    geometry::{cell_pos::CellPos, projection::Projection},
+    map,
+    math::FixedU64,
+    recording::playback::ReplayPlayback,
+    simulation::{
+        components::field_source::FieldReach,
+        map::Map,
+        movement_model::MovementModel,
+        player_stats::PlayerStats,
+        resources::PlayerResources,
+        session::{GameSession, player_id::PlayerId},
+        spawn::{self, At},
+    },
 };
+use ferrets_demo_content::{maps, race};
 
 use crate::settings::Settings;
 
@@ -63,7 +66,7 @@ pub fn spawn_demo_scene(world: &mut World) {
     let (model, projection) = map_rules(world);
     let map = maps::by_name(&name, projection, model)
         .unwrap_or_else(|| panic!("the session names an unknown map '{name}'"));
-    instantiate_map(world, &map);
+    map::instantiate_map(world, &map);
 
     for (player, race) in &occupied {
         if let Some(start) = world.resource::<Map>().start_point(*player) {

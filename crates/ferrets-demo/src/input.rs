@@ -3,62 +3,69 @@
 //! `PendingInput`, so it flows through the deterministic command pipeline.
 
 use bevy::{prelude::*, window::PrimaryWindow};
-use ferrets_bevy::{NetworkActive, PauseIntent, PendingInput, SpeedIntent, tick};
-use ferrets_content::{
-    build::BuilderAttendance,
-    entity_type_def::{EntityTypeDef, EntityTypeId},
-    field::FieldPlacement,
-    location::Solidity,
-    registry::ContentRegistry,
-    skills::{EntityCastEffect, EntityCastTarget, SkillCaster, SkillId, SummonAt, SummonPlacement},
-    work::WorkPresence,
-};
-use ferrets_geometry::{cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize};
-use ferrets_math::{FixedU64, fixed_urect::FixedURect, fixed_uvec2::FixedUVec2};
-use ferrets_nav_grid::{layer_mask::LayerMask, mover_shape::MoverShape};
-use ferrets_physics::body;
-use ferrets_simulation::{
-    command::{PlayerCommand, SelectMode, SkillCasterRef, SkillTarget},
-    components::{
-        attached::AttachedComponent,
-        dying::RemainsComponent,
-        entity_info::EntityInfoComponent,
-        field_source::{Emitted, FieldSourcesComponent},
-        location::LocationComponent,
-        morph::MorphComponent,
-        owner::OwnerComponent,
-        rally::{RallyPointComponent, RallyTarget},
-        rise::RisingComponent,
-        stance::{Stance, StanceComponent},
-        warp::WarpComponent,
+
+use ferrets_bevy::{
+    content::{
+        build::BuilderAttendance,
+        entity_type_def::{EntityTypeDef, EntityTypeId},
+        field::FieldPlacement,
+        location::Solidity,
+        registry::ContentRegistry,
+        skills::{
+            EntityCastEffect, EntityCastTarget, SkillCaster, SkillId, SummonAt, SummonPlacement,
+        },
+        work::WorkPresence,
     },
-    control_groups::ControlGroups,
-    entity_def,
-    entity_index::EntityIndex,
-    fields::{self, FieldGrid},
-    form::Form,
-    game_loop::{
-        cast::{self, AimRefusal},
-        warp,
+    geometry::{cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize},
+    input::PendingInput,
+    intents::{pause::PauseIntent, speed::SpeedIntent},
+    math::{FixedU64, fixed_urect::FixedURect, fixed_uvec2::FixedUVec2},
+    nav_grid::{layer_mask::LayerMask, mover_shape::MoverShape},
+    netplay::NetworkActive,
+    physics::body,
+    simulation::{
+        command::{PlayerCommand, SelectMode, SkillCasterRef, SkillTarget},
+        components::{
+            attached::AttachedComponent,
+            dying::RemainsComponent,
+            entity_info::EntityInfoComponent,
+            field_source::{Emitted, FieldSourcesComponent},
+            location::LocationComponent,
+            morph::MorphComponent,
+            owner::OwnerComponent,
+            rally::{RallyPointComponent, RallyTarget},
+            rise::RisingComponent,
+            stance::{Stance, StanceComponent},
+            warp::WarpComponent,
+        },
+        control_groups::ControlGroups,
+        entity_def,
+        entity_index::EntityIndex,
+        fields::{self, FieldGrid},
+        form::Form,
+        game_loop::{
+            cast::{self, AimRefusal},
+            warp,
+        },
+        grid_mark::Plane,
+        ground::{self, Lands, Newcomer, Parting, Posture},
+        input, landing, make_way,
+        map::Map,
+        movement_model::MovementModel,
+        order::AttackTarget,
+        player_buffs::PlayerBuffs,
+        player_stats::PlayerStats,
+        selection::Selection,
+        session::{GameSession, player_id::PlayerId},
+        simulation_id::SimulationId,
+        visibility::{CellVisibility, VisibilityGrid},
     },
-    grid_mark::Plane,
-    ground::{self, Lands, Newcomer, Parting, Posture},
-    input::SYNC_LATENCY,
-    landing, make_way,
-    map::Map,
-    movement_model::MovementModel,
-    order::AttackTarget,
-    player_buffs::PlayerBuffs,
-    player_stats::PlayerStats,
-    selection::Selection,
-    session::{GameSession, player_id::PlayerId},
-    simulation_id::SimulationId,
-    visibility::{CellVisibility, VisibilityGrid},
+    tick,
 };
 
 use crate::{
     camera,
-    render::{self, CELL_PX, FogReveal, Holds},
+    render::{self, FogReveal, Holds},
     time::{self, SpeedStep},
 };
 
@@ -231,8 +238,8 @@ fn cursor_world(
 
 /// Converts a world position to its grid cell, or `None` if off the top/left edge.
 fn world_to_cell(world: Vec2) -> Option<(u32, u32)> {
-    let x = world.x / CELL_PX;
-    let y = -world.y / CELL_PX;
+    let x = world.x / render::CELL_PX;
+    let y = -world.y / render::CELL_PX;
     if x < 0.0 || y < 0.0 {
         return None;
     }
@@ -242,8 +249,8 @@ fn world_to_cell(world: Vec2) -> Option<(u32, u32)> {
 /// Cell-space position under a world point (clamped to the non-negative quadrant).
 fn world_to_pos(world: Vec2) -> FixedUVec2 {
     FixedUVec2::new(
-        FixedU64::from_num((world.x / CELL_PX).max(0.0)),
-        FixedU64::from_num((-world.y / CELL_PX).max(0.0)),
+        FixedU64::from_num((world.x / render::CELL_PX).max(0.0)),
+        FixedU64::from_num((-world.y / render::CELL_PX).max(0.0)),
     )
 }
 
@@ -279,8 +286,8 @@ fn frame_corners(
 fn covering_rect(points: &[Vec2]) -> FixedURect {
     let min = points.iter().copied().reduce(Vec2::min).unwrap();
     let max = points.iter().copied().reduce(Vec2::max).unwrap();
-    let low = Vec2::new(min.x / CELL_PX, -max.y / CELL_PX).max(Vec2::ZERO);
-    let high = Vec2::new(max.x / CELL_PX, -min.y / CELL_PX).max(Vec2::ZERO);
+    let low = Vec2::new(min.x / render::CELL_PX, -max.y / render::CELL_PX).max(Vec2::ZERO);
+    let high = Vec2::new(max.x / render::CELL_PX, -min.y / render::CELL_PX).max(Vec2::ZERO);
     FixedURect::from_corners(
         FixedUVec2::new(FixedU64::from_num(low.x), FixedU64::from_num(low.y)),
         FixedUVec2::new(FixedU64::from_num(high.x), FixedU64::from_num(high.y)),
@@ -1320,8 +1327,8 @@ fn center_on_group(
         return;
     }
     if let Ok(mut transform) = cameras.single_mut() {
-        transform.translation.x = sum.x / count * CELL_PX;
-        transform.translation.y = -sum.y / count * CELL_PX;
+        transform.translation.x = sum.x / count * render::CELL_PX;
+        transform.translation.y = -sum.y / count * render::CELL_PX;
         // Keep the recenter within the map, matching pan/zoom.
         transform.translation = camera::clamp_to_map(transform.translation, map);
     }
@@ -1674,10 +1681,13 @@ pub fn summon_ghost(
     match placement {
         SummonPlacement::Exact => {}
         SummonPlacement::Nearby => {
-            let center = Vec2::new((cx as f32 + 0.5) * CELL_PX, -(cy as f32 + 0.5) * CELL_PX);
+            let center = Vec2::new(
+                (cx as f32 + 0.5) * render::CELL_PX,
+                -(cy as f32 + 0.5) * render::CELL_PX,
+            );
             gizmos.circle_2d(
                 Isometry2d::from_translation(center),
-                CELL_PX * 0.35,
+                render::CELL_PX * 0.35,
                 Color::srgb(1.0, 0.85, 0.35),
             );
             return;
@@ -1754,7 +1764,7 @@ impl SentWarp {
     /// Whether its command may still be on its way at `tick`: the tick it
     /// was given for has not surely run yet.
     pub fn in_flight(&self, tick: u32) -> bool {
-        tick <= self.tick + SYNC_LATENCY + 1
+        tick <= self.tick + input::SYNC_LATENCY + 1
     }
 }
 
@@ -2216,11 +2226,11 @@ pub fn gets_out_of_way(def: &EntityTypeDef) -> bool {
 /// of `radius` cells around the footprint, whatever the map's metric.
 fn draw_reach(gizmos: &mut Gizmos, anchor: CellPos, size: CellSize, radius: u32, color: Color) {
     let center = Vec2::new(
-        (anchor.x as f32 + size.width as f32 / 2.0) * CELL_PX,
-        -(anchor.y as f32 + size.height as f32 / 2.0) * CELL_PX,
+        (anchor.x as f32 + size.width as f32 / 2.0) * render::CELL_PX,
+        -(anchor.y as f32 + size.height as f32 / 2.0) * render::CELL_PX,
     );
-    let half = (size.width.max(size.height) as f32 / 2.0) * CELL_PX;
-    let reach = radius as f32 * CELL_PX;
+    let half = (size.width.max(size.height) as f32 / 2.0) * render::CELL_PX;
+    let reach = radius as f32 * render::CELL_PX;
     gizmos.circle_2d(Isometry2d::from_translation(center), half + reach, color);
 }
 
@@ -2261,10 +2271,10 @@ fn skill_target_at(
 fn draw_footprint_ghost(gizmos: &mut Gizmos, footprint: CellRect, fits: bool) {
     let CellRect { origin, size } = footprint;
     let center = Vec2::new(
-        (origin.x as f32 + size.width as f32 / 2.0) * CELL_PX,
-        -(origin.y as f32 + size.height as f32 / 2.0) * CELL_PX,
+        (origin.x as f32 + size.width as f32 / 2.0) * render::CELL_PX,
+        -(origin.y as f32 + size.height as f32 / 2.0) * render::CELL_PX,
     );
-    let extent = Vec2::new(size.width as f32, size.height as f32) * CELL_PX;
+    let extent = Vec2::new(size.width as f32, size.height as f32) * render::CELL_PX;
     let color = if fits {
         Color::srgb(0.3, 1.0, 0.4)
     } else {

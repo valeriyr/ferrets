@@ -1,11 +1,13 @@
 //! The demo's live map: the placeholder a game starts from, and the map a
 //! running game opened on (see [`ferrets_demo_content::maps`]).
 
-use ferrets_demo_content::maps::{self, skirmish};
-use ferrets_geometry::projection::Projection;
-use ferrets_simulation::{
-    map::Map, map_data::MapData, movement_model::MovementModel, session::GameSession,
+use ferrets_bevy::{
+    geometry::projection::Projection,
+    simulation::{
+        map::Map, map_data::MapData, movement_model::MovementModel, session::GameSession,
+    },
 };
+use ferrets_demo_content::maps::{self, skirmish};
 
 use crate::scenario::CurrentScenario;
 

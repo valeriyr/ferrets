@@ -1,6 +1,7 @@
 //! Bevy wiring for building a described map into a world.
 
 use bevy::prelude::*;
+
 use ferrets_content::{pool::PoolInitial, pool_def::PoolId, registry::ContentRegistry};
 use ferrets_geometry::cell_pos::CellPos;
 use ferrets_simulation::{

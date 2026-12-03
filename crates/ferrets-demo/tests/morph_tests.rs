@@ -3,26 +3,32 @@
 
 mod utils;
 
-use ferrets_content::{entity_stats::EntityStatId, pool_def::PoolId, registry::ContentRegistry};
-use ferrets_demo_content::maps;
-use ferrets_geometry::cell_pos::CellPos;
-use ferrets_math::FixedU64;
-use ferrets_simulation::{
-    command::{PlayerCommand, SelectMode},
-    components::{
-        entity_info::EntityInfoComponent,
-        order_queue::{CancelPolicy, OrderQueueComponent},
-        pools::{self, Spending},
-        transport::TransporterComponent,
+use ferrets_bevy::{
+    content::{entity_stats::EntityStatId, pool_def::PoolId, registry::ContentRegistry},
+    geometry::cell_pos::CellPos,
+    math::FixedU64,
+    simulation::{
+        checksum,
+        command::{PlayerCommand, SelectMode},
+        components::{
+            entity_info::EntityInfoComponent,
+            entity_stats::StatsComponent,
+            order_queue::{CancelPolicy, OrderQueueComponent},
+            pools::{self, Spending},
+            stance::StanceComponent,
+            transport::TransporterComponent,
+        },
+        entity_def,
+        entity_index::EntityIndex,
+        map::Map,
+        movement_model::MovementModel,
+        order::{AttackTarget, MoveGoal, Order},
+        resources::PlayerResources,
+        simulation_id::SimulationId,
+        spawn::{self, Boarding},
     },
-    entity_def,
-    map::Map,
-    movement_model::MovementModel,
-    order::{MoveGoal, Order},
-    resources::PlayerResources,
-    simulation_id::SimulationId,
-    spawn::{self, Boarding},
 };
+use ferrets_demo_content::maps;
 
 //
 // ─── The change itself ─────────────────────────────────────────────────────────
@@ -398,7 +404,7 @@ fn rider_fires_from_moving_holder() {
         .expect("the grunt has health");
     let outcome = app
         .world()
-        .resource::<ferrets_simulation::entity_index::EntityIndex>()
+        .resource::<EntityIndex>()
         .alive(victim_id)
         .map(|victim| entity_def::pool_value(app.world(), victim, PoolId::HEALTH));
     match outcome {
@@ -464,7 +470,7 @@ fn run_and_checksum() -> Vec<u64> {
     let mut checksums = Vec::new();
     for _ in 0..200 {
         utils::run_ticks(&mut app, 1);
-        checksums.push(ferrets_simulation::checksum::state_checksum(app.world()));
+        checksums.push(checksum::state_checksum(app.world()));
     }
     checksums
 }
@@ -511,10 +517,7 @@ fn death_flushes_change_under_way() {
     utils::run_ticks(&mut app, 8);
 
     assert!(
-        app.world()
-            .resource::<ferrets_simulation::entity_index::EntityIndex>()
-            .alive(id)
-            .is_none(),
+        app.world().resource::<EntityIndex>().alive(id).is_none(),
         "a unit killed mid-change outlived its dying phase"
     );
 }
@@ -540,9 +543,9 @@ fn quickened_change_lands_same_tick() {
         .expect("demo declares its morph_time stat");
     app.world_mut()
         .entity_mut(gryphon)
-        .get_mut::<ferrets_simulation::components::entity_stats::StatsComponent>()
+        .get_mut::<StatsComponent>()
         .unwrap()
-        .set_base(morph_time, ferrets_math::FixedU64::ZERO);
+        .set_base(morph_time, FixedU64::ZERO);
 
     app.world_mut()
         .entity_mut(gryphon)
@@ -974,7 +977,7 @@ fn melee_breaks_off_when_its_target_takes_flight() {
     // by escape; standing its ground keeps the test about reachability.
     app.world_mut()
         .entity_mut(gryphon)
-        .remove::<ferrets_simulation::components::stance::StanceComponent>();
+        .remove::<StanceComponent>();
     let (grunt, _) = utils::create_entity(
         app.world_mut(),
         "grunt",
@@ -992,7 +995,7 @@ fn melee_breaks_off_when_its_target_takes_flight() {
         .unwrap()
         .push(
             Order::Attack {
-                target: ferrets_simulation::order::AttackTarget::Entity(gryphon_id),
+                target: AttackTarget::Entity(gryphon_id),
                 leash: None,
             },
             None,

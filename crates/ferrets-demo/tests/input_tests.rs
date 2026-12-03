@@ -3,44 +3,47 @@
 mod utils;
 
 use bevy::{ecs::system::RunSystemOnce, prelude::*};
-use ferrets_bevy::PendingInput;
-use ferrets_content::{
-    coverage::Coverage,
-    field::FieldPlacement,
-    location::Solidity,
-    movement::MovementDef,
-    registry::ContentRegistry,
-    relation::{Relation, Relations},
-    skills::{EntityCastEffect, SkillCaster, SummonArrival},
+
+use ferrets_bevy::{
+    content::{
+        coverage::Coverage,
+        field::FieldPlacement,
+        location::Solidity,
+        movement::MovementDef,
+        registry::ContentRegistry,
+        relation::{Relation, Relations},
+        skills::{EntityCastEffect, SkillCaster, SummonArrival},
+    },
+    geometry::{cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize},
+    input::PendingInput,
+    simulation::{
+        command::{PlayerCommand, SelectMode},
+        components::{
+            attached::AttachedComponent,
+            entity_info::EntityInfoComponent,
+            location::LocationComponent,
+            morph::MorphComponent,
+            owner::OwnerComponent,
+            rally::{RallyPointComponent, RallyTarget},
+            rise::RisingComponent,
+            stance::Stance,
+            warp::WarpComponent,
+        },
+        fields::{self, FieldGrid},
+        grid_mark::Plane,
+        ground::{Parting, Posture},
+        map::Map,
+        movement_model::MovementModel,
+        resources::PlayerResources,
+        selection::Selection,
+        session::GameSession,
+        simulation_id::SimulationId,
+        visibility::{Sighting, VisibilityGrid},
+    },
 };
 use ferrets_demo::{
     input,
     render::{Holds, MadeOutFootprint, Sighted},
-};
-use ferrets_geometry::{cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize};
-use ferrets_simulation::{
-    command::{PlayerCommand, SelectMode},
-    components::{
-        attached::AttachedComponent,
-        entity_info::EntityInfoComponent,
-        location::LocationComponent,
-        morph::MorphComponent,
-        owner::OwnerComponent,
-        rally::{RallyPointComponent, RallyTarget},
-        rise::RisingComponent,
-        stance::Stance,
-        warp::WarpComponent,
-    },
-    fields::{self, FieldGrid},
-    grid_mark::Plane,
-    ground::{Parting, Posture},
-    map::Map,
-    movement_model::MovementModel,
-    resources::PlayerResources,
-    selection::Selection,
-    session::GameSession,
-    simulation_id::SimulationId,
-    visibility::{Sighting, VisibilityGrid},
 };
 
 //

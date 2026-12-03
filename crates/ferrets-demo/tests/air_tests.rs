@@ -8,20 +8,22 @@ mod utils;
 
 use bevy::prelude::{App, Entity, World};
 
-use ferrets_content::{entity_stats::EntityStatId, pool_def::PoolId, registry::ContentRegistry};
-use ferrets_demo_content::maps;
-use ferrets_geometry::cell_pos::CellPos;
-use ferrets_math::FixedU64;
-use ferrets_simulation::{
-    components::order_queue::OrderQueueComponent,
-    entity_def,
-    entity_index::EntityIndex,
-    map::Map,
-    movement_model::MovementModel,
-    order::{MoveGoal, Order},
-    simulation_id::SimulationId,
-    spawn::{self, Boarding},
+use ferrets_bevy::{
+    content::{entity_stats::EntityStatId, pool_def::PoolId, registry::ContentRegistry},
+    geometry::cell_pos::CellPos,
+    math::FixedU64,
+    simulation::{
+        components::order_queue::OrderQueueComponent,
+        entity_def,
+        entity_index::EntityIndex,
+        map::Map,
+        movement_model::MovementModel,
+        order::{MoveGoal, Order},
+        simulation_id::SimulationId,
+        spawn::{self, Boarding},
+    },
 };
+use ferrets_demo_content::maps;
 
 //
 // ─── Crossing and resting ──────────────────────────────────────────────────────

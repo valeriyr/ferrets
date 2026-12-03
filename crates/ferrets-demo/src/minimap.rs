@@ -7,7 +7,7 @@
 //! clear of Bevy and simulation types, so they can be exercised on their own;
 //! the systems below hold everything that knows about this game's look.
 
-use std::f32::consts::{FRAC_1_SQRT_2, FRAC_PI_4};
+use std::f32::consts;
 
 use bevy::{
     asset::RenderAssetUsages,
@@ -18,24 +18,27 @@ use bevy::{
     window::PrimaryWindow,
 };
 
-use ferrets_bevy::PendingInput;
-use ferrets_content::registry::ContentRegistry;
-use ferrets_demo_content::maps;
-use ferrets_simulation::{
-    components::{
-        entity_info::EntityInfoComponent, last_hit::LastHitComponent, location::LocationComponent,
-        owner::OwnerComponent, rally::RallyPointComponent, rise::RisingComponent,
+use ferrets_bevy::{
+    content::registry::ContentRegistry,
+    input::PendingInput,
+    simulation::{
+        components::{
+            entity_info::EntityInfoComponent, last_hit::LastHitComponent,
+            location::LocationComponent, owner::OwnerComponent, rally::RallyPointComponent,
+            rise::RisingComponent,
+        },
+        fields::FieldGrid,
+        map::Map,
+        selection::Selection,
+        session::GameSession,
+        visibility::{CellVisibility, VisibilityGrid},
     },
-    fields::FieldGrid,
-    map::Map,
-    selection::Selection,
-    session::GameSession,
-    visibility::{CellVisibility, VisibilityGrid},
 };
+use ferrets_demo_content::maps;
 
 use crate::{
     camera, input, map,
-    render::{self, CELL_PX, FogReveal, Ghosts},
+    render::{self, FogReveal, Ghosts},
     scenario::CurrentScenario,
     states::InGameUi,
     view::WorldView,
@@ -90,7 +93,7 @@ const DIAMOND_SQUASH: f32 = 0.5;
 
 /// How far the diamond look turns the picture — the quarter of a right angle
 /// the camera turns the world, seen from the other side.
-const DIAMOND_TURN: f32 = FRAC_PI_4;
+const DIAMOND_TURN: f32 = consts::FRAC_PI_4;
 
 /// The camera's viewport outline.
 const VIEWPORT: [u8; 4] = [235, 235, 235, 255];
@@ -289,7 +292,7 @@ pub fn bytes_of(color: Color) -> [u8; 4] {
 /// frame, while one that is not square outgrows it on both.
 pub fn overhang(frame: f32, cells: (u32, u32)) -> Vec2 {
     let size = widget_size(frame, cells);
-    let across = (size.x + size.y) * FRAC_1_SQRT_2;
+    let across = (size.x + size.y) * consts::FRAC_1_SQRT_2;
     Vec2::new(
         (across - size.x) / 2.0,
         (across * DIAMOND_SQUASH - size.y) / 2.0,
@@ -302,16 +305,16 @@ pub fn overhang(frame: f32, cells: (u32, u32)) -> Vec2 {
 /// the canvas clips what leaves it.
 pub fn cell_of(world: Vec2) -> IVec2 {
     IVec2::new(
-        (world.x / CELL_PX).floor() as i32,
-        (-world.y / CELL_PX).floor() as i32,
+        (world.x / render::CELL_PX).floor() as i32,
+        (-world.y / render::CELL_PX).floor() as i32,
     )
 }
 
 /// The world point at the center of a cell.
 fn cell_center(cell: (u32, u32)) -> Vec2 {
     Vec2::new(
-        (cell.0 as f32 + 0.5) * CELL_PX,
-        -(cell.1 as f32 + 0.5) * CELL_PX,
+        (cell.0 as f32 + 0.5) * render::CELL_PX,
+        -(cell.1 as f32 + 0.5) * render::CELL_PX,
     )
 }
 

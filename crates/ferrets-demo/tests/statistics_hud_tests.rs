@@ -5,21 +5,24 @@ mod utils;
 
 use bevy::{ecs::system::RunSystemOnce, prelude::*};
 
+use ferrets_bevy::{
+    content::price,
+    simulation::{
+        events::SpendCause,
+        movement_model::MovementModel,
+        resources::{self, PlayerResources},
+        session::{
+            GameResult, GameSession, ai_detection::AiDetection, ai_hosting::AiHosting,
+            ai_vision::AiVision, authority::Authority, drop_policy::DropPolicy,
+            finish_policy::FinishPolicy, local_role::LocalRole, player_slot::PlayerSlot,
+            player_type::PlayerType,
+        },
+        simulation_id::SimulationId,
+        statistics::Statistics,
+    },
+};
 use ferrets_demo::hud::{self, FinalStatsText};
 use ferrets_demo_content::{maps::skirmish, ruleset};
-use ferrets_simulation::{
-    events::SpendCause,
-    movement_model::MovementModel,
-    resources::{self, PlayerResources},
-    session::{
-        GameResult, GameSession, ai_detection::AiDetection, ai_hosting::AiHosting,
-        ai_vision::AiVision, authority::Authority, drop_policy::DropPolicy,
-        finish_policy::FinishPolicy, local_role::LocalRole, player_slot::PlayerSlot,
-        player_type::PlayerType,
-    },
-    simulation_id::SimulationId,
-    statistics::Statistics,
-};
 
 #[test]
 fn tallies_stay_empty_while_game_runs() {
@@ -36,7 +39,7 @@ fn finished_game_reports_what_each_player_spent() {
     spawn_panel(&mut app);
 
     // A charge the tallies will have folded by the time the panel is filled.
-    let price = ferrets_content::price::from([("gold", 25)]);
+    let price = price::from([("gold", 25)]);
     app.world_mut()
         .resource_mut::<PlayerResources>()
         .add(0, "gold", 100);

@@ -6,17 +6,21 @@ use std::collections::BTreeMap;
 
 use bevy::prelude::*;
 
-use ferrets_bevy::ai::{AiRuntimes, install_ai_runtimes, sourced_ai_players};
-use ferrets_content::registry::ContentRegistry;
+use ferrets_bevy::{
+    ai::{self, AiRuntimes},
+    content::registry::ContentRegistry,
+    script::{
+        ai::view::content::ContentView,
+        engine::{ScriptEngine, lua::LuaEngine},
+    },
+    simulation::{
+        movement_model::MovementModel,
+        session::{
+            GameSession, ai_detection::AiDetection, ai_vision::AiVision, player_id::PlayerId,
+        },
+    },
+};
 use ferrets_demo_content::{brains, race};
-use ferrets_script::{
-    ai::view::content::ContentView,
-    engine::{ScriptEngine, lua::LuaEngine},
-};
-use ferrets_simulation::{
-    movement_model::MovementModel,
-    session::{GameSession, ai_detection::AiDetection, ai_vision::AiVision, player_id::PlayerId},
-};
 
 /// The vision and detection the race's demo brain declares — filled into the
 /// seat, so every node (and a replay) resolves the brain's commands
@@ -49,7 +53,7 @@ pub fn environment_senses(
 /// idle AI slots — logged, never a stalled game. `model` is the movement model
 /// of the map played.
 pub fn install_demo_ai(world: &mut World, model: MovementModel) {
-    let ai_players = sourced_ai_players(world);
+    let ai_players = ai::sourced_ai_players(world);
     if ai_players.is_empty() {
         return;
     }
@@ -83,7 +87,7 @@ pub fn install_demo_ai(world: &mut World, model: MovementModel) {
             }
         }
     }
-    install_ai_runtimes(world, AiRuntimes(runtimes));
+    ai::install_ai_runtimes(world, AiRuntimes(runtimes));
 }
 
 /// The vision and detection `script` declares. A brain that fails to load

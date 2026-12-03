@@ -3,9 +3,8 @@
 
 mod utils;
 
-use ferrets_demo::time::{NOMINAL_TICK_HZ, SpeedStep};
-use ferrets_math::FixedU64;
-use ferrets_simulation::session::game_speed::GameSpeed;
+use ferrets_bevy::{math::FixedU64, simulation::session::game_speed::GameSpeed};
+use ferrets_demo::time::{self, SpeedStep};
 
 #[test]
 fn ladder_starts_at_normal() {
@@ -40,7 +39,7 @@ fn every_step_lands_on_whole_cadence() {
     ] {
         let factor: f64 = step.factor().to_num();
         assert_eq!(
-            factor * NOMINAL_TICK_HZ,
+            factor * time::NOMINAL_TICK_HZ,
             cadence,
             "{} ticks per second",
             step.label(),

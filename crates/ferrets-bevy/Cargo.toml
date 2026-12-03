@@ -5,7 +5,7 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Bevy integration for the ferrets simulation."
+description = "The ferrets RTS engine as a Bevy plugin."
 
 [dependencies]
 bevy.workspace = true
@@ -13,11 +13,11 @@ bevy.workspace = true
 ferrets-content.workspace = true
 ferrets-geometry.workspace = true
 ferrets-math.workspace = true
+ferrets-nav-grid.workspace = true
 ferrets-network.workspace = true
+ferrets-pathfinder.workspace = true
+ferrets-physics.workspace = true
+ferrets-random.workspace = true
 ferrets-replay.workspace = true
 ferrets-script.workspace = true
 ferrets-simulation.workspace = true
-
-[dev-dependencies]
-ferrets-nav-grid.workspace = true
-ferrets-physics.workspace = true

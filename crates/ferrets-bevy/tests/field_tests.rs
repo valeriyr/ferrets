@@ -7,8 +7,8 @@
 mod utils;
 
 use bevy::prelude::*;
-use ferrets_bevy::ai::game_view;
-use ferrets_bevy::instantiate_map;
+
+use ferrets_bevy::{ai, map};
 use ferrets_content::{
     area::Area,
     attack::{Delivery, Slain, Weapon},
@@ -1217,7 +1217,7 @@ fn placement_under_lifted_field_effect_keeps_its_share() {
             pools: Vec::new(),
         });
     }
-    instantiate_map(app.world_mut(), &data);
+    map::instantiate_map(app.world_mut(), &data);
 
     // Placed before any field is computed, the shrub starts full at 50 of 50;
     // the creep covers it on the first tick and lifts the half, and the pool
@@ -1247,7 +1247,7 @@ fn field_stops_at_terrain_it_does_not_name() {
     for y in 0..16 {
         data.set_terrain((12, y), "water");
     }
-    instantiate_map(app.world_mut(), &data);
+    map::instantiate_map(app.world_mut(), &data);
     utils::create_owned(&mut app, "pylon", 10, 8, 0);
 
     utils::run_ticks(&mut app, 1);
@@ -1292,7 +1292,7 @@ fn field_on_any_terrain_crosses_every_terrain() {
     for y in 0..16 {
         data.set_terrain((12, y), "water");
     }
-    instantiate_map(app.world_mut(), &data);
+    map::instantiate_map(app.world_mut(), &data);
     utils::create_owned(&mut app, "lamp", 10, 8, 0);
 
     utils::run_ticks(&mut app, 1);
@@ -2421,7 +2421,7 @@ fn script_view_reads_disabled_structure() {
     let gateway_id = utils::create_owned(&mut app, "gateway", 12, 10, 0).1;
     utils::run_ticks(&mut app, 1);
     let gateway_view = |app: &App| {
-        game_view(
+        ai::game_view(
             app.world(),
             0,
             "conclave",
@@ -2785,7 +2785,7 @@ fn cast_cover_lies_only_on_terrain_field_names() {
     for y in 0..32 {
         data.set_terrain((12, y), "water");
     }
-    instantiate_map(app.world_mut(), &data);
+    map::instantiate_map(app.world_mut(), &data);
     let (_, overlord) = utils::create_owned(&mut app, "overlord", 8, 8, 0);
 
     utils::cast_at(&mut app, overlord, "spew", 12, 8);

@@ -1,8 +1,10 @@
 //! The debug overlay's colors for the bodies contact meets.
 
+use ferrets_bevy::{
+    math::FixedU64,
+    physics::body::{Bearing, Precedence, State},
+};
 use ferrets_demo::debug;
-use ferrets_math::FixedU64;
-use ferrets_physics::body::{Bearing, Precedence, State};
 
 //
 // ─── Rank colors ──────────────────────────────────────────────────────────────

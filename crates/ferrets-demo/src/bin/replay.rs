@@ -8,8 +8,8 @@
 
 use std::{fs::File, io::BufReader, process::ExitCode};
 
-use ferrets_demo::playback;
-use ferrets_replay::replay::Replay;
+use ferrets_bevy::{recording::playback, replay::replay::Replay, simulation};
+use ferrets_demo::restage;
 
 fn main() -> ExitCode {
     let Some(path) = std::env::args().nth(1) else {
@@ -33,14 +33,14 @@ fn main() -> ExitCode {
     };
 
     let recorded = replay.header().engine_version.clone();
-    let current = ferrets_simulation::VERSION;
+    let current = simulation::VERSION;
     if recorded != current {
         eprintln!(
             "warning: replay recorded by engine {recorded} but this build is {current}; it may not replay faithfully",
         );
     }
 
-    let mut rebuilt = match playback::rebuild(replay) {
+    let mut rebuilt = match restage::rebuild(replay) {
         Ok(rebuilt) => rebuilt,
         Err(error) => {
             eprintln!("{error}");
@@ -54,7 +54,7 @@ fn main() -> ExitCode {
     };
 
     println!("replaying {path}: {} recorded ticks", last_tick + 1);
-    let report = ferrets_bevy::run_playback(rebuilt.app.world_mut());
+    let report = playback::run_playback(rebuilt.app.world_mut());
     match report.mismatch {
         Some(tick) => {
             println!("diverged at tick {tick} (stopped at tick {})", report.tick);

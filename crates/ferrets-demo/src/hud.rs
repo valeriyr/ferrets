@@ -3,64 +3,69 @@
 use std::collections::BTreeSet;
 
 use bevy::prelude::*;
-use ferrets_bevy::{PendingInput, ReplayPlayback, ScenarioObjectives};
-use ferrets_content::{
-    cost::Cost,
-    coverage::Coverage,
-    entity_stats::EntityStatId,
-    morph::MorphCancel,
-    pool_def::PoolId,
-    price::Price,
-    registry::ContentRegistry,
-    requirement::{Bound, Requirement, Threshold},
-    research::ResearchId,
-    skills::{EntityCastTarget, SkillCaster, SkillId},
-    terrains::Terrains,
-};
-use ferrets_nav_grid::layer_mask::LayerMask;
-use ferrets_simulation::{
-    annex,
-    command::{PlayerCommand, SelectMode, SkillCasterRef},
-    components::{
-        concealed::ConcealedComponent,
-        entity_buffs::BuffsComponent,
-        entity_info::EntityInfoComponent,
-        entity_skills::SkillsComponent,
-        entity_stats::StatsComponent,
-        hidden::HiddenComponent,
-        location::LocationComponent,
-        morph::MorphComponent,
-        order_queue::{OrderEntry, OrderQueueComponent},
-        owner::OwnerComponent,
-        pools::{self, PoolsComponent},
-        resource::{ResourceCarrierComponent, ResourceSourceComponent},
-        rise::{RiseOrigin, RisingComponent},
-        stance::StanceComponent,
-        train::TrainQueueComponent,
+
+use ferrets_bevy::{
+    content::{
+        cost::Cost,
+        coverage::Coverage,
+        entity_stats::EntityStatId,
+        morph::MorphCancel,
+        pool_def::PoolId,
+        price::Price,
+        registry::ContentRegistry,
+        requirement::{Bound, Requirement, Threshold},
+        research::ResearchId,
+        skills::{EntityCastTarget, SkillCaster, SkillId},
+        terrains::Terrains,
     },
-    control_groups::{CONTROL_GROUP_COUNT, ControlGroups},
-    cooldown::Cooldown,
-    entity_def::{self, Operation},
-    entity_index::EntityIndex,
-    game_loop::{
-        cast::{self, AimRefusal, Aiming, CastRefusal},
-        morph,
-        orders::{self, Refusal},
-        warp::{self, WarpRefusal},
+    input::PendingInput,
+    nav_grid::layer_mask::LayerMask,
+    recording::playback::ReplayPlayback,
+    scenario::ScenarioObjectives,
+    simulation::{
+        annex,
+        command::{PlayerCommand, SelectMode, SkillCasterRef},
+        components::{
+            concealed::ConcealedComponent,
+            entity_buffs::BuffsComponent,
+            entity_info::EntityInfoComponent,
+            entity_skills::SkillsComponent,
+            entity_stats::StatsComponent,
+            hidden::HiddenComponent,
+            location::LocationComponent,
+            morph::MorphComponent,
+            order_queue::{OrderEntry, OrderQueueComponent},
+            owner::OwnerComponent,
+            pools::{self, PoolsComponent},
+            resource::{ResourceCarrierComponent, ResourceSourceComponent},
+            rise::{RiseOrigin, RisingComponent},
+            stance::StanceComponent,
+            train::TrainQueueComponent,
+        },
+        control_groups::{self, ControlGroups},
+        cooldown::Cooldown,
+        entity_def::{self, Operation},
+        entity_index::EntityIndex,
+        game_loop::{
+            cast::{self, AimRefusal, Aiming, CastRefusal},
+            morph,
+            orders::{self, Refusal},
+            warp::{self, WarpRefusal},
+        },
+        order::Order,
+        player_research::PlayerResearch,
+        player_skills::PlayerSkills,
+        requirements,
+        resources::PlayerResources,
+        selection::Selection,
+        session::{
+            GameResult, GameSession, Winner, local_role::LocalRole, player_id::PlayerId,
+            player_slot::Participation,
+        },
+        simulation_id::SimulationId,
+        statistics::{PlayerTally, Statistics},
+        supply, tunnels,
     },
-    order::Order,
-    player_research::PlayerResearch,
-    player_skills::PlayerSkills,
-    requirements,
-    resources::PlayerResources,
-    selection::Selection,
-    session::{
-        GameResult, GameSession, Winner, local_role::LocalRole, player_id::PlayerId,
-        player_slot::Participation,
-    },
-    simulation_id::SimulationId,
-    statistics::{PlayerTally, Statistics},
-    supply, tunnels,
 };
 
 use crate::{
@@ -2803,13 +2808,13 @@ pub fn update_group_roster(
         return;
     };
     commands.entity(roster).with_children(|parent| {
-        for group in 0..CONTROL_GROUP_COUNT {
+        for group in 0..control_groups::CONTROL_GROUP_COUNT {
             let count = groups.get(local, group).len();
             if count == 0 {
                 continue;
             }
             // The recall key is a client concern: group index 0..9 maps to keys 1..9,0.
-            let key = (group + 1) % CONTROL_GROUP_COUNT;
+            let key = (group + 1) % control_groups::CONTROL_GROUP_COUNT;
             parent.spawn((
                 GroupButton { group: group as u8 },
                 card_button(&format!("{key}: {count}"), BUTTON_NORMAL),

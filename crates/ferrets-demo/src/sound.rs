@@ -22,17 +22,20 @@ use bevy::{
     prelude::*,
     window::PrimaryWindow,
 };
-use ferrets_content::registry::ContentRegistry;
-use ferrets_geometry::cell_pos::CellPos;
-use ferrets_math::fixed_uvec2::FixedUVec2;
-use ferrets_simulation::{
-    command::SkillTarget,
-    components::{entity_buffs::BuffsComponent, hidden::HiddenComponent, rise::RiseOrigin},
-    entity_def,
-    entity_index::EntityIndex,
-    events::{DeathCause, EventRecord, SimulationEvent},
-    session::{GameSession, local_role::LocalRole, player_id::PlayerId},
-    visibility::VisibilityGrid,
+
+use ferrets_bevy::{
+    content::registry::ContentRegistry,
+    geometry::cell_pos::CellPos,
+    math::fixed_uvec2::FixedUVec2,
+    simulation::{
+        command::SkillTarget,
+        components::{entity_buffs::BuffsComponent, hidden::HiddenComponent, rise::RiseOrigin},
+        entity_def,
+        entity_index::EntityIndex,
+        events::{DeathCause, EventRecord, SimulationEvent},
+        session::{GameSession, local_role::LocalRole, player_id::PlayerId},
+        visibility::VisibilityGrid,
+    },
 };
 
 use crate::render::{self, FogReveal, ObserverPerspective};

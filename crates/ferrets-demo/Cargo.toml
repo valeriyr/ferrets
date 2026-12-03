@@ -20,13 +20,4 @@ bevy = { workspace = true, features = ["2d", "ui", "default_font", "bevy_audio"]
 rfd = "0.17"
 
 ferrets-bevy.workspace = true
-ferrets-content.workspace = true
 ferrets-demo-content.workspace = true
-ferrets-geometry.workspace = true
-ferrets-math.workspace = true
-ferrets-nav-grid.workspace = true
-ferrets-network.workspace = true
-ferrets-physics.workspace = true
-ferrets-replay.workspace = true
-ferrets-script.workspace = true
-ferrets-simulation.workspace = true

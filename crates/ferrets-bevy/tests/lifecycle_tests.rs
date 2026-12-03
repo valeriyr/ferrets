@@ -5,9 +5,14 @@
 mod utils;
 
 use bevy::prelude::*;
+
 use ferrets_bevy::{
-    DropIntent, FrameMargins, NetworkActive, NetworkSession, PauseIntent, PeerCapacities, Seek,
-    SpeedIntent, Stall, StallInfo, StallVotes, Step, TickPacing,
+    intents::{pause::PauseIntent, speed::SpeedIntent},
+    netplay::{
+        DropIntent, FrameMargins, NetworkActive, NetworkSession, PeerCapacities, Stall, StallInfo,
+        StallVotes,
+    },
+    tick::{Seek, Step, TickPacing},
 };
 use ferrets_math::FixedU64;
 use ferrets_network::transport::loopback::LoopbackTransport;

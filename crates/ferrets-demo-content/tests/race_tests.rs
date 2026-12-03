@@ -1,12 +1,14 @@
 //! The demo content's races: each is defined by the content, its brain loads
 //! against it, and its starting base stands on it.
 
-use ferrets_demo_content::race;
-use ferrets_script::{
-    ai::view::content::ContentView,
-    engine::{ScriptEngine, lua::LuaEngine},
+use ferrets_bevy::{
+    script::{
+        ai::view::content::ContentView,
+        engine::{ScriptEngine, lua::LuaEngine},
+    },
+    simulation::movement_model::MovementModel,
 };
-use ferrets_simulation::movement_model::MovementModel;
+use ferrets_demo_content::race;
 
 #[test]
 fn catalogue_lists_seven_races() {

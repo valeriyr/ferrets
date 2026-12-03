@@ -41,14 +41,16 @@
 
 use std::cmp::Ordering;
 
-use ferrets_content::pool::PoolInitial;
-use ferrets_geometry::projection::Projection;
-use ferrets_math::FixedU64;
-use ferrets_nav_grid::slope::{Direction, Slope};
-use ferrets_simulation::{
-    map_data::{MapData, Placement},
-    movement_model::MovementModel,
-    session::player_id::PlayerId,
+use ferrets_bevy::{
+    content::pool::PoolInitial,
+    geometry::projection::Projection,
+    math::FixedU64,
+    nav_grid::slope::{Direction, Slope},
+    simulation::{
+        map_data::{MapData, Placement},
+        movement_model::MovementModel,
+        session::player_id::PlayerId,
+    },
 };
 
 use crate::maps;

@@ -7,11 +7,11 @@
 mod utils;
 
 use bevy::prelude::*;
-use ferrets_bevy::{
-    ScenarioObjectives, install_scenario_runtime, instantiate_map, instantiate_scenario,
-};
-use ferrets_geometry::{cell_pos::CellPos, cell_size::CellSize, projection::Projection};
 
+use ferrets_bevy::{
+    map,
+    scenario::{self, ScenarioObjectives},
+};
 use ferrets_content::{
     entity_buffs::{EntityBuffDef, Lasting},
     entity_effect::EntityEffect,
@@ -25,6 +25,7 @@ use ferrets_content::{
     requirement::{Bound, Requirement, Threshold},
     stack_rule::StackRule,
 };
+use ferrets_geometry::{cell_pos::CellPos, cell_size::CellSize, projection::Projection};
 use ferrets_script::{
     ai::view::content::ContentView,
     engine::{ScriptEngine, lua::LuaEngine},
@@ -159,7 +160,7 @@ fn scripted_policy_stands_down_last_standing() {
 fn instantiate_builds_declared_scene() {
     let mut app = utils::orders_app();
 
-    instantiate_scenario(app.world_mut(), &scene_scenario());
+    scenario::instantiate_scenario(app.world_mut(), &scene_scenario());
 
     let map = app.world().resource::<Map>();
     assert_eq!(map.name(), "mission");
@@ -201,7 +202,7 @@ fn placement_on_occupied_cell_is_skipped() {
         pools: Vec::new(),
     });
 
-    instantiate_scenario(app.world_mut(), &scenario);
+    scenario::instantiate_scenario(app.world_mut(), &scenario);
 
     let barracks = app
         .world_mut()
@@ -232,7 +233,7 @@ fn placements_of_unoccupied_slots_are_skipped() {
         pools: Vec::new(),
     });
 
-    instantiate_map(app.world_mut(), &data);
+    map::instantiate_map(app.world_mut(), &data);
 
     let barracks = app
         .world_mut()
@@ -260,7 +261,7 @@ fn placement_starts_named_pool_where_it_says() {
         )],
     });
 
-    instantiate_map(app.world_mut(), &data);
+    map::instantiate_map(app.world_mut(), &data);
 
     // Half of the depot's 100, where its type would start it full.
     let depot = utils::single_owned_of_type(app.world_mut(), "depot", 0);
@@ -313,7 +314,7 @@ fn placement_starts_pool_under_passives_it_wakes() {
         )],
     });
 
-    instantiate_map(app.world_mut(), &data);
+    map::instantiate_map(app.world_mut(), &data);
     utils::run_ticks(&mut app, 1);
 
     // Half wakes `rallied`, and the half is taken again of what it leaves:
@@ -368,7 +369,7 @@ fn install_army(app: &mut App) {
     let runtime = LuaEngine
         .load_scenario(ARMY, &content)
         .expect("load scenario");
-    install_scenario_runtime(app.world_mut(), runtime, 0);
+    scenario::install_scenario_runtime(app.world_mut(), runtime, 0);
 }
 
 /// A map placing types the orders roster defines: an owned base and a neutral

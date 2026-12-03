@@ -2349,7 +2349,9 @@ dependencies = [
  "ferrets-math",
  "ferrets-nav-grid",
  "ferrets-network",
+ "ferrets-pathfinder",
  "ferrets-physics",
+ "ferrets-random",
  "ferrets-replay",
  "ferrets-script",
  "ferrets-simulation",
@@ -2372,16 +2374,7 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "ferrets-bevy",
- "ferrets-content",
  "ferrets-demo-content",
- "ferrets-geometry",
- "ferrets-math",
- "ferrets-nav-grid",
- "ferrets-network",
- "ferrets-physics",
- "ferrets-replay",
- "ferrets-script",
- "ferrets-simulation",
  "rfd",
 ]
 
@@ -2389,12 +2382,7 @@ dependencies = [
 name = "ferrets-demo-content"
 version = "0.1.0"
 dependencies = [
- "ferrets-content",
- "ferrets-geometry",
- "ferrets-math",
- "ferrets-nav-grid",
- "ferrets-script",
- "ferrets-simulation",
+ "ferrets-bevy",
 ]
 
 [[package]]

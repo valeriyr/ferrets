@@ -8,20 +8,22 @@
 
 use bevy::prelude::*;
 
-use ferrets_bevy::{install_game_resources, install_scenario_runtime, instantiate_scenario};
-use ferrets_content::registry::ContentRegistry;
-use ferrets_demo_content::scenarios::build_army;
-use ferrets_script::{
-    ai::view::content::ContentView,
-    engine::{ScriptEngine, lua::LuaEngine},
-};
-use ferrets_simulation::{
-    scenario::Scenario,
-    session::{
-        GameSession, ai_hosting::AiHosting, authority::Authority, drop_policy::DropPolicy,
-        finish_policy::FinishPolicy, local_role::LocalRole, player_slot,
+use ferrets_bevy::{
+    content::registry::ContentRegistry,
+    scenario,
+    script::{
+        ai::view::content::ContentView,
+        engine::{ScriptEngine, lua::LuaEngine},
+    },
+    simulation::{
+        scenario::Scenario,
+        session::{
+            GameSession, ai_hosting::AiHosting, authority::Authority, drop_policy::DropPolicy,
+            finish_policy::FinishPolicy, local_role::LocalRole, player_slot,
+        },
     },
 };
+use ferrets_demo_content::scenarios::build_army;
 
 use crate::{ai, settings::Settings, setup, states::GameState};
 
@@ -70,8 +72,8 @@ pub fn start_scenario(world: &mut World) {
             scenario.rules,
         );
     }
-    install_game_resources(world);
-    install_scenario_runtime(world, runtime, scenario.judged_player);
+    ferrets_bevy::install_game_resources(world);
+    scenario::install_scenario_runtime(world, runtime, scenario.judged_player);
     world.insert_resource(CurrentScenario(scenario));
 
     world
@@ -84,7 +86,7 @@ pub fn start_scenario(world: &mut World) {
 /// outcome.
 pub fn spawn_scenario_scene(world: &mut World) {
     let scenario = world.resource::<CurrentScenario>().0.clone();
-    instantiate_scenario(world, &scenario);
+    scenario::instantiate_scenario(world, &scenario);
     setup::seed_player_stats(world);
     ferrets_bevy::start_game(world);
 }

@@ -1,4 +1,5 @@
 use bevy::prelude::*;
+
 use ferrets_script::scenario::Outcome;
 use ferrets_simulation::{
     game_loop,

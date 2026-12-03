@@ -11,29 +11,32 @@ use bevy::{
     prelude::*,
     window::PrimaryWindow,
 };
-use ferrets_bevy::TickPacing;
-use ferrets_content::{
-    attack::Slain, entity_buffs::EntityBuffId, pool_def::PoolId, registry::ContentRegistry,
-    skills::SkillId,
+
+use ferrets_bevy::{
+    content::{
+        attack::Slain, entity_buffs::EntityBuffId, pool_def::PoolId, registry::ContentRegistry,
+        skills::SkillId,
+    },
+    geometry::cell_pos::CellPos,
+    math::{FixedU64, fixed_uvec2::FixedUVec2},
+    simulation::{
+        command::SkillTarget,
+        components::{pools, rise::RiseOrigin},
+        entity_def,
+        events::{DeathCause, EventRecord, SimulationEvent},
+        game_loop::{self, buffs::Bearing},
+        movement_model::MovementModel,
+        session::{local_role::LocalRole, player_id::PlayerId},
+        simulation_id::SimulationId,
+        spawn::{self, Boarding},
+    },
+    tick::TickPacing,
 };
 use ferrets_demo::{
     debug::{self, DebugState, DebugText},
     input::InputMode,
-    render::{CELL_PX, FogReveal, ObserverPerspective, Smoothing},
+    render::{self, FogReveal, ObserverPerspective, Smoothing},
     sound::{self, Muted, PlayingCue},
-};
-use ferrets_geometry::cell_pos::CellPos;
-use ferrets_math::{FixedU64, fixed_uvec2::FixedUVec2};
-use ferrets_simulation::{
-    command::SkillTarget,
-    components::{pools, rise::RiseOrigin},
-    entity_def,
-    events::{DeathCause, EventRecord, SimulationEvent},
-    game_loop::{self, buffs::Bearing},
-    movement_model::MovementModel,
-    session::{local_role::LocalRole, player_id::PlayerId},
-    simulation_id::SimulationId,
-    spawn::{self, Boarding},
 };
 
 #[test]
@@ -952,7 +955,10 @@ fn cue_cells(app: &mut App) -> Vec<CellPos> {
         .iter(app.world())
         .map(|(transform, _)| {
             let at = transform.translation;
-            CellPos::new((at.x / CELL_PX) as u32, (-at.y / CELL_PX) as u32)
+            CellPos::new(
+                (at.x / render::CELL_PX) as u32,
+                (-at.y / render::CELL_PX) as u32,
+            )
         })
         .collect();
     cells.sort_by_key(|cell| (cell.x, cell.y));

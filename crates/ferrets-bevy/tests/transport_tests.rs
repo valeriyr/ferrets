@@ -4,6 +4,7 @@
 mod utils;
 
 use bevy::prelude::*;
+
 use ferrets_content::{
     attack::Slain,
     entity_buffs::{EntityBuffDef, Lasting},
@@ -24,12 +25,12 @@ use ferrets_math::{FixedU64, fixed_uvec2::FixedUVec2};
 use ferrets_simulation::{
     beside::{Beside, Lean},
     command::{PlayerCommand, SelectMode},
-    components::stance::Stance,
     components::{
         hidden::{HiddenComponent, Inside},
         location::LocationComponent,
         order_queue::OrderQueueComponent,
         rally::RallyTarget,
+        stance::Stance,
         transport::{BoardedComponent, GarrisonFireComponent},
     },
     entity_def,

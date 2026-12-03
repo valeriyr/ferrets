@@ -3,7 +3,17 @@
 mod utils;
 
 use bevy::{ecs::system::RunSystemOnce, prelude::*};
-use ferrets_bevy::{NetworkActive, PauseIntent, ReplayPlayback, ReplayPlugin, Seek, Step};
+
+use ferrets_bevy::{
+    intents::pause::{self, PauseIntent},
+    netplay::NetworkActive,
+    recording::{
+        ReplayPlugin,
+        playback::{self, ReplayPlayback},
+        recorder,
+    },
+    tick::{self, Seek, Step},
+};
 use ferrets_content::{
     entity_type_def::EntityTypeDef,
     location::{Occupancy, Solidity},
@@ -27,7 +37,7 @@ fn run_playback_reaches_recorded_end_without_mismatch() {
     let (replay, recorded) = recorded_game(40);
     let mut app = playback_app(replay);
 
-    let report = ferrets_bevy::run_playback(app.world_mut());
+    let report = playback::run_playback(app.world_mut());
 
     assert!(report.done, "played every recorded tick");
     assert_eq!(report.mismatch, None, "verified every recorded checksum");
@@ -41,7 +51,7 @@ fn run_playback_replays_recorded_spawn() {
     let (replay, _) = recorded_game(40);
     let mut app = playback_app(replay);
 
-    ferrets_bevy::run_playback(app.world_mut());
+    playback::run_playback(app.world_mut());
 
     assert_eq!(utils::count_of_type(app.world_mut(), "soldier"), 1);
 }
@@ -69,7 +79,7 @@ fn run_playback_reports_finished_game_played_out() {
             .world_mut()
             .resource_mut::<InputFrames>()
             .push_frame(PlayerFrame::idle(1, tick));
-        ferrets_bevy::run_tick(recorded.world_mut());
+        tick::run_tick(recorded.world_mut());
     }
     assert!(
         recorded
@@ -79,13 +89,13 @@ fn run_playback_reports_finished_game_played_out() {
             .is_some(),
         "the lone building-holding side won",
     );
-    ferrets_bevy::record_input(recorded.world_mut());
+    recorder::record_input(recorded.world_mut());
     let replay = Replay::read(buffer.bytes().as_slice()).expect("read replay");
     let last = replay.last_tick().expect("the recording holds ticks");
 
     let mut app = lone_base_app();
-    ferrets_bevy::replay::playback::install_per_game(app.world_mut(), replay);
-    let report = ferrets_bevy::run_playback(app.world_mut());
+    playback::install_per_game(app.world_mut(), replay);
+    let report = playback::run_playback(app.world_mut());
 
     assert!(report.done, "played every recorded tick");
     assert_eq!(report.mismatch, None);
@@ -119,7 +129,7 @@ fn recording_holding_no_ticks_plays_nothing() {
     assert_eq!(replay.last_tick(), None, "nothing was recorded");
 
     let mut app = playback_app(replay);
-    let report = ferrets_bevy::run_playback(app.world_mut());
+    let report = playback::run_playback(app.world_mut());
 
     assert_eq!(report.tick, 0, "no unrecorded tick executed");
     assert!(report.done, "all zero recorded ticks played");
@@ -135,7 +145,7 @@ fn run_until_tick_lands_on_target() {
     let (replay, _) = recorded_game(40);
     let mut app = playback_app(replay);
 
-    let reached = ferrets_bevy::run_until_tick(app.world_mut(), 20);
+    let reached = tick::run_until_tick(app.world_mut(), 20);
 
     assert_eq!(reached, 20);
     assert_eq!(utils::tick(&app), 20);
@@ -148,7 +158,7 @@ fn run_until_tick_stops_at_recorded_end() {
     let (replay, recorded) = recorded_game(40);
     let mut app = playback_app(replay);
 
-    let reached = ferrets_bevy::run_until_tick(app.world_mut(), recorded + 500);
+    let reached = tick::run_until_tick(app.world_mut(), recorded + 500);
 
     assert_eq!(reached, recorded + 1, "stopped where the recording ends");
     assert!(app.world().resource::<ReplayPlayback>().is_done());
@@ -209,7 +219,7 @@ fn played_out_replay_blocks_and_cannot_be_resumed() {
     // the replay whether it is finished.
     let (replay, recorded) = recorded_game(40);
     let mut app = playback_app(replay);
-    let report = ferrets_bevy::run_playback(app.world_mut());
+    let report = playback::run_playback(app.world_mut());
 
     assert!(report.done, "the recording played out");
     assert_eq!(
@@ -223,9 +233,9 @@ fn played_out_replay_blocks_and_cannot_be_resumed() {
 
     app.world_mut().resource_mut::<PauseIntent>().0 = Some(false);
     app.world_mut()
-        .run_system_once(ferrets_bevy::apply_local_pause)
+        .run_system_once(pause::apply_local_pause)
         .expect("pause intent applies");
-    ferrets_bevy::run_tick(app.world_mut());
+    tick::run_tick(app.world_mut());
 
     assert_eq!(
         utils::tick(&app),
@@ -259,7 +269,7 @@ fn step_request_on_networked_session_is_discarded() {
     let before = utils::tick(&app);
 
     app.world_mut().insert_resource(Step);
-    ferrets_bevy::apply_step(app.world_mut());
+    tick::apply_step(app.world_mut());
 
     assert_eq!(utils::tick(&app), before, "nothing advanced");
     assert!(!app.world().contains_resource::<Step>());
@@ -282,7 +292,7 @@ fn seek_giving_up_mid_flight_restores_pause_state() {
             .resource_mut::<GameSession>()
             .set_paused(paused_before);
         app.world_mut().insert_resource(Seek(u32::MAX));
-        ferrets_bevy::apply_seek(app.world_mut());
+        tick::apply_seek(app.world_mut());
         assert!(
             app.world().contains_resource::<Seek>(),
             "{case}: the seek carried over to another frame",
@@ -297,7 +307,7 @@ fn seek_giving_up_mid_flight_restores_pause_state() {
         app.world_mut()
             .resource_mut::<GameSession>()
             .set_blocked(true);
-        ferrets_bevy::apply_seek(app.world_mut());
+        tick::apply_seek(app.world_mut());
 
         assert!(
             !app.world().contains_resource::<Seek>(),
@@ -317,7 +327,7 @@ fn seek_on_finished_replay_is_discarded() {
     // would simulate ticks nobody recorded, past the "replay ended" freeze.
     let (replay, _) = recorded_game(40);
     let mut app = playback_app(replay);
-    let report = ferrets_bevy::run_playback(app.world_mut());
+    let report = playback::run_playback(app.world_mut());
 
     app.world_mut().insert_resource(Seek(report.tick + 100));
     apply_seek_fully(&mut app);
@@ -337,12 +347,12 @@ fn seek_on_finished_replay_is_discarded() {
 fn step_while_paused_advances_exactly_one_tick() {
     let (replay, _) = recorded_game(40);
     let mut app = playback_app(replay);
-    ferrets_bevy::run_until_tick(app.world_mut(), 10);
+    tick::run_until_tick(app.world_mut(), 10);
     app.world_mut()
         .resource_mut::<GameSession>()
         .set_paused(true);
 
-    ferrets_bevy::run_tick_while_paused(app.world_mut());
+    tick::run_tick_while_paused(app.world_mut());
 
     assert_eq!(utils::tick(&app), 11);
     assert!(
@@ -355,13 +365,13 @@ fn step_while_paused_advances_exactly_one_tick() {
 fn step_request_advances_exactly_one_tick_while_paused() {
     let (replay, _) = recorded_game(40);
     let mut app = playback_app(replay);
-    ferrets_bevy::run_until_tick(app.world_mut(), 10);
+    tick::run_until_tick(app.world_mut(), 10);
     app.world_mut()
         .resource_mut::<GameSession>()
         .set_paused(true);
 
     app.world_mut().insert_resource(Step);
-    ferrets_bevy::apply_step(app.world_mut());
+    tick::apply_step(app.world_mut());
 
     assert_eq!(utils::tick(&app), 11);
     assert!(
@@ -377,10 +387,10 @@ fn step_request_while_unpaused_is_consumed_without_advancing() {
     // on its own, so a stray request does nothing but disappear.
     let (replay, _) = recorded_game(40);
     let mut app = playback_app(replay);
-    ferrets_bevy::run_until_tick(app.world_mut(), 10);
+    tick::run_until_tick(app.world_mut(), 10);
 
     app.world_mut().insert_resource(Step);
-    ferrets_bevy::apply_step(app.world_mut());
+    tick::apply_step(app.world_mut());
 
     assert_eq!(utils::tick(&app), 10);
     assert!(!app.world().contains_resource::<Step>());
@@ -391,10 +401,10 @@ fn step_request_on_finished_replay_is_discarded() {
     // Same rule as a seek: past the recorded end there is nothing to step into.
     let (replay, _) = recorded_game(40);
     let mut app = playback_app(replay);
-    let report = ferrets_bevy::run_playback(app.world_mut());
+    let report = playback::run_playback(app.world_mut());
 
     app.world_mut().insert_resource(Step);
-    ferrets_bevy::apply_step(app.world_mut());
+    tick::apply_step(app.world_mut());
 
     assert_eq!(utils::tick(&app), report.tick, "nothing advanced");
     assert!(!app.world().contains_resource::<Step>());
@@ -404,12 +414,12 @@ fn step_request_on_finished_replay_is_discarded() {
 fn paused_playback_does_not_advance_on_its_own() {
     let (replay, _) = recorded_game(40);
     let mut app = playback_app(replay);
-    ferrets_bevy::run_until_tick(app.world_mut(), 10);
+    tick::run_until_tick(app.world_mut(), 10);
     app.world_mut()
         .resource_mut::<GameSession>()
         .set_paused(true);
 
-    ferrets_bevy::run_tick(app.world_mut());
+    tick::run_tick(app.world_mut());
 
     assert_eq!(utils::tick(&app), 10);
 }
@@ -434,10 +444,10 @@ fn recorded_game(ticks: u32) -> (Replay, u32) {
         },
     );
     for _ in 0..ticks {
-        ferrets_bevy::run_tick(app.world_mut());
+        tick::run_tick(app.world_mut());
     }
     // The recorder writes the ticks that have completed, so flush the last one.
-    ferrets_bevy::record_input(app.world_mut());
+    recorder::record_input(app.world_mut());
 
     let replay = Replay::read(buffer.bytes().as_slice()).expect("read replay");
     let last = replay.last_tick().expect("the recording holds ticks");
@@ -446,7 +456,7 @@ fn recorded_game(ticks: u32) -> (Replay, u32) {
 
 fn playback_app(replay: Replay) -> App {
     let mut app = base_app();
-    ferrets_bevy::replay::playback::install_per_game(app.world_mut(), replay);
+    playback::install_per_game(app.world_mut(), replay);
     app
 }
 
@@ -455,7 +465,7 @@ fn playback_app(replay: Replay) -> App {
 /// drains in one go.
 fn apply_seek_fully(app: &mut App) {
     while app.world().contains_resource::<Seek>() {
-        ferrets_bevy::apply_seek(app.world_mut());
+        tick::apply_seek(app.world_mut());
     }
 }
 

@@ -15,38 +15,40 @@ use bevy::{
     prelude::*,
 };
 
-use ferrets_bevy::{install_game_resources, install_network_session};
-use ferrets_content::registry::ContentRegistry;
+use ferrets_bevy::{
+    content::registry::ContentRegistry,
+    netplay,
+    network::{
+        self, bootstrap,
+        lobby::{
+            client::{LobbyClient, PollOutcome},
+            host::LobbyHost,
+        },
+        message::control::{LobbyState, Occupant},
+        session::NetSession,
+        session_mode::SessionMode,
+    },
+    simulation::{
+        map_data::MapData,
+        movement_model::MovementModel,
+        session::{
+            GameSession,
+            ai_hosting::AiHosting,
+            defeat_conduct::DefeatConduct,
+            drop_policy::DropPolicy,
+            elimination_scope::EliminationScope,
+            finish_policy::FinishPolicy,
+            local_role::LocalRole,
+            player_id::PlayerId,
+            player_slot::{self, PlayerSlot, TeamId},
+            player_type::PlayerType,
+        },
+        skirmish::Skirmish,
+    },
+};
 use ferrets_demo_content::{
     maps::{self, skirmish},
     ruleset,
-};
-use ferrets_network::{
-    bootstrap,
-    lobby::{
-        client::{LobbyClient, PollOutcome},
-        host::LobbyHost,
-    },
-    message::control::Occupant,
-    session::NetSession,
-    session_mode::SessionMode,
-};
-use ferrets_simulation::{
-    map_data::MapData,
-    movement_model::MovementModel,
-    session::{
-        GameSession,
-        ai_hosting::AiHosting,
-        defeat_conduct::DefeatConduct,
-        drop_policy::DropPolicy,
-        elimination_scope::EliminationScope,
-        finish_policy::FinishPolicy,
-        local_role::LocalRole,
-        player_id::PlayerId,
-        player_slot::{self, PlayerSlot, TeamId},
-        player_type::PlayerType,
-    },
-    skirmish::Skirmish,
 };
 
 use crate::{
@@ -291,7 +293,7 @@ pub struct PendingConnect {
     /// The field contents the attempt dialed; a mismatch means the user kept
     /// typing and the result is stale.
     addr: String,
-    result: Receiver<ferrets_network::Result<LobbyClient>>,
+    result: Receiver<network::Result<LobbyClient>>,
 }
 
 /// The TCP port the host's lobby listener is currently bound on.
@@ -399,7 +401,7 @@ pub fn exit_lobby(mut commands: Commands, roots: Query<Entity, With<LobbyRoot>>)
     commands.remove_resource::<StartRequested>();
 }
 
-fn open_host(mode: SessionMode, tcp_port: u16, seats: usize) -> ferrets_network::Result<LobbyHost> {
+fn open_host(mode: SessionMode, tcp_port: u16, seats: usize) -> network::Result<LobbyHost> {
     // The demo's game decisions beyond the lobby-editable choices: drops
     // resolve on the timeout (no wait dialog yet) and a match ends by
     // elimination, side-scoped until the host toggles it.
@@ -486,7 +488,7 @@ fn mirrored_seat(player: Option<PlayerId>, observes: bool, current: LocalRole) -
     }
 }
 
-fn mirror(config: &mut LobbyConfig, state: &ferrets_network::message::control::LobbyState) {
+fn mirror(config: &mut LobbyConfig, state: &LobbyState) {
     config.slots = state
         .slots
         .iter()
@@ -1564,9 +1566,9 @@ pub fn start_game(world: &mut World) {
             .set_defeat_conduct(conduct);
     }
     world.insert_resource(CurrentSkirmish(skirmish));
-    install_game_resources(world);
+    ferrets_bevy::install_game_resources(world);
     if let Some(net) = net {
-        install_network_session(world, net);
+        netplay::install_network_session(world, net);
     }
     // After the network session, so AI ownership resolves against it.
     ai::install_demo_ai(world, model);

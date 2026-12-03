@@ -19,8 +19,10 @@ pub mod race;
 pub mod ruleset;
 pub mod scenarios;
 
-use ferrets_content::registry::ContentRegistry;
-use ferrets_script::{content, engine::lua::LuaEngine};
+use ferrets_bevy::{
+    content::registry::ContentRegistry,
+    script::{self, engine::lua::LuaEngine},
+};
 
 /// The precedence every ordinary mover of the demo's content ranks at, the
 /// Lua `DEFAULT_PRECEDENCE` the content's files read.
@@ -46,8 +48,8 @@ const FILES: [&str; 11] = [
 ];
 
 /// Loads the content into a validated registry.
-pub fn load() -> ferrets_script::Result<ContentRegistry> {
-    content::load(&LuaEngine, &source())
+pub fn load() -> script::Result<ContentRegistry> {
+    script::content::load(&LuaEngine, &source())
 }
 
 /// The content as one Lua script: reading an undefined name made an error,

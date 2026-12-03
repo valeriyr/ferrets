@@ -2,8 +2,8 @@
 //! entry path onto the game it configures.
 
 use bevy::prelude::*;
-use ferrets_geometry::projection::Projection;
-use ferrets_simulation::movement_model::MovementModel;
+
+use ferrets_bevy::{geometry::projection::Projection, simulation::movement_model::MovementModel};
 
 /// The demo's pre-game options. They shape the next game only — the game in
 /// progress reads its own map, never this resource.

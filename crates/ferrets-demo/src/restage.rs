@@ -11,28 +11,31 @@
 
 use bevy::prelude::*;
 
-use ferrets_bevy::{ReplayPlugin, SimulationPlugin};
-use ferrets_content::registry::ContentRegistry;
-use ferrets_demo_content::{maps, scenarios};
-use ferrets_replay::{
-    header::{RecordedGame, ReplayHeader},
-    replay::Replay,
-};
-use ferrets_simulation::{
-    map::Map,
-    map_data::MapData,
-    ruleset::Ruleset,
-    scenario::Scenario,
-    session::{
-        GameSession,
-        ai_hosting::AiHosting,
-        authority::Authority,
-        drop_policy::DropPolicy,
-        finish_policy::FinishPolicy,
-        local_role::LocalRole,
-        player_slot::{self, PlayerSlot},
+use ferrets_bevy::{
+    SimulationPlugin,
+    content::registry::ContentRegistry,
+    recording::{ReplayPlugin, playback},
+    replay::{
+        header::{RecordedGame, ReplayHeader},
+        replay::Replay,
+    },
+    simulation::{
+        map::Map,
+        map_data::MapData,
+        ruleset::Ruleset,
+        scenario::Scenario,
+        session::{
+            GameSession,
+            ai_hosting::AiHosting,
+            authority::Authority,
+            drop_policy::DropPolicy,
+            finish_policy::FinishPolicy,
+            local_role::LocalRole,
+            player_slot::{self, PlayerSlot},
+        },
     },
 };
+use ferrets_demo_content::{maps, scenarios};
 
 use crate::{
     ai,
@@ -156,7 +159,7 @@ pub fn rebuild(replay: Replay) -> Result<Rebuilt, String> {
     app.add_plugins(ReplayPlugin);
     *app.world_mut().resource_mut::<ContentRegistry>() = registry;
     ferrets_bevy::install_game_resources(app.world_mut());
-    ferrets_bevy::replay::playback::install_per_game(app.world_mut(), replay);
+    playback::install_per_game(app.world_mut(), replay);
 
     // The same scene the recorded game started from, rebuilt at tick 0 by the
     // very spawners the demo uses, so a headless rebuild cannot drift from the

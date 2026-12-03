@@ -5,49 +5,51 @@
 
 mod utils;
 
-use std::f32::consts::FRAC_1_SQRT_2;
+use std::f32::consts;
 
 use bevy::{ecs::system::RunSystemOnce, prelude::*};
 
-use ferrets_content::{
-    attack::{Delivery, Slain, Weapon},
-    entity_stats::EntityStatId,
-    entity_type_def::EntityTypeDef,
-    location::{Occupancy, Outline, Solidity},
-    movement::{MovementDef, Precedence},
-    pool::Pool,
-    quantity::Quantity,
-    registry::ContentRegistry,
-    relation::{Relation, Relations},
-    turret::{TurretDef, TurretMount, TurretStats, WeaponConduct},
+use ferrets_bevy::{
+    content::{
+        attack::{Delivery, Slain, Weapon},
+        entity_stats::EntityStatId,
+        entity_type_def::EntityTypeDef,
+        location::{Occupancy, Outline, Solidity},
+        movement::{MovementDef, Precedence},
+        pool::Pool,
+        quantity::Quantity,
+        registry::ContentRegistry,
+        relation::{Relation, Relations},
+        turret::{TurretDef, TurretMount, TurretStats, WeaponConduct},
+    },
+    geometry::{cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize},
+    math::{FixedU64, facing::Facing},
+    nav_grid::layer_mask::LayerMask,
+    simulation::{
+        beside::{Beside, Lean},
+        command::SkillTarget,
+        components::{
+            entity_info::EntityInfoComponent, hidden::Inside, location::LocationComponent,
+            owner::OwnerComponent, turret::TurretsComponent,
+        },
+        events::{EventRecord, SimulationEvent},
+        session::{
+            GameSession, ai_hosting::AiHosting, authority::Authority, drop_policy::DropPolicy,
+            finish_policy::FinishPolicy, local_role::LocalRole, player_id::PlayerId,
+            player_slot::PlayerSlot, player_type::PlayerType,
+        },
+        spawn::{self, Boarding, SetDown},
+        visibility::Sighting,
+    },
 };
 use ferrets_demo::{
     render::{
         self, Directional, DrawnBearings, DrawnFacing, FogReveal, ObserverPerspective, PrevPos,
         Puffs, Sighted, SkillPulses,
     },
-    time::NOMINAL_TICK_HZ,
+    time,
 };
 use ferrets_demo_content::ruleset;
-use ferrets_geometry::{cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize};
-use ferrets_math::{FixedU64, facing::Facing};
-use ferrets_nav_grid::layer_mask::LayerMask;
-use ferrets_simulation::{
-    beside::{Beside, Lean},
-    command::SkillTarget,
-    components::{
-        entity_info::EntityInfoComponent, hidden::Inside, location::LocationComponent,
-        owner::OwnerComponent, turret::TurretsComponent,
-    },
-    events::{EventRecord, SimulationEvent},
-    session::{
-        GameSession, ai_hosting::AiHosting, authority::Authority, drop_policy::DropPolicy,
-        finish_policy::FinishPolicy, local_role::LocalRole, player_id::PlayerId,
-        player_slot::PlayerSlot, player_type::PlayerType,
-    },
-    spawn::{self, Boarding, SetDown},
-    visibility::Sighting,
-};
 
 #[test]
 fn glimpsed_entity_hides_body_sprite_and_shows_it_once_seen() {
@@ -267,7 +269,7 @@ fn drawing_puts_sprite_part_way_between_two_ticks_looks() {
 
     // Half of the quarter turn from north to east is north-east.
     let nose = nose_of(rotation_of(&app, worker));
-    let between = Vec2::new(FRAC_1_SQRT_2, FRAC_1_SQRT_2);
+    let between = Vec2::new(consts::FRAC_1_SQRT_2, consts::FRAC_1_SQRT_2);
     assert!(
         nose.distance(between) < 1e-3,
         "drawn looking {nose} rather than half way round at {between}"
@@ -969,7 +971,7 @@ fn whole_tick(app: &mut App) {
 /// simulation, which is what a drawn frame between two ticks sees.
 fn accumulate(app: &mut App, share: u32) {
     let mut fixed = app.world_mut().resource_mut::<Time<Fixed>>();
-    fixed.set_timestep_hz(NOMINAL_TICK_HZ);
+    fixed.set_timestep_hz(time::NOMINAL_TICK_HZ);
     let part = fixed.timestep() / share;
     fixed.accumulate_overstep(part);
 }

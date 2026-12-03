@@ -10,26 +10,31 @@
 mod utils;
 
 use bevy::{ecs::system::RunSystemOnce, prelude::*};
-use ferrets_bevy::{PauseIntent, ReplayPlugin, Seek, Step, replay};
-use ferrets_demo::{input, playback, time::NOMINAL_TICK_HZ};
+
+use ferrets_bevy::{
+    geometry::projection::Projection,
+    intents::pause::PauseIntent,
+    recording::{ReplayPlugin, playback, recorder},
+    replay::{
+        buffer::SharedBuffer,
+        header::{RecordedGame, ReplayHeader},
+        recorder::Recorder,
+        replay::Replay,
+    },
+    simulation::{
+        checksum,
+        command::{PlayerCommand, SelectMode},
+        components::location::LocationComponent,
+        entity_index::EntityIndex,
+        movement_model::MovementModel,
+        session::{GameSession, finish_policy::FinishPolicy},
+        simulation_id::SimulationId,
+        skirmish::Skirmish,
+    },
+    tick::{self, Seek, Step},
+};
+use ferrets_demo::{input, restage, time};
 use ferrets_demo_content::{maps::skirmish, ruleset, scenarios};
-use ferrets_geometry::projection::Projection;
-use ferrets_replay::{
-    buffer::SharedBuffer,
-    header::{RecordedGame, ReplayHeader},
-    recorder::Recorder,
-    replay::Replay,
-};
-use ferrets_simulation::{
-    checksum::CHECKSUM_INTERVAL,
-    command::{PlayerCommand, SelectMode},
-    components::location::LocationComponent,
-    entity_index::EntityIndex,
-    movement_model::MovementModel,
-    session::{GameSession, finish_policy::FinishPolicy},
-    simulation_id::SimulationId,
-    skirmish::Skirmish,
-};
 
 #[test]
 fn recorded_game_replays_to_identical_state() {
@@ -44,7 +49,7 @@ fn recorded_game_replays_to_identical_state() {
         .collect();
     let mut app = playback_app(replay);
 
-    let report = ferrets_bevy::run_playback(app.world_mut());
+    let report = playback::run_playback(app.world_mut());
 
     assert!(report.done, "played every recorded tick");
     assert_eq!(
@@ -56,11 +61,13 @@ fn recorded_game_replays_to_identical_state() {
     // every tick that completed, and a checksum rides every interval-th one.
     assert_eq!(recorded, TICKS - 1, "every played tick was recorded");
     let expected: Vec<u32> = (0..=recorded)
-        .filter(|tick| tick.is_multiple_of(CHECKSUM_INTERVAL))
+        .filter(|tick| tick.is_multiple_of(checksum::CHECKSUM_INTERVAL))
         .collect();
     assert_eq!(
-        checksums, expected,
-        "a checksum every {CHECKSUM_INTERVAL} ticks"
+        checksums,
+        expected,
+        "a checksum every {} ticks",
+        checksum::CHECKSUM_INTERVAL
     );
     assert_ne!(walked, started, "the recorded game moved its units");
     // Every position, not just the checksummed ticks: the recording ends where
@@ -80,8 +87,8 @@ fn replay_reaches_same_state_when_seeked_through() {
     } = record_walking_game(MovementModel::Continuous);
     let mut app = playback_app(replay);
 
-    let seeked = ferrets_bevy::run_until_tick(app.world_mut(), recorded / 2);
-    let report = ferrets_bevy::run_playback(app.world_mut());
+    let seeked = tick::run_until_tick(app.world_mut(), recorded / 2);
+    let report = playback::run_playback(app.world_mut());
 
     assert_eq!(seeked, recorded / 2, "the seek landed on its target");
     assert_eq!(report.tick, recorded + 1, "then played out to the end");
@@ -106,8 +113,8 @@ fn rebuild_replays_under_recorded_movement_model() {
     );
     assert_eq!(cell.replay.header().movement_model, MovementModel::Cell);
 
-    let mut rebuilt = playback::rebuild(cell.replay).expect("the recorded game rebuilds");
-    let report = ferrets_bevy::run_playback(rebuilt.app.world_mut());
+    let mut rebuilt = restage::rebuild(cell.replay).expect("the recorded game rebuilds");
+    let report = playback::run_playback(rebuilt.app.world_mut());
 
     assert_eq!(report.mismatch, None, "rebuilt under the recorded model");
     assert_eq!(positions(rebuilt.app.world_mut()), cell.walked);
@@ -127,7 +134,7 @@ fn skirmish_recording_resolves_its_map_under_recorded_rules() {
         Projection::Orthogonal,
     );
 
-    let resolved = playback::resolve(&header, &registry).expect("the skirmish resolves");
+    let resolved = restage::resolve(&header, &registry).expect("the skirmish resolves");
 
     assert_eq!(resolved.data.name(), skirmish::NAME);
     assert_eq!(resolved.data.projection(), Projection::Orthogonal);
@@ -194,7 +201,7 @@ fn seek_key_records_target_ahead() {
     let recorded = record_walking_game(MovementModel::Continuous);
     let mut app = playback_app(recorded.replay);
     app.world_mut().init_resource::<ButtonInput<KeyCode>>();
-    ferrets_bevy::run_until_tick(app.world_mut(), 10);
+    tick::run_until_tick(app.world_mut(), 10);
 
     press(&mut app, KeyCode::BracketRight);
     app.world_mut()
@@ -203,7 +210,7 @@ fn seek_key_records_target_ahead() {
 
     assert_eq!(
         app.world().resource::<Seek>().0,
-        10 + 10 * NOMINAL_TICK_HZ as u32,
+        10 + 10 * time::NOMINAL_TICK_HZ as u32,
         "ten seconds of recording ahead of the current tick",
     );
 }
@@ -269,7 +276,7 @@ fn record_walking_game(model: MovementModel) -> Recorded {
         Projection::Isometric,
     );
     let recorder = Recorder::new(buffer.clone(), &header).expect("start recording");
-    replay::recorder::install_per_game(app.world_mut(), recorder);
+    recorder::install_per_game(app.world_mut(), recorder);
 
     // Something for the recording to carry: every unit the mission placed walks
     // to one point, so the ticks hold movement, contact and arrival.
@@ -298,10 +305,10 @@ fn record_walking_game(model: MovementModel) -> Recorded {
 
     let started = positions(app.world_mut());
     for _ in 0..TICKS {
-        ferrets_bevy::run_tick(app.world_mut());
+        tick::run_tick(app.world_mut());
     }
     // The recorder writes the ticks that have completed, so flush the last one.
-    ferrets_bevy::record_input(app.world_mut());
+    recorder::record_input(app.world_mut());
 
     let walked = positions(app.world_mut());
     let replay = Replay::read(buffer.bytes().as_slice()).expect("read replay");
@@ -322,6 +329,6 @@ fn playback_app(replay: Replay) -> App {
     app.world_mut()
         .resource_mut::<GameSession>()
         .set_finish_policy(FinishPolicy::Endless);
-    ferrets_bevy::replay::playback::install_per_game(app.world_mut(), replay);
+    playback::install_per_game(app.world_mut(), replay);
     app
 }

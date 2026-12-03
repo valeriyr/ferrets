@@ -2,7 +2,7 @@
 
 use bevy::prelude::*;
 
-use ferrets_content::registry::ContentRegistry;
+use ferrets_bevy::content::registry::ContentRegistry;
 
 /// Loads all demo content into the registry, then validates it. Runs at
 /// startup; a content error is a bug in the content, so it panics.

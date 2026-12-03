@@ -1,9 +1,10 @@
 //! Recording the running game.
 
 use bevy::prelude::*;
+
 use ferrets_replay::{record::TickRecord, recorder::Recorder};
 use ferrets_simulation::{
-    checksum::{self, CHECKSUM_INTERVAL},
+    checksum,
     command::PlayerCommand,
     input::InputFrames,
     session::{GameSession, player_id::PlayerId},
@@ -52,7 +53,7 @@ pub fn record_input(world: &mut World) {
         let dropped = dropped_at(world, tick);
         // The world holds the state after the most-recently-completed tick, so a
         // checksum is only valid for that one.
-        let checksum = (tick == current - 1 && tick.is_multiple_of(CHECKSUM_INTERVAL))
+        let checksum = (tick == current - 1 && tick.is_multiple_of(checksum::CHECKSUM_INTERVAL))
             .then(|| checksum::state_checksum(world));
         let record = TickRecord {
             tick,

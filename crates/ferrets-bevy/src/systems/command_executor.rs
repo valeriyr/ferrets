@@ -1,4 +1,5 @@
 use bevy::prelude::*;
+
 use ferrets_simulation::{game_loop, session::GameSession};
 
 /// Executes the player commands scheduled for the current tick, or blocks the

@@ -1,5 +1,5 @@
-//! ferrets demo — a small 2D RTS that drives the `ferrets-simulation` engine so
-//! its mechanics can be seen and manually tested.
+//! ferrets demo — a small 2D RTS built on `ferrets-bevy` so the engine's
+//! mechanics can be seen and manually tested.
 
 // Bevy system signatures use large query/filter tuples and many params by design.
 #![allow(clippy::type_complexity, clippy::too_many_arguments)]
@@ -7,10 +7,13 @@
 use bevy::prelude::*;
 
 use ferrets_bevy::{
-    GameSet, NetworkPlugin, NominalTimestep, ReplayPlayback, ReplayPlugin, SimulationPlugin,
+    GameSet, SimulationPlugin,
     ai::AiPlugin,
+    netplay::NetworkPlugin,
+    recording::{ReplayPlugin, playback::ReplayPlayback},
+    simulation::session::GameSession,
+    tick::NominalTimestep,
 };
-use ferrets_simulation::session::GameSession;
 
 use crate::states::GameState;
 
@@ -24,9 +27,9 @@ pub mod lobby;
 pub mod map;
 mod menu;
 pub mod minimap;
-pub mod playback;
 pub mod render;
 mod replay;
+pub mod restage;
 pub mod scenario;
 pub mod settings;
 pub mod setup;

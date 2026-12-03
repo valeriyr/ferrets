@@ -1,12 +1,14 @@
 //! The demo story mission: a single human player whose objectives and
 //! win/loss are decided by a Lua scenario script.
 
-use ferrets_geometry::projection::Projection;
-use ferrets_simulation::{
-    movement_model::MovementModel,
-    resources::StartingStock,
-    scenario::{Scenario, ScenarioPlayer},
-    session::player_type::PlayerType,
+use ferrets_bevy::{
+    geometry::projection::Projection,
+    simulation::{
+        movement_model::MovementModel,
+        resources::StartingStock,
+        scenario::{Scenario, ScenarioPlayer},
+        session::player_type::PlayerType,
+    },
 };
 
 use crate::{maps::build_army, ruleset};

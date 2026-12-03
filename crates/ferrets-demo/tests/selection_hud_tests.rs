@@ -4,62 +4,65 @@
 mod utils;
 
 use bevy::{ecs::system::RunSystemOnce, prelude::*};
-use ferrets_bevy::PendingInput;
-use ferrets_content::{
-    coverage::Coverage,
-    entity_buffs::{EntityBuffDef, Lasting},
-    entity_effect::EntityEffect,
-    entity_modifiers::EntityModifiers,
-    entity_stats::EntityStatId,
-    entity_type_def::EntityTypeDef,
-    location::{Occupancy, Solidity},
-    morph::{
-        MorphCancel, MorphCourse, MorphInterrupted, MorphPlacement, MorphReason, MorphTransition,
-        PoolCarry,
+
+use ferrets_bevy::{
+    content::{
+        coverage::Coverage,
+        entity_buffs::{EntityBuffDef, Lasting},
+        entity_effect::EntityEffect,
+        entity_modifiers::EntityModifiers,
+        entity_stats::EntityStatId,
+        entity_type_def::EntityTypeDef,
+        location::{Occupancy, Solidity},
+        morph::{
+            MorphCancel, MorphCourse, MorphInterrupted, MorphPlacement, MorphReason,
+            MorphTransition, PoolCarry,
+        },
+        pool::Pool,
+        pool_def::PoolId,
+        pool_shift::PoolShift,
+        quantity::Quantity,
+        registry::ContentRegistry,
+        requirement::{Bound, Requirement, Threshold},
+        skills::{Casting, EntityCastEffect, Recipient, SkillCaster, SkillDef},
+        stack_rule::StackRule,
+        stats::{EntityModifier, ModifierOp},
+        terrains::Terrains,
     },
-    pool::Pool,
-    pool_def::PoolId,
-    pool_shift::PoolShift,
-    quantity::Quantity,
-    registry::ContentRegistry,
-    requirement::{Bound, Requirement, Threshold},
-    skills::{Casting, EntityCastEffect, Recipient, SkillCaster, SkillDef},
-    stack_rule::StackRule,
-    stats::{EntityModifier, ModifierOp},
-    terrains::Terrains,
+    geometry::cell_size::CellSize,
+    input::PendingInput,
+    math::FixedU64,
+    nav_grid::{layer_mask::LayerMask, terrain_mask::TerrainMask},
+    simulation::{
+        beside::Lean,
+        command::{PlayerCommand, SelectMode, SkillTarget},
+        components::{
+            entity_skills::SkillsComponent,
+            field_source::FieldReach,
+            hidden::Inside,
+            last_hit,
+            order_queue::OrderQueueComponent,
+            rise::{self, RiseAttendance, RiseOrigin, RisingComponent},
+            train::TrainQueueComponent,
+            warp::WarpComponent,
+        },
+        entity_index::EntityIndex,
+        game_loop::{self, buffs::Bearing},
+        movement_model::MovementModel,
+        order::Order,
+        player_research::PlayerResearch,
+        resources::PlayerResources,
+        selection::Selection,
+        session::{GameSession, local_role::LocalRole},
+        simulation_id::SimulationId,
+        spawn, supply,
+        visibility::Sighting,
+    },
 };
 use ferrets_demo::{
     hud::{self, SelectionText, SupplyText},
     input::{self, AimHover, AimVerdict, InputMode, Inspected, Leading, TargetedOrder},
     render::{ObserverPerspective, Sighted},
-};
-use ferrets_geometry::cell_size::CellSize;
-use ferrets_math::FixedU64;
-use ferrets_nav_grid::{layer_mask::LayerMask, terrain_mask::TerrainMask};
-use ferrets_simulation::{
-    beside::Lean,
-    command::{PlayerCommand, SelectMode, SkillTarget},
-    components::{
-        entity_skills::SkillsComponent,
-        field_source::FieldReach,
-        hidden::Inside,
-        last_hit,
-        order_queue::OrderQueueComponent,
-        rise::{self, RiseAttendance, RiseOrigin, RisingComponent},
-        train::TrainQueueComponent,
-        warp::WarpComponent,
-    },
-    entity_index::EntityIndex,
-    game_loop::{self, buffs::Bearing},
-    movement_model::MovementModel,
-    order::Order,
-    player_research::PlayerResearch,
-    resources::PlayerResources,
-    selection::Selection,
-    session::{GameSession, local_role::LocalRole},
-    simulation_id::SimulationId,
-    spawn, supply,
-    visibility::Sighting,
 };
 
 //

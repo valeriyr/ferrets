@@ -5,7 +5,7 @@
 //! invariants require: with no network session installed an intent applies
 //! immediately, through its own `apply_local_*` system; with one, the control
 //! plane turns the same intents into tick-aligned changes every node applies
-//! together ([`net_control`](crate::network::net_control)).
+//! together ([`net_control`](crate::netplay::net_control)).
 
 pub mod pause;
 pub mod speed;

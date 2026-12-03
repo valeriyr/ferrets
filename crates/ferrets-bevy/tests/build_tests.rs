@@ -4,6 +4,8 @@
 mod utils;
 
 use bevy::prelude::*;
+
+use ferrets_bevy::map;
 use ferrets_content::{
     attack::Slain,
     build::BuilderAttendance,
@@ -3166,7 +3168,7 @@ fn solidity_app() -> App {
         let mut grid = NavGrid::new(32, 32, |_| utils::LAND);
         grid.add_flat_layer(utils::GROUND, 1);
         grid.add_flat_layer(utils::AIR, 2);
-        ferrets_bevy::map::install_map(
+        map::install_map(
             app.world_mut(),
             Map::new(
                 "test",

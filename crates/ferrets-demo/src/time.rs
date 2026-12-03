@@ -5,8 +5,7 @@
 //! scales this cadence by the chosen speed and throttles it when a tick, or a
 //! peer, cannot keep up (see `ferrets_bevy::tick`).
 
-use ferrets_math::FixedU64;
-use ferrets_simulation::session::game_speed::GameSpeed;
+use ferrets_bevy::{math::FixedU64, simulation::session::game_speed::GameSpeed};
 
 /// The cadence one tick is computed at when nothing scales it: 20 ticks per
 /// second. The engine never states a rate of its own — it scales this one by the

@@ -7,7 +7,11 @@ mod utils;
 use std::collections::BTreeMap;
 
 use bevy::prelude::*;
-use ferrets_bevy::ai::{AiPlugin, AiRuntimes, game_view, install_ai_runtimes};
+
+use ferrets_bevy::{
+    ai::{self, AiPlugin, AiRuntimes},
+    recording::playback,
+};
 use ferrets_content::{
     entity_stats::EntityStatId,
     entity_type_def::EntityTypeDef,
@@ -25,13 +29,13 @@ use ferrets_script::{
     engine::{ScriptEngine, lua::LuaEngine},
 };
 use ferrets_simulation::{
-    checksum::{self, CHECKSUM_INTERVAL},
+    checksum,
     command::PlayerCommand,
     components::{
         hidden::Inside, order_queue::OrderQueueComponent, resource::ResourceSourceComponent,
     },
     entity_def,
-    input::{InputFrames, PlayerFrame, SYNC_LATENCY},
+    input::{self, InputFrames, PlayerFrame},
     movement_model::MovementModel,
     resources::PlayerResources,
     session::{
@@ -110,9 +114,9 @@ fn ai_commands_land_only_on_staggered_think_ticks() {
     let frames = app
         .world_mut()
         .resource::<InputFrames>()
-        .frames_in_range(SYNC_LATENCY, 11 + SYNC_LATENCY);
+        .frames_in_range(input::SYNC_LATENCY, 11 + input::SYNC_LATENCY);
     for frame in frames {
-        let source_tick = frame.tick - SYNC_LATENCY;
+        let source_tick = frame.tick - input::SYNC_LATENCY;
         let thinks = match frame.player {
             1 => (source_tick + 5).is_multiple_of(4),
             2 => (source_tick + 10).is_multiple_of(4),
@@ -152,7 +156,7 @@ fn blocked_ticks_do_not_rethink() {
     {
         let world = app.world_mut();
         let session = world.resource::<GameSession>();
-        assert_eq!(session.tick(), SYNC_LATENCY);
+        assert_eq!(session.tick(), input::SYNC_LATENCY);
         assert!(session.is_blocked());
         // The counter thought once per tick 0..=2 despite ten re-runs at the
         // blocked tick — its third think (count 3) is what tick 4 carries. A
@@ -169,7 +173,7 @@ fn blocked_ticks_do_not_rethink() {
     }
 
     // Supplying the missing remote frames resumes the loop.
-    for tick in SYNC_LATENCY..=4 {
+    for tick in input::SYNC_LATENCY..=4 {
         app.world_mut()
             .resource_mut::<InputFrames>()
             .push_frame(PlayerFrame::idle(1, tick));
@@ -195,7 +199,7 @@ fn replay_playback_gates_ai_sources_off() {
     ]);
     app.add_plugins(AiPlugin);
     install_ai(&mut app, &[(1, COUNTER)]);
-    ferrets_bevy::replay::playback::install_per_game(app.world_mut(), empty_replay());
+    playback::install_per_game(app.world_mut(), empty_replay());
     utils::start_game(&mut app);
 
     utils::run_steps(&mut app, 1);
@@ -203,8 +207,8 @@ fn replay_playback_gates_ai_sources_off() {
     // Neither the AI nor the unmanned source committed anything past the
     // warmup: playback is the sole frame source.
     let frames = app.world().resource::<InputFrames>();
-    assert!(!frames.has_frame(1, SYNC_LATENCY));
-    assert!(!frames.has_frame(2, SYNC_LATENCY));
+    assert!(!frames.has_frame(1, input::SYNC_LATENCY));
+    assert!(!frames.has_frame(2, input::SYNC_LATENCY));
 }
 
 //
@@ -252,7 +256,7 @@ fn game_view_classifies_and_snapshots_entities() {
     }
     world.resource_mut::<PlayerResources>().add(1, "gold", 120);
 
-    let view = game_view(
+    let view = ai::game_view(
         world,
         1,
         "human",
@@ -338,7 +342,7 @@ fn game_view_names_borne_buffs_in_application_order() {
     utils::apply_buff(app.world_mut(), worker, tough);
     utils::apply_buff(app.world_mut(), worker, swift);
 
-    let view = game_view(
+    let view = ai::game_view(
         app.world(),
         0,
         "human",
@@ -368,7 +372,7 @@ fn game_view_rounds_fractional_supply_use_up() {
     utils::run_ticks(&mut app, 1);
 
     // 1 − 0.5 = 0.5 supply used, read as 1 rather than 0.
-    let view = game_view(
+    let view = ai::game_view(
         app.world(),
         0,
         "human",
@@ -389,7 +393,7 @@ fn passenger_aboard_unseen_holder_of_another_side_is_listed_where_it_boarded() {
         Boarding::Boarded
     );
 
-    let view = game_view(
+    let view = ai::game_view(
         app.world_mut(),
         1,
         "human",
@@ -424,7 +428,7 @@ fn passenger_aboard_sighted_holder_of_another_side_is_listed_inside_it() {
     utils::create_owned(&mut app, "rifleman", 14, 10, 1);
     utils::run_ticks(&mut app, 1);
 
-    let view = game_view(
+    let view = ai::game_view(
         app.world_mut(),
         1,
         "human",
@@ -453,7 +457,7 @@ fn sighted_holder_of_another_side_lists_no_passengers() {
     utils::create_owned(&mut app, "rifleman", 14, 10, 1);
     utils::run_ticks(&mut app, 1);
 
-    let view = game_view(
+    let view = ai::game_view(
         app.world_mut(),
         1,
         "human",
@@ -498,7 +502,7 @@ fn worker_inside_own_walking_job_is_listed_inside_it() {
     );
     utils::run_ticks(&mut app, 8);
 
-    let view = game_view(
+    let view = ai::game_view(
         app.world_mut(),
         0,
         "human",
@@ -542,7 +546,7 @@ fn rider_of_holder_inside_unseen_job_is_listed_inside_holder() {
     // The hauler works inside a seam nobody of the brain's sights: it is
     // listed where it went in, (9, 5), not at the seam; its rider, inside the
     // hauler the brain sides with, is listed inside the hauler.
-    let view = game_view(
+    let view = ai::game_view(
         app.world_mut(),
         0,
         "human",
@@ -592,7 +596,7 @@ fn carrier_waiting_beside_removed_source_is_listed_where_source_stood() {
     // The seam is gone; the digger waiting beside it is listed where its
     // return last searched, the seam's own cell (9, 5), not where it went in,
     // (8, 5).
-    let view = game_view(
+    let view = ai::game_view(
         app.world_mut(),
         0,
         "human",
@@ -633,7 +637,7 @@ fn worker_waiting_beside_dying_site_is_untracked() {
     let site = utils::single_owned_of_type(app.world_mut(), "depot", 0);
     spawn::destroy_entity(app.world_mut(), site);
 
-    let view = game_view(
+    let view = ai::game_view(
         app.world_mut(),
         0,
         "human",
@@ -681,7 +685,7 @@ fn continuous_mover_is_listed_by_its_body() {
     );
     let (_, bodied_id) = utils::create_owned(&mut app, "bodied", 10, 10, 0);
 
-    let view = game_view(
+    let view = ai::game_view(
         app.world_mut(),
         0,
         "human",
@@ -776,7 +780,7 @@ fn install_ai(app: &mut App, scripts: &[(PlayerId, &str)]) {
             LuaEngine.load_ai(script, &content).expect("load ai"),
         );
     }
-    install_ai_runtimes(app.world_mut(), AiRuntimes(runtimes));
+    ai::install_ai_runtimes(app.world_mut(), AiRuntimes(runtimes));
 }
 
 /// One full AI-vs-AI session, sampling the state checksum at every interval.
@@ -819,7 +823,7 @@ fn run_ai_session() -> Vec<u64> {
         if world
             .resource::<GameSession>()
             .tick()
-            .is_multiple_of(CHECKSUM_INTERVAL)
+            .is_multiple_of(checksum::CHECKSUM_INTERVAL)
         {
             checksums.push(checksum::state_checksum(world));
         }

@@ -1,10 +1,11 @@
 //! Watching a recording back.
 
 use bevy::prelude::*;
+
 use ferrets_replay::{header::ReplayHeader, replay::Replay};
 use ferrets_simulation::{
     checksum,
-    input::{InputFrames, PlayerFrame, SYNC_LATENCY},
+    input::{self, InputFrames, PlayerFrame},
     session::GameSession,
 };
 
@@ -159,7 +160,7 @@ pub fn supply_replay_input(
         }
     }
 
-    let target = now + SYNC_LATENCY;
+    let target = now + input::SYNC_LATENCY;
     // Only ticks the recording covers may be sourced. Past its end `inputs_at`
     // answers "no commands", which is indistinguishable from a tick where every
     // player was idle — sourcing it would fabricate input the recording never

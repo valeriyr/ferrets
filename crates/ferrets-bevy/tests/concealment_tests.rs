@@ -5,7 +5,8 @@
 mod utils;
 
 use bevy::prelude::*;
-use ferrets_bevy::{ai::game_view, map};
+
+use ferrets_bevy::{ai, map};
 use ferrets_content::{
     area::Area,
     attack::{AttackDef, Delivery, Slain, Weapon},
@@ -160,7 +161,7 @@ fn owner_and_ally_always_see_own_concealed_unit() {
 
     assert_eq!(utils::sighting_of(&app, 0, shade), Sighting::Seen);
     assert_eq!(utils::sighting_of(&app, 1, shade), Sighting::Seen);
-    let view = game_view(
+    let view = ai::game_view(
         app.world(),
         0,
         "test",
@@ -180,7 +181,7 @@ fn filtered_brain_receives_glimpse_positions_only() {
     utils::create_owned(&mut app, "shade", 5, 8, 1);
     utils::run_ticks(&mut app, utils::APPLY);
 
-    let filtered = game_view(
+    let filtered = ai::game_view(
         app.world(),
         0,
         "test",
@@ -199,7 +200,7 @@ fn filtered_brain_receives_glimpse_positions_only() {
 
     // Omniscience lifts the fog and nothing else: the cloak still needs
     // detection, so the shade is glimpsed, not named.
-    let omniscient = game_view(
+    let omniscient = ai::game_view(
         app.world(),
         0,
         "test",
@@ -213,7 +214,7 @@ fn filtered_brain_receives_glimpse_positions_only() {
     );
 
     // Detection everywhere names it, fog or no fog.
-    let piercing = game_view(
+    let piercing = ai::game_view(
         app.world(),
         0,
         "test",
@@ -617,7 +618,7 @@ fn glimpse_carries_whole_footprint_not_one_cell() {
     utils::create_owned(&mut app, "crypt", 7, 7, 1);
     utils::run_ticks(&mut app, utils::APPLY);
 
-    let view = game_view(
+    let view = ai::game_view(
         app.world(),
         0,
         "test",

@@ -45,34 +45,39 @@ use std::{
 };
 
 use bevy::prelude::*;
-use ferrets_content::{pool_def::PoolId, registry::ContentRegistry};
-use ferrets_demo::playback;
-use ferrets_geometry::{cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize};
-use ferrets_math::{
-    FixedI64,
-    facing::{self, Facing},
-    fixed_uvec2::FixedUVec2,
-    fixed_vec2::FixedVec2,
-};
-use ferrets_replay::replay::Replay;
-use ferrets_simulation::{
-    components::{
-        concealed::ConcealedComponent, entity_buffs::BuffsComponent,
-        entity_info::EntityInfoComponent, hidden::HiddenComponent, location::LocationComponent,
-        movement::MoveComponent, order_queue::OrderQueueComponent, owner::OwnerComponent,
-        pools::PoolsComponent, resource::ResourceCarrierComponent, stance::StanceComponent,
+
+use ferrets_bevy::{
+    content::{pool_def::PoolId, registry::ContentRegistry},
+    geometry::{cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize},
+    math::{
+        FixedI64,
+        facing::{self, Facing},
+        fixed_uvec2::FixedUVec2,
+        fixed_vec2::FixedVec2,
     },
-    entity_def,
-    entity_index::EntityIndex,
-    fields::{self, FieldGrid},
-    game_loop::visibility,
-    map::Map,
-    resources::PlayerResources,
-    selection::Selection,
-    session::{GameSession, player_id::PlayerId},
-    simulation_id::SimulationId,
-    visibility::VisibilityGrid,
+    recording::playback::ReplayPlayback,
+    replay::replay::Replay,
+    simulation::{
+        components::{
+            concealed::ConcealedComponent, entity_buffs::BuffsComponent,
+            entity_info::EntityInfoComponent, hidden::HiddenComponent, location::LocationComponent,
+            movement::MoveComponent, order_queue::OrderQueueComponent, owner::OwnerComponent,
+            pools::PoolsComponent, resource::ResourceCarrierComponent, stance::StanceComponent,
+        },
+        entity_def,
+        entity_index::EntityIndex,
+        fields::{self, FieldGrid},
+        game_loop::visibility,
+        map::Map,
+        resources::PlayerResources,
+        selection::Selection,
+        session::{GameSession, player_id::PlayerId},
+        simulation_id::SimulationId,
+        visibility::VisibilityGrid,
+    },
+    tick,
 };
+use ferrets_demo::restage;
 
 /// One sampled tick of one entity's life.
 struct Sample {
@@ -119,7 +124,7 @@ fn replay_forensics() {
             }
         }
     }
-    let mut rebuilt = playback::rebuild(replay).expect("the replay's game rebuilds");
+    let mut rebuilt = restage::rebuild(replay).expect("the replay's game rebuilds");
     let last = rebuilt.last_tick.expect("the recording holds ticks");
     let app = &mut rebuilt.app;
     println!(
@@ -182,7 +187,7 @@ fn replay_forensics() {
     let mut tracks: BTreeMap<SimulationId, (String, Vec<Sample>)> = BTreeMap::new();
     for _ in 0..last + 10 {
         let tick_started = Instant::now();
-        ferrets_bevy::run_tick(app.world_mut());
+        tick::run_tick(app.world_mut());
         let tick_took = tick_started.elapsed();
         if let Some((ticks, recomputes)) = &mut visibility_times {
             let world = app.world_mut();
@@ -502,7 +507,7 @@ fn replay_forensics() {
         }
     }
 
-    let playback = app.world().resource::<ferrets_bevy::ReplayPlayback>();
+    let playback = app.world().resource::<ReplayPlayback>();
     println!(
         "playback done: {}, checksum mismatch: {:?}",
         playback.is_done(),

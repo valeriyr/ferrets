@@ -3,9 +3,15 @@
 use std::time::Duration;
 
 use bevy::{app::FixedMain, ecs::entity::EntityNotSpawnedError, prelude::*};
+
 use ferrets_bevy::{
-    GameSet, NetworkPlugin, NominalTimestep, PendingInput, SimulationPlugin, TickPacing, map,
-    replay,
+    GameSet, SimulationPlugin,
+    ai::AiPlugin,
+    input::PendingInput,
+    map,
+    netplay::{self, NetworkPlugin},
+    recording::recorder,
+    tick::{NominalTimestep, TickPacing},
 };
 use ferrets_content::{
     annex::{AloneConduct, AnnexClaim, AnnexLife, AnnexWork},
@@ -61,7 +67,6 @@ use ferrets_content::{
 use ferrets_geometry::{
     cell_pos::CellPos, cell_size::CellSize, location::Location, projection::Projection,
 };
-
 use ferrets_math::{
     FixedI64, FixedU64, facing::Facing, fixed_uvec2::FixedUVec2, fixed_vec2::FixedVec2,
 };
@@ -384,7 +389,7 @@ pub fn set_tick_cost(app: &mut App, exec_millis: FixedU64) {
 pub fn record_into(app: &mut App, header: &ReplayHeader) -> SharedBuffer {
     let buffer = SharedBuffer::default();
     let recorder = Recorder::new(buffer.clone(), header).expect("start recording");
-    replay::recorder::install_per_game(app.world_mut(), recorder);
+    recorder::install_per_game(app.world_mut(), recorder);
     buffer
 }
 
@@ -6067,8 +6072,8 @@ pub fn net_app_with_slots(
     app.add_plugins(NetworkPlugin);
     // Supplies idle frames for AI slots with no installed runtime, as in a
     // real game; a no-op for the all-human rosters.
-    app.add_plugins(ferrets_bevy::ai::AiPlugin);
-    ferrets_bevy::install_network_session(app.world_mut(), net);
+    app.add_plugins(AiPlugin);
+    netplay::install_network_session(app.world_mut(), net);
 
     {
         let mut registry = app.world_mut().resource_mut::<ContentRegistry>();

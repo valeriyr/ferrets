@@ -2,38 +2,41 @@
 
 use bevy::{prelude::*, window::PrimaryWindow};
 
-use ferrets_bevy::{PendingInput, TickPacing};
-use ferrets_content::registry::ContentRegistry;
-use ferrets_demo_content::maps;
-use ferrets_geometry::{
-    cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize, projection::Projection,
-    shape::Shape,
-};
-use ferrets_math::{FixedU64, fixed_uvec2::FixedUVec2};
-use ferrets_nav_grid::{layer_id::LayerId, layer_mask::LayerMask, slope::Slope};
-use ferrets_physics::body::{Bearing, Precedence, Rank};
-use ferrets_simulation::{
-    command::{PlayerCommand, SkillTarget},
-    components::{
-        dying::RemainsComponent, entity_info::EntityInfoComponent, location::LocationComponent,
-        movement::MoveComponent, order_queue::OrderQueueComponent, patrol::PatrolComponent,
+use ferrets_bevy::{
+    content::registry::ContentRegistry,
+    geometry::{
+        cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize, projection::Projection,
+        shape::Shape,
     },
-    entity_def,
-    entity_index::EntityIndex,
-    form::Form,
-    grid_mark::Plane,
-    map::Map,
-    movement_model::MovementModel,
-    order::{AttackTarget, BuildTask, MoveGoal, Order},
-    selection::Selection,
-    session::GameSession,
-    visibility::VisibilityGrid,
+    input::PendingInput,
+    math::{FixedU64, fixed_uvec2::FixedUVec2},
+    nav_grid::{layer_id::LayerId, layer_mask::LayerMask, slope::Slope},
+    physics::body::{Bearing, Precedence, Rank},
+    simulation::{
+        command::{PlayerCommand, SkillTarget},
+        components::{
+            dying::RemainsComponent, entity_info::EntityInfoComponent, location::LocationComponent,
+            movement::MoveComponent, order_queue::OrderQueueComponent, patrol::PatrolComponent,
+        },
+        entity_def,
+        entity_index::EntityIndex,
+        form::Form,
+        grid_mark::Plane,
+        map::Map,
+        movement_model::MovementModel,
+        order::{AttackTarget, BuildTask, MoveGoal, Order},
+        selection::Selection,
+        session::GameSession,
+        visibility::VisibilityGrid,
+    },
+    tick::TickPacing,
 };
+use ferrets_demo_content::maps;
 
 use crate::{
     hud,
     input::{self, Clicked, InputMode},
-    render::{self, CELL_PX, FogReveal, Smoothing},
+    render::{self, FogReveal, Smoothing},
     sound::Muted,
     states::InGameUi,
     time,
@@ -342,13 +345,16 @@ pub fn draw_grid(world: &World, mut draw: Gizmos) {
             }
         }
     }
-    let (width_px, height_px) = (width as f32 * CELL_PX, height as f32 * CELL_PX);
+    let (width_px, height_px) = (
+        width as f32 * render::CELL_PX,
+        height as f32 * render::CELL_PX,
+    );
     for x in 0..=width {
-        let x_px = x as f32 * CELL_PX;
+        let x_px = x as f32 * render::CELL_PX;
         draw.line_2d(Vec2::new(x_px, 0.0), Vec2::new(x_px, -height_px), line);
     }
     for y in 0..=height {
-        let y_px = -(y as f32) * CELL_PX;
+        let y_px = -(y as f32) * render::CELL_PX;
         draw.line_2d(Vec2::new(0.0, y_px), Vec2::new(width_px, y_px), line);
     }
 }
@@ -422,7 +428,7 @@ pub fn draw_bodies(world: &World, mut draw: Gizmos) {
             Shape::Circle { middle, radius } => {
                 draw.circle_2d(
                     render::world_point(middle).truncate(),
-                    radius.to_num::<f32>() * CELL_PX,
+                    radius.to_num::<f32>() * render::CELL_PX,
                     shape,
                 );
             }
@@ -430,14 +436,14 @@ pub fn draw_bodies(world: &World, mut draw: Gizmos) {
         for cell in outline.cells {
             draw.rect_2d(
                 Isometry2d::from_translation(render::cell_point(cell).truncate()),
-                Vec2::splat(CELL_PX * 0.8),
+                Vec2::splat(render::CELL_PX * 0.8),
                 CELLS,
             );
         }
         for cell in outline.claim {
             draw.rect_2d(
                 Isometry2d::from_translation(render::cell_point(cell).truncate()),
-                Vec2::splat(CELL_PX),
+                Vec2::splat(render::CELL_PX),
                 CLAIM,
             );
         }
@@ -490,12 +496,20 @@ pub fn draw_hierarchy(
     // Cluster borders.
     let size = hierarchy.cluster_size();
     for x in (size..map.width()).step_by(size as usize) {
-        let xp = x as f32 * CELL_PX;
-        gizmos.line_2d(Vec2::new(xp, 0.0), Vec2::new(xp, -h * CELL_PX), CLUSTER);
+        let xp = x as f32 * render::CELL_PX;
+        gizmos.line_2d(
+            Vec2::new(xp, 0.0),
+            Vec2::new(xp, -h * render::CELL_PX),
+            CLUSTER,
+        );
     }
     for y in (size..map.height()).step_by(size as usize) {
-        let yp = -(y as f32) * CELL_PX;
-        gizmos.line_2d(Vec2::new(0.0, yp), Vec2::new(w * CELL_PX, yp), CLUSTER);
+        let yp = -(y as f32) * render::CELL_PX;
+        gizmos.line_2d(
+            Vec2::new(0.0, yp),
+            Vec2::new(w * render::CELL_PX, yp),
+            CLUSTER,
+        );
     }
 
     // Entrances of every mover shape the hierarchy serves. A wide mover has its
@@ -508,7 +522,7 @@ pub fn draw_hierarchy(
                 cell_middle(transition.b),
                 ENTRANCE,
             );
-            gizmos.circle_2d(cell_middle(transition.a), CELL_PX * 0.15, ENTRANCE);
+            gizmos.circle_2d(cell_middle(transition.a), render::CELL_PX * 0.15, ENTRANCE);
         }
     }
 
@@ -530,7 +544,7 @@ pub fn draw_hierarchy(
         for crossing in movement.corridor.iter().rev() {
             let to = cell_middle(crossing.from);
             gizmos.line_2d(from, to, CORRIDOR);
-            gizmos.circle_2d(to, CELL_PX * 0.2, CORRIDOR);
+            gizmos.circle_2d(to, render::CELL_PX * 0.2, CORRIDOR);
             from = cell_middle(crossing.to);
         }
     }
@@ -684,7 +698,7 @@ pub fn draw_orders(
                     let size = (high - low).abs();
                     gizmos.rect_2d(Isometry2d::from_translation(middle), size, color);
                     if *range > 0 {
-                        let reach = *range as f32 * CELL_PX;
+                        let reach = *range as f32 * render::CELL_PX;
                         let grown = size + Vec2::splat(2.0 * reach);
                         let corner = match map.projection() {
                             Projection::Isometric => 0.0,
@@ -703,8 +717,8 @@ pub fn draw_orders(
                     let end = point(*target);
                     let home = point(patrol.map_or(location.position, |p| p.home));
                     gizmos.line_2d(home, end, COMBAT);
-                    gizmos.circle_2d(end, CELL_PX * 0.25, COMBAT);
-                    gizmos.circle_2d(home, CELL_PX * 0.25, COMBAT);
+                    gizmos.circle_2d(end, render::CELL_PX * 0.25, COMBAT);
+                    gizmos.circle_2d(home, render::CELL_PX * 0.25, COMBAT);
                 }
                 order @ (Order::Move {
                     goal: MoveGoal::Position(_),
@@ -727,7 +741,7 @@ pub fn draw_orders(
                     match end_of(order) {
                         OrderLine::To { end, color } => {
                             gizmos.line_2d(start, end, color);
-                            gizmos.circle_2d(end, CELL_PX * 0.25, color);
+                            gizmos.circle_2d(end, render::CELL_PX * 0.25, color);
                         }
                         // A vanished target leaves nothing to point at.
                         OrderLine::Lineless | OrderLine::Unseen => {}
@@ -766,11 +780,14 @@ fn reserved_on(world: &World, entity: Entity, layer: LayerId) -> impl Iterator<I
 /// Outlines `cell` in the color of ground held ahead.
 fn outline_cell(gizmos: &mut Gizmos, cell: CellPos) {
     const RESERVED: Color = Color::srgba(1.0, 0.65, 0.0, 0.9);
-    let left = cell.x as f32 * CELL_PX;
-    let top = -(cell.y as f32) * CELL_PX;
+    let left = cell.x as f32 * render::CELL_PX;
+    let top = -(cell.y as f32) * render::CELL_PX;
     gizmos.rect_2d(
-        Isometry2d::from_translation(Vec2::new(left + CELL_PX / 2.0, top - CELL_PX / 2.0)),
-        Vec2::splat(CELL_PX - 2.0),
+        Isometry2d::from_translation(Vec2::new(
+            left + render::CELL_PX / 2.0,
+            top - render::CELL_PX / 2.0,
+        )),
+        Vec2::splat(render::CELL_PX - 2.0),
         RESERVED,
     );
 }
@@ -779,12 +796,12 @@ fn outline_cell(gizmos: &mut Gizmos, cell: CellPos) {
 fn fill_cell(gizmos: &mut Gizmos, x: u32, y: u32) {
     const STEP_PX: f32 = 4.0;
     let fill = Color::srgba(1.0, 0.2, 0.2, 0.35);
-    let left = x as f32 * CELL_PX;
-    let right = left + CELL_PX;
-    let top = -(y as f32) * CELL_PX;
+    let left = x as f32 * render::CELL_PX;
+    let right = left + render::CELL_PX;
+    let top = -(y as f32) * render::CELL_PX;
 
     let mut offset = STEP_PX / 2.0;
-    while offset < CELL_PX {
+    while offset < render::CELL_PX {
         let yp = top - offset;
         gizmos.line_2d(Vec2::new(left, yp), Vec2::new(right, yp), fill);
         offset += STEP_PX;
@@ -836,7 +853,7 @@ fn cursor_cell(
     cameras: &Query<(&Camera, &GlobalTransform), With<Camera2d>>,
 ) -> Option<(u32, u32)> {
     let world = cursor_world(windows, cameras)?;
-    let (x, y) = (world.x / CELL_PX, -world.y / CELL_PX);
+    let (x, y) = (world.x / render::CELL_PX, -world.y / render::CELL_PX);
     (x >= 0.0 && y >= 0.0).then_some((x as u32, y as u32))
 }
 

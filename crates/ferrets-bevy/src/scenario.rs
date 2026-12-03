@@ -11,6 +11,7 @@
 //! start; without it the check stands down and the game is unaffected.
 
 use bevy::prelude::*;
+
 use ferrets_script::scenario::{ObjectiveStatus, ScenarioRuntime};
 use ferrets_simulation::{
     resources::PlayerResources, scenario::Scenario, session::player_id::PlayerId,

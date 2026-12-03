@@ -1,16 +1,18 @@
 //! The demo's live map: a skirmish opens its map under the live map's rules.
 
-use ferrets_demo::map;
-use ferrets_demo_content::{maps::skirmish, ruleset};
-use ferrets_geometry::projection::Projection;
-use ferrets_simulation::{
-    map::Map,
-    movement_model::MovementModel,
-    session::{
-        GameSession, ai_hosting::AiHosting, authority::Authority, drop_policy::DropPolicy,
-        finish_policy::FinishPolicy, local_role::LocalRole,
+use ferrets_bevy::{
+    geometry::projection::Projection,
+    simulation::{
+        map::Map,
+        movement_model::MovementModel,
+        session::{
+            GameSession, ai_hosting::AiHosting, authority::Authority, drop_policy::DropPolicy,
+            finish_policy::FinishPolicy, local_role::LocalRole,
+        },
     },
 };
+use ferrets_demo::map;
+use ferrets_demo_content::{maps::skirmish, ruleset};
 
 #[test]
 fn opened_skirmish_map_follows_live_map_rules() {

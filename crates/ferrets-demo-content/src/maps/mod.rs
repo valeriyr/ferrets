@@ -4,11 +4,13 @@
 pub mod build_army;
 pub mod skirmish;
 
-use ferrets_geometry::projection::Projection;
-use ferrets_simulation::{
-    map_data::{MapData, Placement},
-    movement_model::MovementModel,
-    session::player_id::PlayerId,
+use ferrets_bevy::{
+    geometry::projection::Projection,
+    simulation::{
+        map_data::{MapData, Placement},
+        movement_model::MovementModel,
+        session::player_id::PlayerId,
+    },
 };
 
 /// The demo's navigation layers, by content name.

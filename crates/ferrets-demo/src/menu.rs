@@ -1,7 +1,8 @@
 //! Main menu: choose a local game, host a network game, or join one.
 
 use bevy::prelude::*;
-use ferrets_simulation::movement_model::MovementModel;
+
+use ferrets_bevy::simulation::movement_model::MovementModel;
 
 use crate::{
     replay::WatchReplayRequested,

@@ -2,35 +2,38 @@
 
 use bevy::{app::FixedMain, ecs::system::RunSystemOnce, prelude::*};
 
-use ferrets_bevy::{PendingInput, SimulationPlugin};
-use ferrets_content::registry::ContentRegistry;
+use ferrets_bevy::{
+    SimulationPlugin,
+    content::registry::ContentRegistry,
+    geometry::{cell_pos::CellPos, projection::Projection},
+    input::PendingInput,
+    math::{FixedU64, fixed_uvec2::FixedUVec2},
+    simulation::{
+        command::{PlayerCommand, SelectMode},
+        components::{
+            field_source::FieldReach,
+            location::LocationComponent,
+            rise::{RiseAttendance, RiseOrigin},
+        },
+        entity_def,
+        input::{InputFrames, PlayerFrame},
+        map::Map,
+        map_data::MapData,
+        movement_model::MovementModel,
+        session::{
+            GameSession, ai_hosting::AiHosting, authority::Authority, drop_policy::DropPolicy,
+            finish_policy::FinishPolicy, local_role::LocalRole, player_id::PlayerId,
+            player_slot::PlayerSlot, player_type::PlayerType,
+        },
+        simulation_id::SimulationId,
+        spawn::{self, Arrival, At},
+    },
+};
 use ferrets_demo::{minimap, render, scenario, view};
 use ferrets_demo_content::{
     maps::{self, skirmish},
     ruleset,
     scenarios::build_army,
-};
-use ferrets_geometry::{cell_pos::CellPos, projection::Projection};
-use ferrets_math::{FixedU64, fixed_uvec2::FixedUVec2};
-use ferrets_simulation::{
-    command::{PlayerCommand, SelectMode},
-    components::{
-        field_source::FieldReach,
-        location::LocationComponent,
-        rise::{RiseAttendance, RiseOrigin},
-    },
-    entity_def,
-    input::{InputFrames, PlayerFrame},
-    map::Map,
-    map_data::MapData,
-    movement_model::MovementModel,
-    session::{
-        GameSession, ai_hosting::AiHosting, authority::Authority, drop_policy::DropPolicy,
-        finish_policy::FinishPolicy, local_role::LocalRole, player_id::PlayerId,
-        player_slot::PlayerSlot, player_type::PlayerType,
-    },
-    simulation_id::SimulationId,
-    spawn::{self, Arrival, At},
 };
 
 /// Creates an entity of `type_name` anchored at `anchor` for `owner`, its
@@ -185,11 +188,7 @@ pub fn push_command(app: &mut App, command: PlayerCommand) {
 }
 
 /// Selects `id` for the local player with the given mode.
-pub fn select(
-    app: &mut App,
-    id: ferrets_simulation::simulation_id::SimulationId,
-    mode: SelectMode,
-) {
+pub fn select(app: &mut App, id: SimulationId, mode: SelectMode) {
     push_command(app, PlayerCommand::SelectById { id, mode });
 }
 

@@ -1,6 +1,7 @@
 //! The pause request.
 
 use bevy::prelude::*;
+
 use ferrets_simulation::session::GameSession;
 
 /// The local player's pending pause/resume request (`Some(paused)`), set by the
@@ -11,7 +12,7 @@ pub struct PauseIntent(pub Option<bool>);
 
 /// Applies the local player's pause request straight to the session — the path
 /// for a game with no network control plane to route it through (gated off
-/// while [`NetworkActive`](crate::network::NetworkActive), where the control
+/// while [`NetworkActive`](crate::netplay::NetworkActive), where the control
 /// plane consumes the same intent instead). The game only ever states intent;
 /// which mechanism applies it — and the invariants that ride on the choice —
 /// stay the engine's.

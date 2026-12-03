@@ -1,11 +1,13 @@
 //! The demo's fortress brain loads against the demo content.
 
-use ferrets_demo_content::brains;
-use ferrets_script::{
-    ai::view::content::ContentView,
-    engine::{ScriptEngine, lua::LuaEngine},
+use ferrets_bevy::{
+    script::{
+        ai::view::content::ContentView,
+        engine::{ScriptEngine, lua::LuaEngine},
+    },
+    simulation::movement_model::MovementModel,
 };
-use ferrets_simulation::movement_model::MovementModel;
+use ferrets_demo_content::brains;
 
 #[test]
 fn fortress_brain_loads() {

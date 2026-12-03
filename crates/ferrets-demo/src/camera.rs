@@ -1,9 +1,10 @@
 //! 2D camera: spawn, arrow-key pan, and scroll-wheel zoom.
 
 use bevy::{input::mouse::AccumulatedMouseScroll, prelude::*};
-use ferrets_simulation::{map::Map, session::GameSession};
 
-use crate::{render::CELL_PX, sound};
+use ferrets_bevy::simulation::{map::Map, session::GameSession};
+
+use crate::{render, sound};
 
 const PAN_SPEED: f32 = 700.0;
 /// Closest and furthest orthographic zoom (smaller = more zoomed in).
@@ -15,8 +16,8 @@ const MAX_ZOOM: f32 = 2.0;
 /// The camera moves in world space whatever its look, so the bounds are the
 /// map's own rectangle.
 pub fn clamp_to_map(translation: Vec3, map: &Map) -> Vec3 {
-    let max_x = map.width() as f32 * CELL_PX;
-    let min_y = -(map.height() as f32 * CELL_PX);
+    let max_x = map.width() as f32 * render::CELL_PX;
+    let min_y = -(map.height() as f32 * render::CELL_PX);
     Vec3::new(
         translation.x.clamp(0.0, max_x),
         translation.y.clamp(min_y, 0.0),
@@ -56,8 +57,8 @@ pub fn frame_local_player(
     let Ok(mut transform) = camera.single_mut() else {
         return;
     };
-    transform.translation.x = x * CELL_PX;
-    transform.translation.y = -y * CELL_PX;
+    transform.translation.x = x * render::CELL_PX;
+    transform.translation.y = -y * render::CELL_PX;
 }
 
 /// Pans the camera with the arrow keys and zooms with the scroll wheel, keeping the

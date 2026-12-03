@@ -5,19 +5,21 @@
 
 mod utils;
 
-use ferrets_demo_content::scenarios::{self, build_army};
-use ferrets_geometry::{
-    cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize, projection::Projection,
-};
-use ferrets_script::{
-    ai::view::{
-        content::ContentView,
-        game::{EntityView, GameView, Whereabouts},
+use ferrets_bevy::{
+    geometry::{
+        cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize, projection::Projection,
     },
-    engine::{ScriptEngine, lua::LuaEngine},
-    scenario::{Outcome, ScenarioRuntime},
+    script::{
+        ai::view::{
+            content::ContentView,
+            game::{EntityView, GameView, Whereabouts},
+        },
+        engine::{ScriptEngine, lua::LuaEngine},
+        scenario::{Outcome, ScenarioRuntime},
+    },
+    simulation::movement_model::MovementModel,
 };
-use ferrets_simulation::movement_model::MovementModel;
+use ferrets_demo_content::scenarios::{self, build_army};
 
 #[test]
 fn mission_wins_with_camp_and_three_archers() {
