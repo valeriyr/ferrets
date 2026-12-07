@@ -56,7 +56,11 @@ fn fold(
     statistics: &mut Statistics,
 ) {
     match event {
-        SimulationEvent::EntitySpawned { entity, cause } => {
+        SimulationEvent::EntitySpawned {
+            entity,
+            owner,
+            cause,
+        } => {
             // Only what a player finished counts as production: a map placement
             // or a sandbox conjuring was not their doing, what a death handed
             // on nobody made, and a founded site or a unit warped in is
@@ -82,11 +86,18 @@ fn fold(
             let Some(spawned) = world.resource::<EntityIndex>().any(*entity) else {
                 return;
             };
-            if let Some(player) = entity_def::owner(world, spawned) {
-                statistics.record_produced(player, entity_def::type_id(world, spawned));
+            // Credited to whose it was as it came out: a hand-over later in
+            // the tick does not take the production with it.
+            if let Some(player) = owner {
+                statistics.record_produced(*player, entity_def::type_id(world, spawned));
             }
         }
-        SimulationEvent::EntityRisen { entity, origin, .. } => {
+        SimulationEvent::EntityRisen {
+            entity,
+            owner,
+            origin,
+            ..
+        } => {
             // A summon rising is the cast's doing, as one arriving standing is.
             match origin {
                 RiseOrigin::Founded { .. } | RiseOrigin::Warped { .. } => {}
@@ -95,8 +106,9 @@ fn fold(
             let Some(finished) = world.resource::<EntityIndex>().any(*entity) else {
                 return;
             };
-            if let Some(player) = entity_def::owner(world, finished) {
-                statistics.record_produced(player, entity_def::type_id(world, finished));
+            // Credited to whose it was as it rose, as a trained one is.
+            if let Some(player) = owner {
+                statistics.record_produced(*player, entity_def::type_id(world, finished));
             }
         }
         SimulationEvent::EntityDied {
@@ -131,18 +143,18 @@ fn fold(
         }
         SimulationEvent::DamageLanded {
             target_owner,
-            attacker_owner,
+            source,
             amount,
             ..
         } => {
             if let Some(player) = target_owner {
                 statistics.record_damage_taken(*player, *amount);
             }
-            if let Some(player) = attacker_owner {
+            if let Some(player) = source.side {
                 // Damage to your own or an ally's is taken but never dealt.
                 let session = world.resource::<GameSession>();
-                if !session.relation(Some(*player), *target_owner).is_friendly() {
-                    statistics.record_damage_dealt(*player, *amount);
+                if !session.relation(Some(player), *target_owner).is_friendly() {
+                    statistics.record_damage_dealt(player, *amount);
                 }
             }
         }
@@ -201,13 +213,13 @@ fn fold(
             }
         }
         // Going off the map and back is not a thing a tally counts: the entity
-        // was already counted when it was made. A capture makes nothing and
-        // unmakes nothing either — the same building stands where it stood,
-        // under another flag.
+        // was already counted when it was made. An owner change makes nothing
+        // and unmakes nothing either — the same building stands where it
+        // stood, under another flag.
         SimulationEvent::EntityHidden { .. }
         | SimulationEvent::EntityRelocated { .. }
         | SimulationEvent::EntityRevealed { .. }
-        | SimulationEvent::EntityCaptured { .. }
+        | SimulationEvent::EntityOwnerChanged { .. }
         // Remains were never anyone's to lose, so spending them is nothing to
         // tally either.
         | SimulationEvent::RemainsSpent { .. } => {}
@@ -231,8 +243,8 @@ fn fire_behind(mut cause: DeathCause, deaths: &BTreeMap<SimulationId, DeathCause
             }
             // A passenger lost with its holder is lost to whoever took the
             // holder down, and no loss with a holder removed unannounced; one
-            // barred at its holder's capture and destroyed by its fate is a
-            // loss nobody is credited with.
+            // barred at its holder's owner change and destroyed by its fate is
+            // a loss nobody is credited with.
             DeathCause::PassengerLost { holder } => match deaths.get(&holder) {
                 Some(holder_cause) => cause = *holder_cause,
                 None => return None,

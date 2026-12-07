@@ -40,6 +40,7 @@ use ferrets_geometry::{cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSi
 use ferrets_math::{FixedU64, fixed_urect::FixedURect, fixed_uvec2::FixedUVec2};
 use ferrets_nav_grid::layer_mask::LayerMask;
 use ferrets_simulation::{
+    beside::Lean,
     brood,
     command::{PlayerCommand, SelectMode, SkillTarget},
     components::{
@@ -59,16 +60,19 @@ use ferrets_simulation::{
     events::{DeathCause, SimulationEvent, SpawnCause},
     game_loop::{
         cast::{self, Aiming, CastRefusal},
+        damage,
         orders::{self, Refusal},
     },
     impacts::{FiredFrom, Following, PendingImpact, PendingImpacts},
     map::Map,
     movement_model::MovementModel,
     order::{AttackTarget, BuildTask, MoveGoal, Order},
+    owner_change,
     session::{GameSession, player_slot::PlayerSlot, player_type::PlayerType},
     simulation_id::SimulationId,
     spawn::{self, Boarding},
     statistics::Statistics,
+    strike::{Source, Strike},
     supply,
 };
 
@@ -276,6 +280,7 @@ fn broodlings_take_breeder_owner_and_announce_bred() {
     assert!(app.world().resource::<utils::Announced>().0.contains(
         &SimulationEvent::EntitySpawned {
             entity: grub_id,
+            owner: Some(0),
             cause: SpawnCause::Bred { by: hatch_id },
         }
     ));
@@ -2282,15 +2287,20 @@ fn shot_following_broodling_hidden_by_same_batch_is_lost_with_it() {
     // that piglet and finds it gone off the map mid-batch.
     let tick = app.world().resource::<GameSession>().tick();
     let shot = |target: SimulationId, damage: u32| PendingImpact {
-        attacker: pelter_id,
-        attacker_type: pelter_type,
-        fired_from: FiredFrom::Body,
+        strike: Strike {
+            source: Source {
+                entity: pelter_id,
+                side: Some(0),
+            },
+            attacker_type: pelter_type,
+            fired_from: FiredFrom::Body,
+            damage: FixedU64::from_num(damage),
+            blast: None,
+        },
         projectile: stone,
         target: Following::Target(target),
         origin: utils::pos(2, 2),
         impact: utils::pos(11, 11),
-        damage: FixedU64::from_num(damage),
-        blast: None,
         emitted_on_tick: tick,
         lands_on_tick: tick,
     };
@@ -2437,6 +2447,176 @@ fn brood_set_down_by_interim_form_stays_off_ground_change_reserved() {
         );
     }
     assert_eq!(alive_of_type(&mut app, "piglet").len(), 2);
+}
+
+//
+// ─── Changing hands ──────────────────────────────────────────────────────────
+//
+
+#[test]
+fn breeder_changing_hands_takes_its_brood_along() {
+    let mut app = two_player_brood_app();
+    let hatch = utils::place(&mut app, "hatch", 10, 10, 0);
+    let hatch_id = entity_def::simulation_id(app.world(), hatch);
+    utils::run_ticks(&mut app, 20);
+    let held = broodlings_of(&app, hatch);
+    // A grub every 10 ticks.
+    assert_eq!(held.len(), 2);
+
+    owner_change::hand_over(app.world_mut(), hatch, 1, hatch_id, Lean::Nothing);
+
+    assert_eq!(broodlings_of(&app, hatch), held);
+    for grub in alive_of_type(&mut app, "grub") {
+        assert_eq!(entity_def::owner(app.world(), grub), Some(1));
+        assert!(entity_def::attached(app.world(), grub), "still seated");
+        assert_eq!(
+            app.world().get::<BredComponent>(grub).map(|bred| bred.by),
+            Some(hatch_id)
+        );
+    }
+}
+
+#[test]
+fn breeder_changing_hands_drops_its_broodlings_orders() {
+    let mut app = two_player_brood_app();
+    let hatch = utils::place(&mut app, "hatch", 10, 10, 0);
+    let hatch_id = entity_def::simulation_id(app.world(), hatch);
+    utils::run_ticks(&mut app, 10);
+    let grub = alive_of_type(&mut app, "grub")[0];
+    order_morph(&mut app, grub, "worker");
+
+    owner_change::hand_over(app.world_mut(), hatch, 1, hatch_id, Lean::Nothing);
+
+    let queue = app.world().get::<OrderQueueComponent>(grub).unwrap();
+    assert_eq!(queue.0.len(), 0, "the old owner's change of form goes");
+    assert_eq!(entity_def::owner(app.world(), grub), Some(1));
+}
+
+#[test]
+fn broodling_changing_hands_alone_perishes_as_its_breeder_orphans_do() {
+    let mut app = two_player_brood_app();
+    utils::record_announcements(&mut app);
+    let hatch = utils::place(&mut app, "hatch", 10, 10, 0);
+    let hatch_id = entity_def::simulation_id(app.world(), hatch);
+    utils::run_ticks(&mut app, 10);
+    let grub = alive_of_type(&mut app, "grub")[0];
+    let grub_id = entity_def::simulation_id(app.world(), grub);
+
+    owner_change::hand_over(app.world_mut(), grub, 1, hatch_id, Lean::Nothing);
+    utils::run_ticks(&mut app, 1);
+
+    assert!(broodlings_of(&app, hatch).is_empty());
+    assert!(!utils::alive(&app, grub_id));
+    assert!(
+        app.world()
+            .resource::<utils::Announced>()
+            .0
+            .iter()
+            .any(|event| matches!(
+                event,
+                SimulationEvent::EntityDied { entity, cause: DeathCause::Orphaned { of }, .. }
+                    if *entity == grub_id && *of == hatch_id
+            )),
+        "the hatch's grubs perish without it"
+    );
+}
+
+#[test]
+fn dying_breeder_never_changes_hands_nor_cuts_its_ties() {
+    let mut app = two_player_brood_app();
+    utils::grant_gold(&mut app, 10);
+    let hatch = utils::place(&mut app, "hatch", 10, 10, 0);
+    let hatch_id = entity_def::simulation_id(app.world(), hatch);
+    utils::run_ticks(&mut app, 10);
+    let grub = alive_of_type(&mut app, "grub")[0];
+    order_morph(&mut app, grub, "worker");
+    utils::run_ticks(&mut app, 1);
+    assert_eq!(type_name_of(&app, grub), "egg");
+    let source = utils::source_of(&app, hatch_id);
+    damage::apply(
+        app.world_mut(),
+        source,
+        hatch,
+        FixedU64::from_num(1000),
+        Slain::Nothing,
+    );
+
+    owner_change::hand_over(app.world_mut(), hatch, 1, hatch_id, Lean::Nothing);
+
+    // Struck down first, the hatch is not handed over, and its egg, off the
+    // count, keeps its tie to it.
+    assert_eq!(entity_def::owner(app.world(), hatch), Some(0));
+    assert!(entity_def::dying(app.world(), hatch));
+    assert_eq!(
+        app.world().get::<BredComponent>(grub).map(|bred| bred.by),
+        Some(hatch_id)
+    );
+}
+
+#[test]
+fn lingering_broodling_changing_hands_alone_stands_free_of_its_breeder() {
+    let mut app = two_player_brood_app();
+    let pen = utils::place(&mut app, "linger_pen", 10, 10, 0);
+    let pen_id = entity_def::simulation_id(app.world(), pen);
+    utils::run_ticks(&mut app, 10);
+    let piglet = alive_of_type(&mut app, "piglet")[0];
+
+    owner_change::hand_over(app.world_mut(), piglet, 1, pen_id, Lean::Nothing);
+
+    assert_eq!(entity_def::owner(app.world(), piglet), Some(1));
+    assert!(broodlings_of(&app, pen).is_empty());
+    assert!(app.world().get::<BredComponent>(piglet).is_none());
+    assert!(!entity_def::attached(app.world(), piglet), "set down");
+    assert!(!entity_def::hidden(app.world(), piglet));
+    // Its berth sits beside the pen's footprint, on (10, 13): set down there,
+    // it holds that cell.
+    let cell = utils::cell(10, 13);
+    assert_eq!(utils::anchor_of(app.world(), piglet), cell);
+    let map = app.world().resource::<Map>();
+    assert!(map.nav_grid().is_statically_occupied(utils::GROUND, cell));
+}
+
+#[test]
+fn changing_broodling_left_behind_by_its_breeder_loses_its_tie() {
+    let mut app = two_player_brood_app();
+    utils::grant_gold(&mut app, 10);
+    let hatch = utils::place(&mut app, "hatch", 10, 10, 0);
+    let hatch_id = entity_def::simulation_id(app.world(), hatch);
+    utils::run_ticks(&mut app, 10);
+    let grub = alive_of_type(&mut app, "grub")[0];
+    order_morph(&mut app, grub, "worker");
+    utils::run_ticks(&mut app, 1);
+    assert_eq!(type_name_of(&app, grub), "egg");
+    assert!(broodlings_of(&app, hatch).is_empty(), "off the count");
+
+    owner_change::hand_over(app.world_mut(), hatch, 1, hatch_id, Lean::Nothing);
+
+    assert_eq!(entity_def::owner(app.world(), grub), Some(0));
+    assert!(app.world().get::<BredComponent>(grub).is_none());
+}
+
+#[test]
+fn changing_broodling_changing_hands_alone_loses_its_tie() {
+    let mut app = two_player_brood_app();
+    utils::grant_gold(&mut app, 10);
+    let hatch = utils::place(&mut app, "hatch", 10, 10, 0);
+    let hatch_id = entity_def::simulation_id(app.world(), hatch);
+    utils::run_ticks(&mut app, 10);
+    let grub = alive_of_type(&mut app, "grub")[0];
+    let grub_id = entity_def::simulation_id(app.world(), grub);
+    order_morph(&mut app, grub, "worker");
+    utils::run_ticks(&mut app, 1);
+    assert_eq!(type_name_of(&app, grub), "egg");
+    assert!(broodlings_of(&app, hatch).is_empty(), "off the count");
+
+    owner_change::hand_over(app.world_mut(), grub, 1, hatch_id, Lean::Nothing);
+
+    assert_eq!(entity_def::owner(app.world(), grub), Some(1));
+    assert!(app.world().get::<BredComponent>(grub).is_none());
+    assert!(
+        utils::alive(&app, grub_id),
+        "off the count, it is no orphan"
+    );
 }
 
 //
@@ -2781,4 +2961,15 @@ fn register_lair(registry: &mut ContentRegistry) {
     registry.register(footprint("lair_shell", CellSize::new(3, 3)));
     registry.register(footprint("great_lair", CellSize::new(4, 4)));
     registry.validate();
+}
+
+/// The brood suite's app seated with two players, 0 and 1.
+fn two_player_brood_app() -> App {
+    utils::brood_app_for(
+        vec![
+            PlayerSlot::occupied(0, PlayerType::Human, None, None),
+            PlayerSlot::occupied(1, PlayerType::Human, None, None),
+        ],
+        MovementModel::Cell,
+    )
 }

@@ -1942,11 +1942,11 @@ fn parse_reach(table: &Table, registry: &ContentRegistry) -> crate::Result<Reach
 }
 
 /// Reads an entity cast's effect: exactly one of `apply_buff`, `remove_buff`,
-/// `damage`, `heal`, `field`, `watch`, `summon`, `relocate`, each naming its
-/// aim — `on` for who a buff, damage or heal lands on, `at` for where a field,
-/// watch or summon acts, the journey's own aims for a relocation. Buff names
-/// resolve in the entity-buff registry, field names in the field registry, and
-/// a summoned type in the entity registry.
+/// `damage`, `heal`, `field`, `watch`, `summon`, `relocate`, `change_owner`,
+/// each naming its aim — `on` for who a buff, damage, heal or owner change
+/// lands on, `at` for where a field, watch or summon acts, the journey's own
+/// aims for a relocation. Buff names resolve in the entity-buff registry, field
+/// names in the field registry, and a summoned type in the entity registry.
 fn parse_entity_effect(
     table: &Table,
     registry: &ContentRegistry,
@@ -2026,9 +2026,17 @@ fn parse_entity_effect(
             )?),
             landing: content::landing(&required::<String>(&relocate, "landing")?)?,
         })
+    } else if let Some(change) = optional::<Table>(table, "change_owner")? {
+        let (whom, reach) = parse_standing_aim(&required::<Value>(&change, "on")?, registry)?;
+        Ok(EntityCastEffect::ChangeOwner {
+            whom,
+            reach,
+            scope: content::owner_change_scope(&required::<String>(&change, "scope")?)?,
+            supply: content::supply_cap(&required::<String>(&change, "supply")?)?,
+        })
     } else {
         Err(ScriptError::ContentError(
-            "skill effect must be one of apply_buff, remove_buff, damage, heal, field, watch, summon, or relocate"
+            "skill effect must be one of apply_buff, remove_buff, damage, heal, field, watch, summon, relocate, or change_owner"
                 .to_string(),
         ))
     }

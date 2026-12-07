@@ -53,8 +53,8 @@ use ferrets_content::{
     resource::{Banking, DepletionPolicy, HarvestData},
     rise::{RisePool, RisePoolInitial},
     skills::{
-        Casting, EntityCastEffect, PaymentPoint, PlayerCastEffect, Recipient, SkillCaster,
-        SkillDef, SkillId,
+        Casting, EntityCastEffect, OwnerChangeScope, PaymentPoint, PlayerCastEffect, Reach,
+        Recipient, SkillCaster, SkillDef, SkillId, SupplyCap, Whom,
     },
     splash::{SplashDef, SplashShape},
     stack_rule::StackRule,
@@ -123,6 +123,7 @@ use ferrets_simulation::{
     skirmish::Skirmish,
     spawn::{self, Arrival, At},
     statistics::Statistics,
+    strike::{self, Source},
     visibility::{self, Senses, Sighting},
 };
 
@@ -779,7 +780,7 @@ pub fn cell_crowd_app() -> App {
 /// instant committed change into the 10-hp `husk` paid in blood, and a timed
 /// change into the poolless `wisp` (which changes back);
 /// plus a `shrine` (2×2 building) that unroots into the same-size `golem`
-/// mover. One human player, session started.
+/// mover, both costing 1 supply. One human player, session started.
 pub fn morph_app(model: MovementModel) -> App {
     morph_app_for(
         vec![PlayerSlot::occupied(0, PlayerType::Human, None, None)],
@@ -1077,6 +1078,7 @@ pub fn morph_app_for(slots: Vec<PlayerSlot>, model: MovementModel) -> App {
                 .with_pool(Pool::health(100))
                 .with_dying(2, [])
                 .with_tags(["building"])
+                .with_stat(EntityStatId::SUPPLY_COST, FixedU64::ONE)
                 // Trains the whelp, and its unrooted form does not: the one
                 // role whose live state is pre-paid, so what happens to the
                 // queue across the change is a contract worth pinning.
@@ -1113,6 +1115,7 @@ pub fn morph_app_for(slots: Vec<PlayerSlot>, model: MovementModel) -> App {
                 )
                 .with_pool(Pool::health(50))
                 .with_dying(2, [])
+                .with_stat(EntityStatId::SUPPLY_COST, FixedU64::ONE)
                 .with_morphs([MorphTransition::new(
                     "shrine",
                     MorphCourse::direct(MorphInterrupted::Reverts),
@@ -1149,7 +1152,7 @@ pub fn morph_app_for(slots: Vec<PlayerSlot>, model: MovementModel) -> App {
 
 /// The brood group every breeder of [`brood_app`] offers: five points along
 /// the row just below a 3×3 footprint, seating `slots` at once.
-fn brood_berths(slots: usize) -> [(&'static str, BerthGroup); 1] {
+pub fn brood_berths(slots: usize) -> [(&'static str, BerthGroup); 1] {
     [(
         "brood",
         BerthGroup::new(
@@ -3728,6 +3731,34 @@ pub fn annex_app() -> App {
                 .with_train_time(4)
                 .with_requires([Requirement::Annexed("lookout".to_string())]),
         );
+        // A rooted mesmerist that takes any enemy entity it sees, wherever it
+        // stands, for 50 energy.
+        let mesmerism = registry.register_skill(
+            "mesmerism",
+            SkillDef {
+                cooldown: 1,
+                caster: SkillCaster::Entity {
+                    costs: vec![Cost::Energy(FixedU64::from_num(50))],
+                    casting: Casting::Instant,
+                    effect: EntityCastEffect::ChangeOwner {
+                        whom: Whom {
+                            relations: Relation::Enemy.into(),
+                            kinds: Kinds::Any,
+                        },
+                        reach: Reach::Wherever,
+                        scope: OwnerChangeScope::Target,
+                        supply: SupplyCap::Uncapped,
+                    },
+                },
+                requires: Vec::new(),
+            },
+        );
+        registry.register(
+            building("mesmerist")
+                .with_pool(Pool::energy(100))
+                .with_sight_range(12)
+                .with_skills([mesmerism]),
+        );
     }
     app.world_mut().resource::<ContentRegistry>().validate();
     start_game(&mut app);
@@ -4504,6 +4535,18 @@ pub fn produced(app: &App, entity_type: EntityTypeId) -> u32 {
 /// Whether the entity `id` is alive: neither dying nor gone.
 pub fn alive(app: &App, id: SimulationId) -> bool {
     app.world().resource::<EntityIndex>().alive(id).is_some()
+}
+
+/// A hit's source for the entity `id`, dealt for whoever owns it now, a dying
+/// one included; for nobody once it is gone or nobody's.
+pub fn source_of(app: &App, id: SimulationId) -> Source {
+    match app.world().resource::<EntityIndex>().any(id) {
+        Some(entity) => strike::source_of(app.world(), entity),
+        None => Source {
+            entity: id,
+            side: None,
+        },
+    }
 }
 
 /// The work put into the rising `entity`, or `None` once it has risen.

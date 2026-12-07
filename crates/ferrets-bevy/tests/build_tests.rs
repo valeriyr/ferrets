@@ -51,6 +51,7 @@ use ferrets_simulation::{
     map::Map,
     movement_model::MovementModel,
     order::{AttackTarget, BuildTask, MoveGoal, Order},
+    owner_change,
     resources::PlayerResources,
     session::{GameSession, player_id::PlayerId, player_slot::PlayerSlot, player_type::PlayerType},
     simulation_id::SimulationId,
@@ -1703,7 +1704,7 @@ fn site_changing_hands_under_its_builder_is_left_halted_to_its_new_side() {
     assert_eq!(rising_progress(app.world_mut()), 2);
 
     let site = depot(app.world_mut());
-    spawn::change_owner(app.world_mut(), site, 1, mason_id, Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), site, 1, mason_id, Lean::Nothing);
     utils::run_ticks(&mut app, 1);
 
     assert!(utils::order_queue_is_empty(app.world_mut(), mason));
@@ -1732,7 +1733,7 @@ fn hidden_worker_leaves_site_changing_hands_halted() {
     assert!(entity_def::hidden(app.world(), worker));
 
     let site = depot(app.world_mut());
-    spawn::change_owner(app.world_mut(), site, 1, worker_id, Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), site, 1, worker_id, Lean::Nothing);
     utils::run_ticks(&mut app, 1);
 
     assert!(!entity_def::hidden(app.world(), worker));
@@ -1765,7 +1766,7 @@ fn crew_of_two_leaves_site_changing_hands_halted_with_its_work() {
     assert_eq!(rising_progress(app.world_mut()), 4);
 
     let site = depot(app.world_mut());
-    spawn::change_owner(app.world_mut(), site, 1, first_id, Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), site, 1, first_id, Lean::Nothing);
     utils::run_ticks(&mut app, 1);
 
     assert!(utils::order_queue_is_empty(app.world_mut(), first));
@@ -1778,10 +1779,10 @@ fn crew_of_two_leaves_site_changing_hands_halted_with_its_work() {
 }
 
 #[test]
-fn consumed_builder_is_captured_with_its_site_and_finishes_it() {
+fn consumed_builder_changes_owner_with_its_site_and_finishes_it() {
     // The larva works the depot hidden from the twelfth tick, at no progress
     // yet; the site is handed to player 1, and the larva goes with it, still
-    // inside and on its order, each announced as captured. The depot rises
+    // inside and on its order, each announced as changing owner. The depot rises
     // in six ticks of work, one a tick: five after five ticks, risen for
     // player 1 on the sixth, consuming the larva.
     let mut app = recording_orders_app();
@@ -1793,13 +1794,13 @@ fn consumed_builder_is_captured_with_its_site_and_finishes_it() {
 
     let site = depot(app.world_mut());
     let site_id = entity_def::simulation_id(app.world(), site);
-    spawn::change_owner(app.world_mut(), site, 1, larva_id, Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), site, 1, larva_id, Lean::Nothing);
     assert_eq!(entity_def::owner(app.world(), larva), Some(1));
     assert!(entity_def::hidden(app.world(), larva));
 
     utils::run_ticks(&mut app, 5);
     assert_eq!(
-        captures(&app),
+        owner_changes(&app),
         vec![(site_id, Some(0), 1), (larva_id, Some(0), 1)]
     );
     assert_eq!(rising_progress(app.world_mut()), 5);
@@ -1811,7 +1812,7 @@ fn consumed_builder_is_captured_with_its_site_and_finishes_it() {
 }
 
 #[test]
-fn captors_cancel_sets_consumed_builder_down_as_its_own() {
+fn new_owners_cancel_sets_consumed_builder_down_as_its_own() {
     // The larva's site is handed to player 1 with the larva inside; player 1
     // calls the site off, and the larva comes back onto the map as player 1's.
     let mut app = utils::orders_app();
@@ -1821,7 +1822,7 @@ fn captors_cancel_sets_consumed_builder_down_as_its_own() {
     utils::run_ticks(&mut app, 12);
     let site = depot(app.world_mut());
     let site_id = entity_def::simulation_id(app.world(), site);
-    spawn::change_owner(app.world_mut(), site, 1, larva_id, Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), site, 1, larva_id, Lean::Nothing);
 
     // Player 1's cancel, carried on this tick's frame: three ticks see the
     // site gone and the larva set down, the fewest that do.
@@ -1842,7 +1843,7 @@ fn captors_cancel_sets_consumed_builder_down_as_its_own() {
 }
 
 #[test]
-fn consumed_builder_captured_with_its_site_keeps_only_its_build() {
+fn consumed_builder_changing_owner_with_its_site_keeps_only_its_build() {
     // Player 0 queues a move behind the larva's build; handed to player 1
     // with the site, the larva keeps only the build, and once player 1 calls
     // the site off it stays where it is set down rather than walk on player
@@ -1867,7 +1868,7 @@ fn consumed_builder_captured_with_its_site_keeps_only_its_build() {
     let site = depot(app.world_mut());
     let site_id = entity_def::simulation_id(app.world(), site);
 
-    spawn::change_owner(app.world_mut(), site, 1, larva_id, Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), site, 1, larva_id, Lean::Nothing);
     assert!(matches!(
         entity_def::orders(app.world(), larva).as_slice(),
         [Order::Build { .. }]
@@ -1889,7 +1890,7 @@ fn consumed_builder_captured_with_its_site_keeps_only_its_build() {
 }
 
 #[test]
-fn consumed_builder_dying_inside_captured_site_takes_it_down() {
+fn consumed_builder_dying_inside_site_that_changed_owner_takes_it_down() {
     // The larva is struck dead inside its depot on the tick the site is
     // handed to player 1, so it is not handed over with it; its death ends
     // its build, and the site it was to become comes down with it, whatever
@@ -1902,14 +1903,15 @@ fn consumed_builder_dying_inside_captured_site_takes_it_down() {
     let site = depot(app.world_mut());
     let site_id = entity_def::simulation_id(app.world(), site);
 
+    let source = utils::source_of(&app, site_id);
     damage::apply(
         app.world_mut(),
-        site_id,
+        source,
         larva,
         FixedU64::from_num(1000),
         Slain::Nothing,
     );
-    spawn::change_owner(app.world_mut(), site, 1, larva_id, Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), site, 1, larva_id, Lean::Nothing);
     assert_eq!(entity_def::owner(app.world(), larva), Some(0));
     utils::run_ticks(&mut app, 1);
 
@@ -1931,7 +1933,7 @@ fn consumed_builder_dying_inside_captured_site_takes_it_down() {
 }
 
 #[test]
-fn consumed_holder_captured_with_its_site_sets_down_passengers_captor_bars() {
+fn consumed_holder_changing_owner_with_its_site_sets_down_passengers_new_owner_bars() {
     // The ferrying larva carries player 0's rider into the depot it becomes;
     // handed to player 1 with the site, it boards its owner's side only, so
     // the rider is set down beside where the larva went in.
@@ -1944,7 +1946,7 @@ fn consumed_holder_captured_with_its_site_sets_down_passengers_captor_bars() {
     assert!(entity_def::hidden(app.world(), larva));
 
     let site = depot(app.world_mut());
-    spawn::change_owner(app.world_mut(), site, 1, larva_id, Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), site, 1, larva_id, Lean::Nothing);
 
     assert_eq!(entity_def::owner(app.world(), larva), Some(1));
     assert_eq!(utils::passengers_of(app.world(), larva), []);
@@ -1956,9 +1958,9 @@ fn consumed_holder_captured_with_its_site_sets_down_passengers_captor_bars() {
 }
 
 #[test]
-fn consumed_holder_captured_with_its_site_loses_passengers_captor_bars() {
+fn consumed_holder_changing_owner_with_its_site_loses_passengers_new_owner_bars() {
     // The devouring larva's fate for a passenger its hold no longer admits is
-    // death, as the capture of any holder would have it.
+    // death, as the owner change of any holder would have it.
     let mut app = carrying_larvae_app();
     let (larva, larva_id) = utils::create_owned(&mut app, "devouring_larva", 5, 5, 0);
     let (_, rider_id) = carried_rider(&mut app, larva, larva_id);
@@ -1968,7 +1970,7 @@ fn consumed_holder_captured_with_its_site_loses_passengers_captor_bars() {
     assert!(entity_def::hidden(app.world(), larva));
 
     let site = depot(app.world_mut());
-    spawn::change_owner(app.world_mut(), site, 1, larva_id, Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), site, 1, larva_id, Lean::Nothing);
     utils::run_ticks(&mut app, 1);
 
     assert_eq!(utils::passengers_of(app.world(), larva), []);
@@ -1990,7 +1992,7 @@ fn hidden_worker_canceled_on_site_changing_hands_leaves_it_halted() {
     order_depot(&mut app, worker_id);
     utils::run_ticks(&mut app, 12);
     let site = depot(app.world_mut());
-    spawn::change_owner(app.world_mut(), site, 1, worker_id, Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), site, 1, worker_id, Lean::Nothing);
     utils::force_cancel_orders(app.world_mut(), worker);
 
     utils::run_ticks(&mut app, 1);
@@ -2277,12 +2279,12 @@ fn cancel_build_tears_down_site_and_refunds_it() {
 }
 
 #[test]
-fn canceled_captured_site_refunds_its_payer() {
+fn canceled_site_that_changed_owner_refunds_its_payer() {
     let mut app = utils::orders_app();
     // Player 1's depot, rising, handed to player 0, who calls it off.
     let (depot, depot_id) =
         utils::create_rising(&mut app, "depot", 10, 10, 1, RiseAttendance::Halted);
-    spawn::change_owner(app.world_mut(), depot, 0, depot_id, Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), depot, 0, depot_id, Lean::Nothing);
     utils::push_command(&mut app, PlayerCommand::CancelBuild { site: depot_id });
     utils::run_ticks(&mut app, utils::APPLY);
 
@@ -3372,15 +3374,15 @@ fn deaths(app: &App) -> Vec<(SimulationId, DeathCause)> {
         .collect()
 }
 
-/// Every capture announced so far, as the subject, the side it was taken
+/// Every owner change announced so far, as the subject, the side it was taken
 /// from and the side it went to.
-fn captures(app: &App) -> Vec<(SimulationId, Option<PlayerId>, PlayerId)> {
+fn owner_changes(app: &App) -> Vec<(SimulationId, Option<PlayerId>, PlayerId)> {
     app.world()
         .resource::<utils::Announced>()
         .0
         .iter()
         .filter_map(|event| match event {
-            SimulationEvent::EntityCaptured {
+            SimulationEvent::EntityOwnerChanged {
                 entity, from, to, ..
             } => Some((*entity, *from, *to)),
             _ => None,

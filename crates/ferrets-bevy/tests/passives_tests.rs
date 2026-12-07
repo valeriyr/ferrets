@@ -109,9 +109,10 @@ fn burn_runs_pool_dry_as_decay_with_no_kill_credited() {
 
     // A rival's hit takes it under the line; the fire does the rest. 97 down
     // to 3, then 2 a tick: 1 after the first tick, empty after the second.
+    let source = utils::source_of(&app, killer);
     game_loop::damage::apply(
         app.world_mut(),
-        killer,
+        source,
         shed,
         FixedU64::from_num(97),
         Slain::Remains,
@@ -488,9 +489,10 @@ fn change_of_form_keeps_last_hit() {
 
     // Hit a tick before the oak lands: the oak still counts the hit, so ten
     // ticks unhurt are not met on its landing tick.
+    let source = utils::source_of(&app, rival);
     game_loop::damage::apply(
         app.world_mut(),
-        rival,
+        source,
         sapling,
         FixedU64::from_num(1),
         Slain::Remains,

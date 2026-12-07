@@ -53,9 +53,9 @@ use ferrets_content::{
     sight_block::SightBlock,
     skills::{
         AimParty, Away, CasterParty, Casting, Count, EntityCastEffect, EntityCastTarget, FromAimTo,
-        FromCasterTo, GatherSight, Gathering, Journey, PaymentPoint, PlayerCastEffect, Reach,
-        Recipient, Refund, Shortfall, SkillCaster, SkillDef, Spot, SummonArrival, SummonAt,
-        SummonPlacement, Whom,
+        FromCasterTo, GatherSight, Gathering, Journey, OwnerChangeScope, PaymentPoint,
+        PlayerCastEffect, Reach, Recipient, Refund, Shortfall, SkillCaster, SkillDef, Spot,
+        SummonArrival, SummonAt, SummonPlacement, SupplyCap, Whom,
     },
     splash::{SplashDef, SplashShape},
     stack_rule::StackRule,
@@ -6670,6 +6670,118 @@ fn relocate_landing_of_unknown_word_errors() {
         matches!(&error, ScriptError::ContentError(m) if m.contains("landing must be 'anywhere', 'explored', or 'sighted', found 'lit'")),
         "unexpected error: {error:?}"
     );
+}
+
+//
+// ─── Change owner ─────────────────────────────────────────────────────────────
+
+#[test]
+fn change_owner_reads_aim_scope_and_supply() {
+    let source = r#"
+        define_layer("ground", { level = 1 })
+        local LAND = define_terrain("land")
+        define_domain("ground", { layer = 1, terrains = "any" })
+        define_tag("biological")
+        define_skill("domination", {
+            cooldown = 1,
+            caster = "entity",
+            effect = { change_owner = {
+                on = { kind = { "enemy", "neutral" }, only = { tags = { "biological" } }, range = 7 },
+                scope = "target_with_passengers",
+                supply = "uncapped",
+            } },
+        })
+        define_skill("conversion", {
+            cooldown = 1,
+            caster = "entity",
+            effect = { change_owner = { on = "ally", scope = "target", supply = "capped" } },
+        })
+    "#;
+    let registry = content::load(&engine(), source).expect("content loads");
+    assert_eq!(
+        entity_effect(&registry, "domination"),
+        EntityCastEffect::ChangeOwner {
+            whom: Whom {
+                relations: Relations::from(Relation::Enemy) | Relation::Neutral,
+                kinds: Kinds::only([Kind::Tag("biological".to_string())]),
+            },
+            reach: Reach::Within(Area::Around(Quantity::from(7))),
+            scope: OwnerChangeScope::TargetWithPassengers,
+            supply: SupplyCap::Uncapped,
+        }
+    );
+    assert_eq!(
+        entity_effect(&registry, "conversion"),
+        EntityCastEffect::ChangeOwner {
+            whom: Whom {
+                relations: Relation::Ally.into(),
+                kinds: Kinds::Any,
+            },
+            reach: Reach::Wherever,
+            scope: OwnerChangeScope::Target,
+            supply: SupplyCap::Capped,
+        }
+    );
+}
+
+#[test]
+fn change_owner_on_caster_errors() {
+    let error =
+        skill_error(r#"{ change_owner = { on = "caster", scope = "target", supply = "capped" } }"#);
+    assert!(
+        matches!(&error, ScriptError::ContentError(m) if m.contains("aim at something standing must be 'own', 'ally', 'enemy', 'neutral', or a list of relation names, found 'caster'")),
+        "unexpected error: {error:?}"
+    );
+}
+
+#[test]
+fn change_owner_on_ground_errors() {
+    let error =
+        skill_error(r#"{ change_owner = { on = "ground", scope = "target", supply = "capped" } }"#);
+    assert!(
+        matches!(&error, ScriptError::ContentError(m) if m.contains("aim at something standing must be 'own', 'ally', 'enemy', 'neutral', or a list of relation names, found 'ground'")),
+        "unexpected error: {error:?}"
+    );
+}
+
+#[test]
+fn change_owner_of_unknown_scope_errors() {
+    let error =
+        skill_error(r#"{ change_owner = { on = "enemy", scope = "whole", supply = "capped" } }"#);
+    assert!(
+        matches!(&error, ScriptError::ContentError(m) if m.contains("owner change scope must be 'target' or 'target_with_passengers', found 'whole'")),
+        "unexpected error: {error:?}"
+    );
+}
+
+#[test]
+fn change_owner_of_unknown_supply_errors() {
+    let error =
+        skill_error(r#"{ change_owner = { on = "enemy", scope = "target", supply = "loose" } }"#);
+    assert!(
+        matches!(&error, ScriptError::ContentError(m) if m.contains("supply cap must be 'uncapped' or 'capped', found 'loose'")),
+        "unexpected error: {error:?}"
+    );
+}
+
+#[test]
+fn change_owner_requires_scope_and_supply() {
+    for (missing, effect) in [
+        (
+            "scope",
+            r#"{ change_owner = { on = "enemy", supply = "capped" } }"#,
+        ),
+        (
+            "supply",
+            r#"{ change_owner = { on = "enemy", scope = "target" } }"#,
+        ),
+    ] {
+        let error = skill_error(effect);
+        assert!(
+            error.to_string().contains(&format!("'{missing}'")),
+            "the error must name the missing '{missing}' field, got: {error}"
+        );
+    }
 }
 
 //

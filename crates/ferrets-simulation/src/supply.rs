@@ -64,47 +64,99 @@ pub fn displayed(world: &World, player: PlayerId) -> DisplayedSupply {
 }
 
 /// Whether `player`'s supply admits one more instance of `def`.
-///
-/// A def without a supply cost is always admitted — even over a cap, which is a
-/// soft state that only holds back things that would occupy more supply.
 pub fn allows(world: &World, player: PlayerId, def: &EntityTypeDef) -> bool {
-    let Some(cost) = def.base_stat(EntityStatId::SUPPLY_COST) else {
-        return true;
-    };
-    let (provided, used) = totals(world, player);
-    used.saturating_add(cost) <= provided
+    allows_all(world, player, def, 1)
 }
 
 /// Whether `player`'s supply admits `count` more instances of `def` at once.
 ///
 /// A cast that calls up several units answers for all of them together: half a
-/// summon is not a summon.
-pub fn allows_all(world: &World, player: PlayerId, def: &EntityTypeDef, count: usize) -> bool {
-    let Some(cost) = def.base_stat(EntityStatId::SUPPLY_COST) else {
-        return true;
-    };
-    let (provided, used) = totals(world, player);
-    used.saturating_add(cost.saturating_mul(FixedU64::from_num(count as u32))) <= provided
+/// summon is not a summon. What they will provide is not counted.
+pub fn allows_all(world: &World, player: PlayerId, def: &EntityTypeDef, count: u32) -> bool {
+    let cost = def.base_stat(EntityStatId::SUPPLY_COST).unwrap_or_default();
+    admits(
+        world,
+        player,
+        Demand {
+            adds: cost.saturating_mul(FixedU64::from_num(count)),
+            frees: FixedU64::ZERO,
+            provides: FixedU64::ZERO,
+        },
+    )
+}
+
+/// Whether `player`'s supply admits taking `entities` over from whoever
+/// holds them, all at once: what they hold and what they provide count as its
+/// own entities' do. Their training queues are not counted.
+pub fn allows_taking(
+    world: &World,
+    player: PlayerId,
+    entities: impl IntoIterator<Item = Entity>,
+) -> bool {
+    let taken = entities
+        .into_iter()
+        .fold(Contribution::NOTHING, |sum, entity| {
+            sum.plus(contribution(world, entity))
+        });
+    admits(
+        world,
+        player,
+        Demand {
+            adds: taken.holds,
+            frees: FixedU64::ZERO,
+            provides: taken.provided,
+        },
+    )
 }
 
 /// Whether `player`'s supply admits `entity` becoming an instance of `into`:
-/// what the new form costs over the form the entity now holds must fit the
-/// headroom. A change that costs no more is always admitted.
+/// it frees what it holds now and holds what the new form costs; what the new
+/// form provides is not counted.
 pub fn allows_change(
     world: &World,
     player: PlayerId,
     entity: Entity,
     into: &EntityTypeDef,
 ) -> bool {
-    let after = into
-        .base_stat(EntityStatId::SUPPLY_COST)
-        .unwrap_or_default();
-    let now = holding_cost(world, entity);
-    if after <= now {
+    admits(
+        world,
+        player,
+        Demand {
+            adds: into
+                .base_stat(EntityStatId::SUPPLY_COST)
+                .unwrap_or_default(),
+            frees: holding_cost(world, entity),
+            provides: FixedU64::ZERO,
+        },
+    )
+}
+
+/// What an action does to a player's supply.
+struct Demand {
+    /// The supply it starts to hold.
+    adds: FixedU64,
+    /// The supply it stops holding.
+    frees: FixedU64,
+    /// The supply it starts to provide.
+    provides: FixedU64,
+}
+
+/// Whether `player`'s supply admits `demand`: one that holds no more than it
+/// frees always — even over a cap, which is a soft state that only holds back
+/// what would occupy more supply; otherwise what is used after it must fit
+/// what is provided after it, under the player's `max_supply` ceiling.
+fn admits(world: &World, player: PlayerId, demand: Demand) -> bool {
+    if demand.adds <= demand.frees {
         return true;
     }
-    let (provided, used) = totals(world, player);
-    used.saturating_sub(now).saturating_add(after) <= provided
+    let mut after = owned(world, player);
+    after.provided = after.provided.saturating_add(demand.provides);
+    after.holds = after
+        .holds
+        .saturating_sub(demand.frees)
+        .saturating_add(demand.adds);
+    let (provided, used) = sum_up(world, player, after);
+    used <= provided
 }
 
 /// The supply `entity` holds: the destination's cost while it changes form,
@@ -130,64 +182,111 @@ fn holding_cost(world: &World, entity: Entity) -> FixedU64 {
 
 /// One pass over the player's entities: `(provided, used)`.
 fn totals(world: &World, player: PlayerId) -> (FixedU64, FixedU64) {
+    sum_up(world, player, owned(world, player))
+}
+
+/// What one entity adds to its owner's supply.
+#[derive(Clone, Copy)]
+struct Contribution {
+    /// The supply it provides.
+    provided: FixedU64,
+    /// The supply it occupies itself.
+    holds: FixedU64,
+    /// The supply its training queue has reserved.
+    reserved: FixedU64,
+}
+
+impl Contribution {
+    /// Nothing at all.
+    const NOTHING: Contribution = Contribution {
+        provided: FixedU64::ZERO,
+        holds: FixedU64::ZERO,
+        reserved: FixedU64::ZERO,
+    };
+
+    /// The two contributions together.
+    fn plus(self, other: Contribution) -> Contribution {
+        Contribution {
+            provided: self.provided.saturating_add(other.provided),
+            holds: self.holds.saturating_add(other.holds),
+            reserved: self.reserved.saturating_add(other.reserved),
+        }
+    }
+}
+
+/// What `player`'s entities add to its supply together.
+fn owned(world: &World, player: PlayerId) -> Contribution {
+    world
+        .resource::<EntityIndex>()
+        .alive_entries()
+        .into_iter()
+        .filter(|&(_, entity)| entity_def::owner(world, entity) == Some(player))
+        .fold(Contribution::NOTHING, |sum, (_, entity)| {
+            sum.plus(contribution(world, entity))
+        })
+}
+
+/// `player`'s `(provided, used)` from what its entities add: what they
+/// provide, held under the player's `max_supply` ceiling when it has one, and
+/// what they occupy and reserve.
+fn sum_up(world: &World, player: PlayerId, sum: Contribution) -> (FixedU64, FixedU64) {
+    let provided = match world
+        .resource::<PlayerStats>()
+        .effective(player, PlayerStatId::MAX_SUPPLY)
+    {
+        Some(cap) => sum.provided.min(cap),
+        None => sum.provided,
+    };
+    (provided, sum.holds.saturating_add(sum.reserved))
+}
+
+/// What `entity` adds to its owner's supply.
+fn contribution(world: &World, entity: Entity) -> Contribution {
+    let entity_ref = world.entity(entity);
+    // An entity still rising provides nothing until it has risen, and costs
+    // what it will cost from the start: a unit warping in holds its supply as
+    // a queued one does.
+    if entity_ref.contains::<RisingComponent>() {
+        return Contribution {
+            holds: holding_cost(world, entity),
+            ..Contribution::NOTHING
+        };
+    }
+    // A builder inside the site that will consume it has given its supply up
+    // already: it comes back only if the work ends early.
+    if entity_ref
+        .get::<BuildComponent>()
+        .is_some_and(|build| match build.stage {
+            BuildStage::Raising(_) => true,
+            BuildStage::Founding(_) | BuildStage::Joining => false,
+        })
+        && let Some(BuilderAttendance::Consumed) = entity_def::builder_attendance(world, entity)
+    {
+        return Contribution::NOTHING;
+    }
+
+    let provided = entity_ref
+        .get::<StatsComponent>()
+        .and_then(|stats| stats.effective(EntityStatId::SUPPLY_PROVIDED))
+        .unwrap_or_default();
+    // Reservations: every queued unit holds its supply already. The queue
+    // stores type names, so the cost read is the def's base value — the
+    // instance that will carry modifiers does not exist yet.
     let registry = world.resource::<ContentRegistry>();
-    let mut provided = FixedU64::ZERO;
-    let mut used = FixedU64::ZERO;
-
-    for (_, entity) in world.resource::<EntityIndex>().alive_entries() {
-        let entity_ref = world.entity(entity);
-        if entity_def::owner(world, entity) != Some(player) {
-            continue;
-        }
-        // An entity still rising provides nothing until it has risen, and
-        // costs what it will cost from the start: a unit warping in holds its
-        // supply as a queued one does.
-        if entity_ref.contains::<RisingComponent>() {
-            used = used.saturating_add(holding_cost(world, entity));
-            continue;
-        }
-        // A builder inside the site that will consume it has given its supply
-        // up already: it comes back only if the work ends early.
-        if entity_ref
-            .get::<BuildComponent>()
-            .is_some_and(|build| match build.stage {
-                BuildStage::Raising(_) => true,
-                BuildStage::Founding(_) | BuildStage::Joining => false,
-            })
-            && let Some(BuilderAttendance::Consumed) = entity_def::builder_attendance(world, entity)
-        {
-            continue;
-        }
-
-        if let Some(stats) = entity_ref.get::<StatsComponent>() {
-            provided = provided.saturating_add(
-                stats
-                    .effective(EntityStatId::SUPPLY_PROVIDED)
-                    .unwrap_or_default(),
-            );
-        }
-        used = used.saturating_add(holding_cost(world, entity));
-
-        // Reservations: every queued unit holds its supply already. The queue
-        // stores type names, so the cost read is the def's base value — the
-        // instance that will carry modifiers does not exist yet.
-        if let Some(queue) = entity_ref.get::<TrainQueueComponent>() {
-            for type_name in &queue.0 {
+    let reserved = entity_ref
+        .get::<TrainQueueComponent>()
+        .map_or(FixedU64::ZERO, |queue| {
+            queue.0.iter().fold(FixedU64::ZERO, |reserved, type_name| {
                 let cost = registry
                     .entity(type_name)
                     .and_then(|def| def.base_stat(EntityStatId::SUPPLY_COST))
                     .unwrap_or_default();
-                used = used.saturating_add(cost);
-            }
-        }
+                reserved.saturating_add(cost)
+            })
+        });
+    Contribution {
+        provided,
+        holds: holding_cost(world, entity),
+        reserved,
     }
-
-    if let Some(cap) = world
-        .resource::<PlayerStats>()
-        .effective(player, PlayerStatId::MAX_SUPPLY)
-    {
-        provided = provided.min(cap);
-    }
-
-    (provided, used)
 }

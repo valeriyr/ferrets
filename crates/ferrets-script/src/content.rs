@@ -17,7 +17,9 @@ use ferrets_content::{
     registry::ContentRegistry,
     relation::{Relation, Relations},
     resource::{Banking, DepletionPolicy},
-    skills::{GatherSight, Refund, Shortfall, SummonArrival, SummonPlacement},
+    skills::{
+        GatherSight, OwnerChangeScope, Refund, Shortfall, SummonArrival, SummonPlacement, SupplyCap,
+    },
     splash::SplashShape,
     stack_rule::StackRule,
     stats::ModifierOp,
@@ -442,6 +444,35 @@ pub(crate) fn field_action(value: &str) -> crate::Result<FieldAction> {
         "field action",
         value,
         &[("cover", FieldAction::Cover), ("clear", FieldAction::Clear)],
+    )
+}
+
+/// Maps an owner change scope name to its enum: what changes hands with the
+/// entity taken.
+pub(crate) fn owner_change_scope(value: &str) -> crate::Result<OwnerChangeScope> {
+    keyword(
+        "owner change scope",
+        value,
+        &[
+            ("target", OwnerChangeScope::Target),
+            (
+                "target_with_passengers",
+                OwnerChangeScope::TargetWithPassengers,
+            ),
+        ],
+    )
+}
+
+/// Maps a supply cap name to its enum: whether the casting player's cap holds
+/// a cast back.
+pub(crate) fn supply_cap(value: &str) -> crate::Result<SupplyCap> {
+    keyword(
+        "supply cap",
+        value,
+        &[
+            ("uncapped", SupplyCap::Uncapped),
+            ("capped", SupplyCap::Capped),
+        ],
     )
 }
 

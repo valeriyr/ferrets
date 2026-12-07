@@ -221,9 +221,10 @@ fn dying_body_holds_its_ground_until_its_death_ends() {
     let mut app = app(RemainsLimit::Unbounded);
     let (mole, _) = utils::create_owned(&mut app, "mole", 5, 5, 0);
     let (_, killer) = utils::create_owned(&mut app, "soldier", 7, 5, 1);
+    let source = utils::source_of(&app, killer);
     damage::apply(
         app.world_mut(),
-        killer,
+        source,
         mole,
         FixedU64::from_num(1000),
         Slain::Remains,
@@ -1128,9 +1129,10 @@ fn app(limit: RemainsLimit) -> App {
 /// Kills `victim` outright with a weapon that leaves `slain`, then runs out its
 /// dying phase so whatever it leaves is on the ground.
 fn kill(app: &mut App, victim: Entity, killer: SimulationId, slain: Slain) {
+    let source = utils::source_of(app, killer);
     damage::apply(
         app.world_mut(),
-        killer,
+        source,
         victim,
         FixedU64::from_num(1000),
         slain,

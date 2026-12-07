@@ -33,13 +33,11 @@ use crate::{
     visibility::{self, Senses},
 };
 
-/// What a weapon is fighting by this tick: its four measurements as the
+/// What a weapon's swing goes by this tick: its reach and timing as the
 /// modifier pipeline leaves them.
 pub(super) struct WeaponStats {
     /// How far the weapon reaches, in cells.
     pub(super) range: u32,
-    /// The damage one landed hit carries.
-    pub(super) damage: FixedU64,
     /// Ticks in one full attack cycle.
     pub(super) attack_period: u32,
     /// The tick within the cycle the hit lands on.
@@ -359,7 +357,6 @@ pub(super) fn body_weapon_stats(world: &World, entity: Entity) -> WeaponStats {
     weapon_stats(
         world,
         entity,
-        EntityStatId::DAMAGE,
         EntityStatId::ATTACK_RANGE,
         EntityStatId::ATTACK_PERIOD,
         EntityStatId::DAMAGE_POINT,
@@ -373,7 +370,6 @@ pub(super) fn body_weapon_stats(world: &World, entity: Entity) -> WeaponStats {
 pub(super) fn weapon_stats(
     world: &World,
     entity: Entity,
-    damage: EntityStatId,
     range: EntityStatId,
     period: EntityStatId,
     damage_point: EntityStatId,
@@ -383,7 +379,6 @@ pub(super) fn weapon_stats(
         .get::<StatsComponent>()
         .expect("attackers have a stat store");
     let range = stats.effective_as_u32(range).unwrap();
-    let damage = stats.effective(damage).unwrap();
     let attack_period = stats.effective_ticks(period).unwrap();
     // Registration keeps the authored damage point inside the authored cycle, but
     // the two stats take modifiers independently, so a shortened cycle can leave
@@ -395,7 +390,6 @@ pub(super) fn weapon_stats(
 
     WeaponStats {
         range,
-        damage,
         attack_period,
         damage_point,
     }
@@ -416,7 +410,7 @@ pub(super) fn swing(
     *phase += 1;
 
     if *phase == stats.damage_point {
-        impacts::deliver(world, attacker, fired_from, origin, aimed, stats.damage);
+        impacts::deliver(world, attacker, fired_from, origin, aimed);
     }
 
     // At least, not exactly at: a cycle stat can shrink under a phase already

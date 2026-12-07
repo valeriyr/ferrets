@@ -42,7 +42,7 @@ use ferrets_math::{FixedU64, fixed_uvec2::FixedUVec2};
 use ferrets_simulation::{
     beside::Lean,
     bore_id::BoreId,
-    command::PlayerCommand,
+    command::{PlayerCommand, SelectMode},
     components::{
         hidden::HiddenComponent,
         rally::RallyTarget,
@@ -57,8 +57,9 @@ use ferrets_simulation::{
     map::Map,
     movement_model::MovementModel,
     networks::NetworkScope,
+    owner_change,
     session::{
-        ai_detection::AiDetection, ai_vision::AiVision, player_id::PlayerId,
+        GameSession, ai_detection::AiDetection, ai_vision::AiVision, player_id::PlayerId,
         player_slot::PlayerSlot, player_type::PlayerType,
     },
     simulation_id::SimulationId,
@@ -879,10 +880,8 @@ fn slow_burrow_lets_one_beast_out_every_period() {
 fn grove_owner_lets_allys_beast_out_without_sending_it_on() {
     let mut app = teamed_app(0);
     let (_, grove_id) = utils::create_owned(&mut app, "grove", 10, 10, 0);
-    let (beast, beast_id) = utils::create_owned(&mut app, "beast", 9, 10, 0);
-    utils::board(&mut app, beast_id, grove_id);
-    utils::run_ticks(&mut app, utils::APPLY + 1);
-    spawn::change_owner(app.world_mut(), beast, 1, grove_id, Lean::Nothing);
+    let (beast, beast_id) = utils::create_owned(&mut app, "beast", 9, 10, 1);
+    board_as(&mut app, 1, beast_id, grove_id);
 
     utils::unload(&mut app, grove_id, Some(utils::cell(20, 10)));
     utils::run_ticks(&mut app, utils::APPLY + 10);
@@ -896,10 +895,8 @@ fn grove_owner_lets_allys_beast_out_without_sending_it_on() {
 fn grove_sends_no_allys_beast_to_its_rally() {
     let mut app = teamed_app(0);
     let (grove, grove_id) = utils::create_owned(&mut app, "grove", 10, 10, 0);
-    let (beast, beast_id) = utils::create_owned(&mut app, "beast", 9, 10, 0);
-    utils::board(&mut app, beast_id, grove_id);
-    utils::run_ticks(&mut app, utils::APPLY + 1);
-    spawn::change_owner(app.world_mut(), beast, 1, grove_id, Lean::Nothing);
+    let (beast, beast_id) = utils::create_owned(&mut app, "beast", 9, 10, 1);
+    board_as(&mut app, 1, beast_id, grove_id);
     utils::set_rally_to(
         &mut app,
         grove_id,
@@ -1122,21 +1119,21 @@ fn warren_keeps_everyone_while_another_burrow_stands() {
 }
 
 #[test]
-fn capture_of_last_burrow_loses_everyone_in_old_owners_warren() {
+fn owner_change_of_last_burrow_loses_everyone_in_old_owners_warren() {
     let mut app = app();
     let (burrow, burrow_id) = utils::create_owned(&mut app, "burrow", 10, 10, 0);
     let (beast, beast_id) = utils::create_owned(&mut app, "beast", 9, 10, 0);
     utils::send_to(&mut app, beast_id, burrow_id);
     utils::run_ticks(&mut app, utils::APPLY + 10);
 
-    spawn::change_owner(app.world_mut(), burrow, 1, beast_id, Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), burrow, 1, beast_id, Lean::Nothing);
 
     assert!(entity_def::dying(app.world(), beast));
     assert!(held_in_key(&app, warren_of(&app, 0)).is_empty());
 }
 
 #[test]
-fn consumed_mole_captured_with_its_mound_loses_everyone_in_old_owners_warren() {
+fn consumed_mole_changing_owner_with_its_mound_loses_everyone_in_old_owners_warren() {
     let mut app = app();
     let (mole, mole_id) = utils::create_owned(&mut app, "nesting_mole", 10, 10, 0);
     let (beast, beast_id) = utils::create_owned(&mut app, "beast", 9, 10, 0);
@@ -1159,7 +1156,7 @@ fn consumed_mole_captured_with_its_mound_loses_everyone_in_old_owners_warren() {
     // player 1 with the mound it raises, it leaves player 0's warren, and
     // everyone inside goes with it.
     let mound = utils::single_owned_of_type(app.world_mut(), "mound", 0);
-    spawn::change_owner(app.world_mut(), mound, 1, mole_id, Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), mound, 1, mole_id, Lean::Nothing);
 
     assert_eq!(entity_def::owner(app.world(), mole), Some(1));
     assert!(entity_def::dying(app.world(), beast));
@@ -1167,7 +1164,7 @@ fn consumed_mole_captured_with_its_mound_loses_everyone_in_old_owners_warren() {
 }
 
 #[test]
-fn captured_neutral_burrow_lets_out_everyone_in_captors_warren() {
+fn neutral_burrow_changing_owner_lets_out_everyone_in_new_owners_warren() {
     let mut app = app();
     let (_, entrance_id) = utils::create_owned(&mut app, "burrow", 5, 10, 0);
     let (neutral, neutral_id) =
@@ -1177,11 +1174,11 @@ fn captured_neutral_burrow_lets_out_everyone_in_captors_warren() {
     utils::send_to(&mut app, beast_id, entrance_id);
     utils::run_ticks(&mut app, utils::APPLY + 10);
 
-    spawn::change_owner(app.world_mut(), neutral, 0, entrance_id, Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), neutral, 0, entrance_id, Lean::Nothing);
     utils::unload(&mut app, neutral_id, None);
     utils::run_ticks(&mut app, utils::APPLY + 1);
 
-    // Beside the captured burrow at (25, 10): of its ring, the four sides lie
+    // Beside the burrow handed over at (25, 10): of its ring, the four sides lie
     // nearest its middle, (25, 9) first by row.
     assert_eq!(utils::anchor_of(app.world(), beast), CellPos::new(25, 9));
     assert!(held_in_key(&app, warren_of(&app, 0)).is_empty());
@@ -1202,16 +1199,16 @@ fn tunnel_end_lost_leaves_its_other_end_standing_unbound_on_same_bore() {
 }
 
 #[test]
-fn captured_tunnel_end_starts_on_newly_minted_bore() {
+fn tunnel_end_changing_owner_starts_on_newly_minted_bore() {
     let mut app = app();
     let (raiser, raiser_id) = utils::create_owned(&mut app, "tunnel", 5, 5, 0);
     utils::train_entity(&mut app, raiser_id, "tunnel");
     utils::run_ticks(&mut app, utils::APPLY + TRAIN_TIME + 1);
     let raised = other_of(&mut app, "tunnel", raiser);
 
-    spawn::change_owner(app.world_mut(), raised, 1, raiser_id, Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), raised, 1, raiser_id, Lean::Nothing);
 
-    // Bores 1 and 2 went to the two births; the capture mints 3.
+    // Bores 1 and 2 went to the two births; the owner change mints 3.
     assert_eq!(end_of(&app, raised), (OtherEnd::Unbound, BoreId(3)));
     assert_eq!(end_of(&app, raiser), (OtherEnd::Unbound, BoreId(1)));
 }
@@ -1420,14 +1417,14 @@ fn beast_dying_aboard_wagon_is_taken_to_have_been_where_wagon_is() {
 }
 
 #[test]
-fn passengers_lost_with_captured_last_burrow_are_owners_loss_and_nobodys_kill() {
+fn passengers_lost_with_last_burrow_changing_owner_are_owners_loss_and_nobodys_kill() {
     let mut app = app();
     let (burrow, burrow_id) = utils::create_owned(&mut app, "burrow", 10, 10, 0);
     let (_, beast_id) = utils::create_owned(&mut app, "beast", 9, 10, 0);
     utils::board(&mut app, beast_id, burrow_id);
     utils::run_ticks(&mut app, utils::APPLY + 1);
 
-    spawn::change_owner(app.world_mut(), burrow, 1, beast_id, Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), burrow, 1, beast_id, Lean::Nothing);
     utils::run_ticks(&mut app, 1);
 
     let registry = app.world().resource::<ContentRegistry>();
@@ -1505,42 +1502,42 @@ fn losing_last_den_end_destroys_everyone_in_its_bore() {
 }
 
 #[test]
-fn captured_last_thicket_keeps_everyone_in_its_shared_hold() {
+fn last_thicket_changing_owner_keeps_everyone_in_its_shared_hold() {
     let mut app = teamed_app(0);
     let (thicket, thicket_id) = utils::create_owned(&mut app, "thicket", 10, 10, 0);
     let (beast, beast_id) = utils::create_owned(&mut app, "beast", 9, 10, 0);
     utils::board(&mut app, beast_id, thicket_id);
     utils::run_ticks(&mut app, utils::APPLY + 1);
 
-    spawn::change_owner(app.world_mut(), thicket, 2, beast_id, Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), thicket, 2, beast_id, Lean::Nothing);
 
     assert!(!entity_def::dying(app.world(), beast));
     assert_eq!(held_in(&app, thicket), vec![beast_id]);
 }
 
 #[test]
-fn last_grove_captured_within_team_keeps_everyone() {
+fn last_grove_changing_owner_within_team_keeps_everyone() {
     let mut app = teamed_app(0);
     let (grove, grove_id) = utils::create_owned(&mut app, "grove", 10, 10, 0);
     let (beast, beast_id) = utils::create_owned(&mut app, "beast", 9, 10, 0);
     utils::board(&mut app, beast_id, grove_id);
     utils::run_ticks(&mut app, utils::APPLY + 1);
 
-    spawn::change_owner(app.world_mut(), grove, 1, beast_id, Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), grove, 1, beast_id, Lean::Nothing);
 
     assert!(!entity_def::dying(app.world(), beast));
     assert_eq!(held_in(&app, grove), vec![beast_id]);
 }
 
 #[test]
-fn captured_trench_end_leaves_its_other_end_standing() {
+fn trench_end_changing_owner_leaves_its_other_end_standing() {
     let mut app = app();
     let (raiser, raiser_id) = utils::create_owned(&mut app, "trench", 5, 5, 0);
     utils::train_entity(&mut app, raiser_id, "trench");
     utils::run_ticks(&mut app, utils::APPLY + TRAIN_TIME + 1);
     let raised = other_of(&mut app, "trench", raiser);
 
-    spawn::change_owner(app.world_mut(), raised, 1, raiser_id, Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), raised, 1, raiser_id, Lean::Nothing);
 
     assert!(!entity_def::dying(app.world(), raiser));
     assert_eq!(end_of(&app, raiser).0, OtherEnd::Unbound);
@@ -1885,15 +1882,15 @@ fn own_burrow_lists_everyone_in_its_warren_to_brain() {
 fn thicket_lists_own_and_allied_passengers_to_brain_but_not_enemys() {
     let mut app = teamed_app(0);
     let (_, thicket_id) = utils::create_owned(&mut app, "thicket", 10, 10, 0);
+    // One beast of each side boards the thicket, which takes anyone's: its
+    // owner's, an ally's and an enemy's.
     let beasts: Vec<_> = (0..3)
-        .map(|row| utils::create_owned(&mut app, "beast", 9, 9 + row, 0))
+        .map(|row| utils::create_owned(&mut app, "beast", 9, 9 + row, row as PlayerId))
         .collect();
-    for &(_, beast_id) in &beasts {
-        utils::board(&mut app, beast_id, thicket_id);
-        utils::run_ticks(&mut app, utils::APPLY + 1);
-    }
-    spawn::change_owner(app.world_mut(), beasts[1].0, 1, thicket_id, Lean::Nothing);
-    spawn::change_owner(app.world_mut(), beasts[2].0, 2, thicket_id, Lean::Nothing);
+    utils::board(&mut app, beasts[0].1, thicket_id);
+    utils::run_ticks(&mut app, utils::APPLY + 1);
+    board_as(&mut app, 1, beasts[1].1, thicket_id);
+    board_as(&mut app, 2, beasts[2].1, thicket_id);
 
     let view = ai::game_view(
         app.world_mut(),
@@ -1914,6 +1911,29 @@ fn thicket_lists_own_and_allied_passengers_to_brain_but_not_enemys() {
 //
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 //
+
+/// Has `player`, not the local one, board its `unit` into `gateway` by its own
+/// command, sent for the first tick whose input is still open, and gives the
+/// boarding time to go through.
+fn board_as(app: &mut App, player: PlayerId, unit: SimulationId, gateway: SimulationId) {
+    let at = app.world().resource::<GameSession>().tick() + utils::APPLY;
+    utils::run_ticks_commanding(
+        app,
+        2 * utils::APPLY + 1,
+        player,
+        at,
+        vec![
+            PlayerCommand::SelectById {
+                id: unit,
+                mode: SelectMode::Replace,
+            },
+            PlayerCommand::Board {
+                target: gateway,
+                flush: true,
+            },
+        ],
+    );
+}
 
 /// Ticks a `tunnel` end takes to train another.
 const TRAIN_TIME: u32 = 5;

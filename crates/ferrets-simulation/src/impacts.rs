@@ -2,13 +2,12 @@
 
 use bevy_ecs::prelude::*;
 use ferrets_geometry::{cell_pos::CellPos, cell_rect::CellRect};
-use ferrets_math::{FixedU64, fixed_urect::FixedURect, fixed_uvec2::FixedUVec2};
+use ferrets_math::{fixed_urect::FixedURect, fixed_uvec2::FixedUVec2};
 
-use crate::{entity_def, simulation_id::SimulationId};
+use crate::{entity_def, simulation_id::SimulationId, strike::Strike};
 use ferrets_content::{
-    area::ResolvedArea,
     attack::{AttackDef, Weapon},
-    entity_type_def::{EntityTypeDef, EntityTypeId},
+    entity_type_def::EntityTypeDef,
     projectile::ProjectileId,
     registry::ContentRegistry,
     turret::TurretId,
@@ -80,18 +79,12 @@ impl AimedAt {
 
 /// One shot in flight.
 ///
-/// Holds ids and a content handle rather than [`Entity`] references, so a shot
-/// outlives the entity that fired it: the firing type's damage bonuses stay
-/// readable from the registry after the attacker is gone.
+/// Holds ids and content handles rather than [`Entity`] references, so a shot
+/// outlives the entity that fired it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingImpact {
-    /// Who fired, recorded on the victim as the damage source.
-    pub attacker: SimulationId,
-    /// The firing type, for the damage bonuses that outlive the attacker.
-    pub attacker_type: EntityTypeId,
-    /// Which of that type's weapons fired it — a shot in the air is not re-aimed
-    /// by a form change behind it.
-    pub fired_from: FiredFrom,
+    /// The hit as it was released.
+    pub strike: Strike,
     /// Which projectile kind is in the air, so a renderer can tell an arrow from a
     /// cannonball.
     pub projectile: ProjectileId,
@@ -103,13 +96,6 @@ pub struct PendingImpact {
     /// or where a target it lost went in; a following shot falls back on it once
     /// its target is gone.
     pub impact: FixedUVec2,
-    /// The attacker's effective damage, frozen when the shot was released.
-    pub damage: FixedU64,
-    /// The bands of the weapon's splash, read off the attacker when the shot
-    /// was released, innermost first: how far each reaches, and the fraction
-    /// of full strength its hits land at. `None` for a weapon that splashes
-    /// nothing.
-    pub blast: Option<Vec<(ResolvedArea, FixedU64)>>,
     /// The tick the shot was released on.
     pub emitted_on_tick: u32,
     /// The tick the shot lands on.

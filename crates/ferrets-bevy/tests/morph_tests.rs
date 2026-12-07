@@ -50,9 +50,10 @@ use ferrets_simulation::{
     map::Map,
     movement_model::MovementModel,
     order::{MoveGoal, Order},
-    rally,
+    owner_change, rally,
+    resources::PlayerResources,
     session::{player_slot::PlayerSlot, player_type::PlayerType},
-    spawn,
+    spawn, supply,
 };
 
 //
@@ -1220,6 +1221,21 @@ fn change_dropping_paid_queue_panics() {
     utils::run_ticks(&mut app, 15);
 }
 
+#[test]
+fn change_costing_no_more_goes_ahead_over_supply_cap() {
+    let mut app = utils::morph_app(MovementModel::Cell);
+    let (shrine, _) = utils::create_owned(&mut app, "shrine", 10, 10, 0);
+    // 1 used of 0 provided: over the cap.
+    let over = supply::displayed(app.world(), 0);
+    assert_eq!((over.used, over.provided), (1, 0));
+
+    utils::order_morph(&mut app, shrine, "golem");
+    utils::run_ticks(&mut app, 15);
+
+    // The golem holds the shrine's 1 and no more: the change goes ahead.
+    assert_eq!(type_name_of(&app, shrine), "golem");
+}
+
 //
 // ─── Where the new form stands ────────────────────────────────────────────────
 //
@@ -2133,11 +2149,11 @@ fn stand_ground_body_touching_reserving_mover_parts_fully() {
 }
 
 //
-// ─── A capture ────────────────────────────────────────────────────────────────
+// ─── An owner change ──────────────────────────────────────────────────────────
 //
 
 #[test]
-fn change_under_way_goes_on_for_its_captor() {
+fn change_under_way_goes_on_for_its_new_owner() {
     // The whelp wears the chrysalis three ticks into its ten-tick change
     // into the wyrm when player 1 takes it: the change goes on, and lands as
     // player 1's wyrm.
@@ -2149,17 +2165,43 @@ fn change_under_way_goes_on_for_its_captor() {
     utils::run_ticks(&mut app, 3);
     assert_eq!(type_name_of(&app, whelp), "chrysalis");
 
-    spawn::change_owner(app.world_mut(), whelp, 1, taker_id, Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), whelp, 1, taker_id, Lean::Nothing);
     assert_eq!(entity_def::owner(app.world(), whelp), Some(1));
     assert!(entity_def::changing(app.world(), whelp));
 
-    // Ten ticks of change, three done before the capture: six more leave it
+    // Ten ticks of change, three done before the owner change: six more leave it
     // a chrysalis, the seventh lands it.
     utils::run_ticks(&mut app, 6);
     assert_eq!(type_name_of(&app, whelp), "chrysalis");
     utils::run_ticks(&mut app, 1);
     assert_eq!(type_name_of(&app, whelp), "wyrm");
     assert_eq!(entity_def::owner(app.world(), whelp), Some(1));
+}
+
+#[test]
+fn change_under_way_taken_gives_nothing_back_when_its_new_owner_calls_it_off() {
+    // The whelp's change into the wyrm is refundable, and player 0 paid for
+    // it; taken by player 1 and called off by its new owner, it pays back
+    // nobody.
+    let mut app = two_sided_morph_app(MovementModel::Continuous);
+    let (whelp, _) = utils::create_owned(&mut app, "whelp", 10, 10, 0);
+    let (_, taker_id) = utils::create_owned(&mut app, "whelp", 20, 20, 1);
+    utils::grant_gold(&mut app, 10);
+    utils::order_morph(&mut app, whelp, "wyrm");
+    utils::run_ticks(&mut app, 3);
+    // 10 granted − 10 for the wyrm.
+    assert_eq!(utils::gold(app.world()), 0);
+
+    owner_change::hand_over(app.world_mut(), whelp, 1, taker_id, Lean::Nothing);
+    utils::soft_cancel_orders(app.world_mut(), whelp);
+    utils::run_ticks(&mut app, 1);
+
+    assert_eq!(type_name_of(&app, whelp), "whelp");
+    assert_eq!(utils::gold(app.world()), 0);
+    assert_eq!(
+        app.world().resource::<PlayerResources>().amount(1, "gold"),
+        0
+    );
 }
 
 #[test]
@@ -2179,13 +2221,13 @@ fn change_under_way_taken_drops_rally_its_old_owner_set() {
     utils::run_ticks(&mut app, 3);
     assert!(entity_def::changing(app.world(), shrine));
 
-    spawn::change_owner(app.world_mut(), shrine, 1, taker_id, Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), shrine, 1, taker_id, Lean::Nothing);
 
     assert_eq!(rally::target_of(app.world(), shrine), None);
 }
 
 #[test]
-fn body_dying_mid_change_is_not_captured_and_dies() {
+fn body_dying_mid_change_keeps_its_owner_and_dies() {
     // Struck down three ticks into its change into the wyrm, the chrysalis
     // is dying when player 1 would take it: it stays player 0's, and its
     // two-tick death takes it off the map.
@@ -2195,15 +2237,16 @@ fn body_dying_mid_change_is_not_captured_and_dies() {
     utils::grant_gold(&mut app, 10);
     utils::order_morph(&mut app, whelp, "wyrm");
     utils::run_ticks(&mut app, 3);
+    let source = utils::source_of(&app, taker_id);
     damage::apply(
         app.world_mut(),
-        taker_id,
+        source,
         whelp,
         FixedU64::from_num(1000),
         Slain::Nothing,
     );
 
-    spawn::change_owner(app.world_mut(), whelp, 1, taker_id, Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), whelp, 1, taker_id, Lean::Nothing);
     assert_eq!(entity_def::owner(app.world(), whelp), Some(0));
 
     utils::run_ticks(&mut app, 3);
@@ -2211,22 +2254,23 @@ fn body_dying_mid_change_is_not_captured_and_dies() {
 }
 
 #[test]
-fn dying_body_is_not_captured() {
+fn dying_body_never_changes_owner() {
     // Struck down first, the whelp is dying when player 1 would take it: a
     // force drop leaves its death running, and what died under player 0 is
     // not handed over.
     let mut app = two_sided_morph_app(MovementModel::Cell);
     let (whelp, _) = utils::create_owned(&mut app, "whelp", 10, 10, 0);
     let (_, taker_id) = utils::create_owned(&mut app, "whelp", 20, 20, 1);
+    let source = utils::source_of(&app, taker_id);
     damage::apply(
         app.world_mut(),
-        taker_id,
+        source,
         whelp,
         FixedU64::from_num(1000),
         Slain::Nothing,
     );
 
-    spawn::change_owner(app.world_mut(), whelp, 1, taker_id, Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), whelp, 1, taker_id, Lean::Nothing);
 
     assert_eq!(entity_def::owner(app.world(), whelp), Some(0));
     assert!(entity_def::dying(app.world(), whelp));

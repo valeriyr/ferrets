@@ -112,9 +112,9 @@ fn changing_health_changes_checksum() {
 
 #[test]
 fn changing_owner_changes_checksum() {
-    // Whose an entity is decides what it may be told to do next, and a capture
-    // moves it while the entity stands still — so it must show here rather
-    // than through whatever it changes later.
+    // Whose an entity is decides what it may be told to do next, and an
+    // owner change moves it while the entity stands still — so it must show
+    // here rather than through whatever it changes later.
     // Both worlds own the entity, so only the player it is owned BY can tell
     // them apart: an entity that merely gained an owner would move the digest
     // by the presence of the component alone.

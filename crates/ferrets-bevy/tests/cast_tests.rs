@@ -60,6 +60,7 @@ use ferrets_simulation::{
     session::{player_id::PlayerId, player_slot::PlayerSlot, player_type::PlayerType},
     simulation_id::SimulationId,
     spawn,
+    strike::Source,
 };
 
 mod utils;
@@ -186,7 +187,10 @@ fn exact_raise_stands_on_ground_of_solid_body_it_spends() {
     let (golem, _) = utils::create_owned(&mut app, "golem", 8, 5, 1);
     damage::apply(
         app.world_mut(),
-        SimulationId(u32::MAX),
+        Source {
+            entity: SimulationId(u32::MAX),
+            side: None,
+        },
         golem,
         FixedU64::from_num(1000),
         Slain::Remains,
@@ -2939,7 +2943,10 @@ fn fallen(app: &mut App, x: u32, y: u32) -> SimulationId {
     let (soldier, _) = utils::create_owned(app, "soldier", x, y, 1);
     damage::apply(
         app.world_mut(),
-        SimulationId(u32::MAX),
+        Source {
+            entity: SimulationId(u32::MAX),
+            side: None,
+        },
         soldier,
         FixedU64::from_num(1000),
         Slain::Remains,
@@ -2959,7 +2966,10 @@ fn rubble(app: &mut App, x: u32, y: u32) -> SimulationId {
     let (keep, _) = utils::create_owned(app, "keep", x, y, 1);
     damage::apply(
         app.world_mut(),
-        SimulationId(u32::MAX),
+        Source {
+            entity: SimulationId(u32::MAX),
+            side: None,
+        },
         keep,
         FixedU64::from_num(1000),
         Slain::Remains,

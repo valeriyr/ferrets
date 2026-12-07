@@ -6,13 +6,23 @@ use std::collections::BTreeSet;
 
 use bevy::prelude::*;
 use ferrets_content::{
+    area::Area,
     berths::BerthGroup,
+    cost::Cost,
     entity_type_def::EntityTypeDef,
+    kinds::Kinds,
     location::{Occupancy, Outline, Solidity},
+    pool::Pool,
+    quantity::Quantity,
     registry::ContentRegistry,
+    relation::Relation,
     resource::DepletionPolicy,
+    skills::{
+        Casting, EntityCastEffect, OwnerChangeScope, Reach, SkillCaster, SkillDef, SupplyCap, Whom,
+    },
 };
 use ferrets_geometry::{cell_pos::CellPos, cell_size::CellSize};
+use ferrets_math::FixedU64;
 use ferrets_simulation::{
     beside::Beside,
     command::{PlayerCommand, SelectMode},
@@ -32,6 +42,7 @@ use ferrets_simulation::{
     movement_model::MovementModel,
     order::{AttackTarget, Order},
     resources::PlayerResources,
+    session::GameSession,
     simulation_id::SimulationId,
     spawn,
 };
@@ -1534,6 +1545,60 @@ fn loaded_carrier_sent_to_rival_storage_follows_it_instead_of_delivering() {
     );
 }
 
+#[test]
+fn taken_harvester_banks_its_load_for_new_owner() {
+    let mut app = utils::orders_app();
+    let binder_id = binder_of_zero(&mut app, 5, 8);
+    let (worker, worker_id) = utils::create_owned(&mut app, "worker", 5, 5, 1);
+    let (mine, mine_id) =
+        utils::create_entity(app.world_mut(), "mine", utils::cell(9, 5), None).unwrap();
+    app.world_mut()
+        .get_mut::<ResourceSourceComponent>(mine)
+        .unwrap()
+        .amount = 20;
+    let (_, depot_id) = utils::create_owned(&mut app, "depot", 2, 10, 0);
+
+    // Player 1, with no storage, works the mine and keeps its first load.
+    let at = app.world().resource::<GameSession>().tick() + utils::APPLY;
+    let harvest = vec![
+        PlayerCommand::SelectById {
+            id: worker_id,
+            mode: SelectMode::Add,
+        },
+        PlayerCommand::SendToEntity {
+            target: mine_id,
+            flush: true,
+        },
+    ];
+    utils::run_ticks_commanding(&mut app, utils::APPLY + 1, 1, at, harvest);
+    for _ in 0..60 {
+        if !entity_def::hidden(app.world(), worker) && carried(&app, worker) == 5 {
+            break;
+        }
+        utils::run_ticks(&mut app, 1);
+    }
+    assert_eq!(carried(&app, worker), 5);
+
+    // Taken with its load, then sent to player 0's depot.
+    utils::cast_on(&mut app, binder_id, "domination", worker_id);
+    utils::run_ticks(&mut app, utils::APPLY + 2);
+    assert_eq!(entity_def::owner(app.world(), worker), Some(0));
+    assert_eq!(carried(&app, worker), 5);
+    utils::send_to(&mut app, worker_id, depot_id);
+    for _ in 0..40 {
+        if utils::gold(app.world()) > 0 {
+            break;
+        }
+        utils::run_ticks(&mut app, 1);
+    }
+
+    // 0 + 5 at its first delivery: the load player 1 mined banks for
+    // player 0.
+    let resources = app.world().resource::<PlayerResources>();
+    assert_eq!(resources.amount(0, "gold"), 5);
+    assert_eq!(resources.amount(1, "gold"), 0);
+}
+
 //
 // ─── Banking where the carrier stands ─────────────────────────────────────────
 //
@@ -2803,4 +2868,41 @@ fn free<const N: usize>(app: &mut App, cells: [CellPos; N]) {
     for cell in cells {
         map.set_static_occupied(utils::GROUND, cell, false);
     }
+}
+
+/// Adds to the orders content a `binder` with `domination` — an instant
+/// cast taking an enemy's entity, whatever it is, within six cells — and
+/// places one for player 0 at `(x, y)`.
+fn binder_of_zero(app: &mut App, x: u32, y: u32) -> SimulationId {
+    {
+        let mut registry = app.world_mut().resource_mut::<ContentRegistry>();
+        let domination = registry.register_skill(
+            "domination",
+            SkillDef {
+                cooldown: 1,
+                caster: SkillCaster::Entity {
+                    costs: vec![Cost::Energy(FixedU64::from_num(100))],
+                    casting: Casting::Instant,
+                    effect: EntityCastEffect::ChangeOwner {
+                        whom: Whom {
+                            relations: Relation::Enemy.into(),
+                            kinds: Kinds::Any,
+                        },
+                        reach: Reach::Within(Area::Around(Quantity::from(6))),
+                        scope: OwnerChangeScope::Target,
+                        supply: SupplyCap::Uncapped,
+                    },
+                },
+                requires: Vec::new(),
+            },
+        );
+        registry.register(
+            utils::walker("binder", utils::GROUND_DOMAIN)
+                .with_pool(Pool::health(40))
+                .with_pool(Pool::energy(200))
+                .with_sight_range(10)
+                .with_skills([domination]),
+        );
+    }
+    utils::create_owned(app, "binder", x, y, 0).1
 }

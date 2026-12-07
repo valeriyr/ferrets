@@ -73,6 +73,7 @@ use ferrets_simulation::{
     map_data::{MapData, Placement},
     movement_model::MovementModel,
     order::Order,
+    owner_change,
     player_research::PlayerResearch,
     requirements,
     session::{
@@ -450,14 +451,14 @@ fn source_back_from_hiding_holding_patch_begins_fresh_cycle() {
 }
 
 #[test]
-fn captured_source_hands_its_cover_to_new_owner() {
+fn source_changing_owner_hands_its_cover_to_new_owner() {
     let mut app = field_app();
     let Fields { creep, .. } = fields(&app);
     let (warren, warren_id) = utils::create_owned(&mut app, "warren", 10, 10, 0);
     utils::run_ticks(&mut app, 4);
     assert!(utils::covered_by(&app, creep, 13, 10, 0));
 
-    spawn::change_owner(app.world_mut(), warren, 1, warren_id, Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), warren, 1, warren_id, Lean::Nothing);
     // Its three rings change hands at once, and it holds them up for its new
     // owner from the next recompute.
     assert!(utils::covered_by(&app, creep, 13, 10, 1));
@@ -468,16 +469,16 @@ fn captured_source_hands_its_cover_to_new_owner() {
 }
 
 #[test]
-fn captured_source_leaves_old_owner_cover_its_other_sources_hold() {
+fn source_changing_owner_leaves_old_owner_cover_its_other_sources_hold() {
     let mut app = field_app();
     let Fields { creep, .. } = fields(&app);
     let (warren, warren_id) = utils::create_owned(&mut app, "warren", 10, 10, 0);
     utils::create_owned(&mut app, "warren", 13, 10, 0);
     utils::run_ticks(&mut app, 4);
 
-    // (12, 10) lies within both warrens' three rings: captured, the one at
+    // (12, 10) lies within both warrens' three rings: handed over, the one at
     // (10, 10) hands it over, and the other holds it up again for its owner.
-    spawn::change_owner(app.world_mut(), warren, 1, warren_id, Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), warren, 1, warren_id, Lean::Nothing);
     utils::run_ticks(&mut app, 1);
     assert!(utils::covered_by(&app, creep, 12, 10, 0));
     assert!(utils::covered_by(&app, creep, 12, 10, 1));
@@ -515,7 +516,7 @@ fn field_marks_whose_cover_came_off_until_recompute_reads_it() {
 }
 
 #[test]
-fn captures_of_two_players_sources_mark_each_old_owner() {
+fn owner_changes_of_two_players_sources_mark_each_old_owner() {
     let mut app = field_app_with(utils::human_slots(4));
     let Fields { creep, .. } = fields(&app);
     let (west, west_id) = utils::create_owned(&mut app, "warren", 5, 10, 0);
@@ -524,8 +525,8 @@ fn captures_of_two_players_sources_mark_each_old_owner() {
 
     // In one tick player 1 takes player 0's warren and player 2 takes
     // player 3's: both old owners lose cover, the new ones lose none.
-    spawn::change_owner(app.world_mut(), west, 1, west_id, Lean::Nothing);
-    spawn::change_owner(app.world_mut(), east, 2, east_id, Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), west, 1, west_id, Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), east, 2, east_id, Lean::Nothing);
     assert_eq!(
         app.world().resource::<FieldGrid>().lost_by(creep),
         PlayerMask::of(0) | PlayerMask::of(3)
@@ -590,13 +591,13 @@ fn relocated_source_starts_over_where_it_lands() {
 }
 
 #[test]
-fn captured_source_with_nothing_lying_hands_over_no_cover() {
+fn source_changing_owner_with_nothing_lying_hands_over_no_cover() {
     let mut app = field_app();
     let Fields { creep, .. } = fields(&app);
     let (warren, warren_id) = utils::create_owned(&mut app, "warren", 10, 10, 0);
     utils::run_ticks(&mut app, 4);
 
-    // Disabled and cleared, nothing of its creep lies around it; captured
+    // Disabled and cleared, nothing of its creep lies around it; handed over
     // then, its footprint is no one's cover.
     utils::disable_for(&mut app, warren, 20);
     utils::run_ticks(&mut app, 1);
@@ -609,7 +610,7 @@ fn captured_source_with_nothing_lying_hands_over_no_cover() {
         FieldAction::Clear,
     );
     utils::run_ticks(&mut app, 1);
-    spawn::change_owner(app.world_mut(), warren, 1, warren_id, Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), warren, 1, warren_id, Lean::Nothing);
     for x in 10..=13 {
         assert!(!utils::covered_by(&app, creep, x, 10, 0));
         assert!(!utils::covered_by(&app, creep, x, 10, 1));
@@ -617,7 +618,7 @@ fn captured_source_with_nothing_lying_hands_over_no_cover() {
 }
 
 #[test]
-fn capture_shares_cells_old_owner_other_working_source_holds() {
+fn owner_change_shares_cells_old_owner_other_working_source_holds() {
     let mut app = field_app();
     let moss = app
         .world()
@@ -629,9 +630,9 @@ fn capture_shares_cells_old_owner_other_working_source_holds() {
     utils::run_ticks(&mut app, 4);
 
     // The bed holds 10 − 3 = 7 to 10 + 3 = 13 up; the neighbor reaches 9 to
-    // 15. Captured, the neighbor's cells the bed holds gain player 1 and stay
+    // 15. Handed over, the neighbor's cells the bed holds gain player 1 and stay
     // player 0's; the rest pass to player 1 though moss never recedes.
-    spawn::change_owner(app.world_mut(), neighbor, 1, neighbor_id, Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), neighbor, 1, neighbor_id, Lean::Nothing);
     for x in 9..=13 {
         assert!(utils::covered_by(&app, moss, x, 10, 0));
         assert!(utils::covered_by(&app, moss, x, 10, 1));
@@ -684,7 +685,7 @@ fn walking_source_keeps_reach_when_its_owner_loses_cover_elsewhere() {
 }
 
 #[test]
-fn source_cleared_then_captured_rereads_its_reach_for_new_owner() {
+fn source_cleared_before_owner_change_rereads_its_reach_for_new_owner() {
     let mut app = field_app();
     let Fields { creep, .. } = fields(&app);
     let (warren, warren_id) = utils::create_owned(&mut app, "warren", 10, 10, 0);
@@ -692,7 +693,7 @@ fn source_cleared_then_captured_rereads_its_reach_for_new_owner() {
     utils::disable_for(&mut app, warren, 20);
     utils::run_ticks(&mut app, 1);
 
-    // Its creep cleared and itself captured before the next recompute, it
+    // Its creep cleared and its owner changed before the next recompute, it
     // reads as its new owner what lies around it: nothing.
     field_cover::apply_action(
         app.world_mut(),
@@ -702,7 +703,7 @@ fn source_cleared_then_captured_rereads_its_reach_for_new_owner() {
         5,
         FieldAction::Clear,
     );
-    spawn::change_owner(app.world_mut(), warren, 1, warren_id, Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), warren, 1, warren_id, Lean::Nothing);
     utils::run_ticks(&mut app, 1);
     let state = app
         .world()
@@ -749,7 +750,7 @@ fn full_start_disabled_at_first_recompute_grows_from_what_it_placed() {
 }
 
 #[test]
-fn rising_source_captured_hands_over_its_patch() {
+fn rising_source_changing_owner_hands_over_its_patch() {
     let mut app = field_app();
     let Fields { creep, .. } = fields(&app);
     let (nest, nest_id) = utils::create_unattended_rising(&mut app, "nest", 10, 10, 0);
@@ -757,7 +758,7 @@ fn rising_source_captured_hands_over_its_patch() {
     assert_eq!(emitted(&app, nest), Emitted::Reach(1));
 
     // Unread while it rises, it hands over the one-cell patch it put down.
-    spawn::change_owner(app.world_mut(), nest, 1, nest_id, Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), nest, 1, nest_id, Lean::Nothing);
     assert!(utils::covered_by(&app, creep, 11, 10, 1));
     assert!(!utils::covered_by(&app, creep, 11, 10, 0));
 }
@@ -798,7 +799,7 @@ fn held_patch_below_growth_regrows_from_what_still_lies() {
 }
 
 #[test]
-fn captured_instant_source_over_lowered_area_hands_over_what_still_lies() {
+fn instant_source_changing_owner_over_lowered_area_hands_over_what_still_lies() {
     let mut app = field_app();
     let Fields { creep, .. } = fields(&app);
     let (mound, mound_id) = utils::create_owned(&mut app, "instant_mound", 10, 10, 0);
@@ -806,17 +807,18 @@ fn captured_instant_source_over_lowered_area_hands_over_what_still_lies() {
     assert_eq!(emitted(&app, mound), Emitted::Reach(3));
 
     // Sunk to 3 − 2 = 1, it holds one ring up; the outer two recede one in
-    // two ticks, leaving creep out to 2 — which a capture then hands over.
+    // two ticks, leaving creep out to 2 — which an owner change then hands
+    // over.
     let sunken = utils::entity_buff_id(&app, "sunken_mound");
     utils::apply_buff(app.world_mut(), mound, sunken);
     utils::run_ticks(&mut app, 2);
-    spawn::change_owner(app.world_mut(), mound, 1, mound_id, Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), mound, 1, mound_id, Lean::Nothing);
     assert!(utils::covered_by(&app, creep, 12, 10, 1));
     assert!(!utils::covered_by(&app, creep, 12, 10, 0));
 }
 
 #[test]
-fn capture_hands_over_cells_only_old_owner_sources_hold() {
+fn owner_change_hands_over_cells_only_old_owner_sources_hold() {
     let mut app = field_app_with(utils::human_slots(3));
     let Fields { creep, .. } = fields(&app);
     let (warren, warren_id) = utils::create_owned(&mut app, "warren", 10, 10, 0);
@@ -825,20 +827,20 @@ fn capture_hands_over_cells_only_old_owner_sources_hold() {
 
     // (12, 10) lies within player 2's warren too, but player 0 keeps only
     // what its own sources reach: it passes to player 1 alone.
-    spawn::change_owner(app.world_mut(), warren, 1, warren_id, Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), warren, 1, warren_id, Lean::Nothing);
     assert!(utils::covered_by(&app, creep, 12, 10, 1));
     assert!(!utils::covered_by(&app, creep, 12, 10, 0));
 }
 
 #[test]
-fn capture_keeps_old_owner_cover_its_disabled_source_reaches() {
+fn owner_change_keeps_old_owner_cover_its_disabled_source_reaches() {
     let mut app = field_app();
     let moss = app
         .world()
         .resource::<ContentRegistry>()
         .field("moss")
         .expect("moss is registered");
-    let (captured, captured_id) = utils::create_owned(&mut app, "moss_bed", 10, 10, 0);
+    let (bed, bed_id) = utils::create_owned(&mut app, "moss_bed", 10, 10, 0);
     let (dormant, _) = utils::create_owned(&mut app, "moss_bed", 12, 10, 0);
     utils::run_ticks(&mut app, 4);
     utils::disable_for(&mut app, dormant, 10);
@@ -846,7 +848,7 @@ fn capture_keeps_old_owner_cover_its_disabled_source_reaches() {
 
     // The dormant bed holds nothing up, but its moss out to 12 − 3 = 9 is
     // still its owner's: shared there, and passed wholly from 8 down.
-    spawn::change_owner(app.world_mut(), captured, 1, captured_id, Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), bed, 1, bed_id, Lean::Nothing);
     for x in 9..=13 {
         assert!(utils::covered_by(&app, moss, x, 10, 0));
         assert!(utils::covered_by(&app, moss, x, 10, 1));

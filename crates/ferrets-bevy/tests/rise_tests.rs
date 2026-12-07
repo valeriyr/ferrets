@@ -35,7 +35,7 @@ use ferrets_simulation::{
     entity_index::EntityIndex,
     movement_model::MovementModel,
     order::MoveGoal,
-    spawn,
+    owner_change,
 };
 
 //
@@ -580,13 +580,13 @@ fn static_rising_trainer_keeps_its_rally_for_what_it_trains() {
 }
 
 #[test]
-fn captured_rising_mover_loses_rally_old_owner_set() {
+fn rising_mover_changing_owner_loses_rally_old_owner_set() {
     let mut app = utils::orders_app();
     register_rising_trainers(&mut app);
     let (ark, ark_id) = utils::create_unattended_rising(&mut app, "ark", 8, 8, 0);
     utils::set_rally(&mut app, ark_id, 20, 8);
 
-    spawn::change_owner(app.world_mut(), ark, 1, ark_id, Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), ark, 1, ark_id, Lean::Nothing);
 
     let rally = app
         .world()

@@ -25,8 +25,9 @@ use ferrets_content::{
     registry::ContentRegistry,
     skills::{
         AimParty, CasterParty, Casting, Count, EntityCastEffect, EntityCastTarget, FromAimTo,
-        FromCasterTo, GatherSight, Gathering, Journey, PaymentPoint, PlayerCastEffect, Reach,
-        Refund, Shortfall, SkillCaster, SkillDef, SkillId, SummonArrival, SummonPlacement, Whom,
+        FromCasterTo, GatherSight, Gathering, Journey, OwnerChangeScope, PaymentPoint,
+        PlayerCastEffect, Reach, Refund, Shortfall, SkillCaster, SkillDef, SkillId, SummonArrival,
+        SummonPlacement, SupplyCap, Whom,
     },
 };
 use ferrets_geometry::{cell_pos::CellPos, cell_rect::CellRect};
@@ -39,6 +40,8 @@ use super::{
     orders::{self, Processing, Refusal},
 };
 use crate::{
+    annex,
+    beside::Lean,
     command::SkillTarget,
     components::{
         cast::{CastComponent, CastStage, Paid},
@@ -47,6 +50,7 @@ use crate::{
         order_queue::{CancelPolicy, OrderState},
         pools,
         rise::{RiseAttendance, RiseOrigin},
+        transport::TransporterComponent,
     },
     entity_def,
     entity_index::EntityIndex,
@@ -57,12 +61,14 @@ use crate::{
     map::Map,
     order::Order,
     overbuild::{self, Cover},
+    owner_change::{self, Handover},
     player_skills::{self, PlayerSkills},
     reach, requirements,
     resources::{self, PlayerResources},
     session::{GameSession, player_id::PlayerId},
     simulation_id::SimulationId,
     spawn::{self, Arrival, At},
+    strike::Source,
     supply, tunnels,
     visibility::{self, Senses},
     watches,
@@ -328,7 +334,8 @@ pub fn judge_issue(
         | EntityCastEffect::Heal { .. }
         | EntityCastEffect::Field { .. }
         | EntityCastEffect::Watch { .. }
-        | EntityCastEffect::Relocate { .. } => {}
+        | EntityCastEffect::Relocate { .. }
+        | EntityCastEffect::ChangeOwner { .. } => {}
     }
     if !ready(world, caster, skill) {
         return Err(CastRefusal::CoolingDown);
@@ -518,6 +525,9 @@ enum CastPlan {
     },
     /// Move each body to stand anchored at its cell.
     Relocate { moves: Vec<(Entity, CellPos)> },
+    /// Hand the aimed entity to the casting player, with whom the hand-over
+    /// names.
+    ChangeOwner(Handover),
 }
 
 /// What came of a cast's start.
@@ -840,7 +850,8 @@ fn takes(world: &World, entity: Entity, effect: &EntityCastEffect) -> Result<(),
         | EntityCastEffect::Field { .. }
         | EntityCastEffect::Watch { .. }
         | EntityCastEffect::Summon { .. }
-        | EntityCastEffect::Relocate { .. } => Ok(()),
+        | EntityCastEffect::Relocate { .. }
+        | EntityCastEffect::ChangeOwner { .. } => Ok(()),
     }
 }
 
@@ -894,7 +905,8 @@ fn lands_at_aim(effect: &EntityCastEffect) -> Option<Landing> {
         | EntityCastEffect::Heal { .. }
         | EntityCastEffect::Field { .. }
         | EntityCastEffect::Watch { .. }
-        | EntityCastEffect::Summon { .. } => None,
+        | EntityCastEffect::Summon { .. }
+        | EntityCastEffect::ChangeOwner { .. } => None,
     }
 }
 
@@ -905,11 +917,12 @@ fn names(world: &World, entity: Entity, kinds: &Kinds) -> bool {
 
 /// Settles what the cast will do, or `None` when it cannot be done at all.
 ///
-/// A summon and a relocation can fail here. The units a summon calls up need
-/// ground to stand on and headroom in the owner's supply, and a summon that
-/// cannot set every one of them down does nothing rather than half of it. A
-/// relocation needs somewhere to go, something to move, and ground for what it
-/// moves there.
+/// A summon, a relocation and an owner change can fail here. The units a
+/// summon calls up need ground to stand on and headroom in the owner's supply,
+/// and a summon that cannot set every one of them down does nothing rather
+/// than half of it. A relocation needs somewhere to go, something to move, and
+/// ground for what it moves there. An owner change needs an aim whose owner no
+/// claim decides, and under a held cap headroom for all it takes.
 fn judge(
     world: &World,
     player: PlayerId,
@@ -941,6 +954,12 @@ fn judge(
         EntityCastEffect::Relocate { journey, landing } => {
             relocation(world, player, caster, journey, *landing, aim)
         }
+        EntityCastEffect::ChangeOwner {
+            whom,
+            scope,
+            supply,
+            ..
+        } => changing_owner(world, player, whom, *scope, *supply, aim),
         EntityCastEffect::ApplyBuff { .. }
         | EntityCastEffect::RemoveBuff { .. }
         | EntityCastEffect::Damage { .. }
@@ -948,6 +967,70 @@ fn judge(
         | EntityCastEffect::Field { .. }
         | EntityCastEffect::Watch { .. } => Some(CastPlan::Act),
     }
+}
+
+/// Settles what an owner change takes from `aim` for `player`, or `None` when
+/// it cannot take it: a seized annex whose primary decides its owner, or,
+/// under a held cap, more than `player`'s supply has room for, counting what
+/// goes along with each body taken.
+///
+/// With its passengers in scope, each passenger aboard that `whom` admits for
+/// `player` goes with it, in id order; one `whom` does not admit stays.
+fn changing_owner(
+    world: &World,
+    player: PlayerId,
+    whom: &Whom,
+    scope: OwnerChangeScope,
+    supply: SupplyCap,
+    aim: CastAim,
+) -> Option<CastPlan> {
+    let target = match aim {
+        CastAim::Entity(target) => target,
+        CastAim::Cell(_) | CastAim::Remains(_) => {
+            unreachable!("an owner change is aimed at something standing")
+        }
+    };
+    if annex::follows_primary(world, target) {
+        return None;
+    }
+    let passengers = match scope {
+        OwnerChangeScope::Target => Vec::new(),
+        OwnerChangeScope::TargetWithPassengers => admitted_passengers(world, player, whom, target),
+    };
+    let handover = owner_change::judge(world, target, &passengers, player);
+    match supply {
+        SupplyCap::Uncapped => {}
+        SupplyCap::Capped => {
+            if !supply::allows_taking(world, player, handover.kept()) {
+                return None;
+            }
+        }
+    }
+    Some(CastPlan::ChangeOwner(handover))
+}
+
+/// The passengers aboard `holder` that `whom` admits for `player`, in id
+/// order. A passenger carries no one in turn: what lets bodies in takes no
+/// cargo space of its own.
+fn admitted_passengers(
+    world: &World,
+    player: PlayerId,
+    whom: &Whom,
+    holder: Entity,
+) -> Vec<Entity> {
+    let Some(transporter) = world.entity(holder).get::<TransporterComponent>() else {
+        return Vec::new();
+    };
+    let session = world.resource::<GameSession>();
+    transporter
+        .passengers
+        .iter()
+        .filter_map(|&id| world.resource::<EntityIndex>().alive(id))
+        .filter(|&passenger| {
+            let relation = session.relation(Some(player), entity_def::owner(world, passenger));
+            whom.relations.contains(relation) && names(world, passenger, &whom.kinds)
+        })
+        .collect()
 }
 
 /// Settles where a summon of `count` units of `entity_type` sets each one
@@ -982,7 +1065,7 @@ fn summoning(
     if !world.resource::<Map>().fits(size) {
         return None;
     }
-    if !supply::allows_all(world, player, def, count as usize) {
+    if !supply::allows_all(world, player, def, count) {
         return None;
     }
     // A bound tunnel end has its other end already.
@@ -1419,6 +1502,11 @@ fn perform(
             }
             spawn::relocate(world, &moves);
         }
+        CastPlan::ChangeOwner(handover) => {
+            // A passenger its new owner's boarding bars comes out leaning
+            // nowhere in particular, as at a ride's end.
+            owner_change::begin(world, handover, caster_id, Lean::Nothing);
+        }
         CastPlan::Act => apply_effect(world, player, caster, aim, effect),
     }
 }
@@ -1464,7 +1552,8 @@ fn apply_effect(
         | EntityCastEffect::Damage { .. }
         | EntityCastEffect::Heal { .. }
         | EntityCastEffect::Summon { .. }
-        | EntityCastEffect::Relocate { .. } => {}
+        | EntityCastEffect::Relocate { .. }
+        | EntityCastEffect::ChangeOwner { .. } => {}
     }
     let target = match aim {
         CastAim::Entity(target) => target,
@@ -1492,7 +1581,16 @@ fn apply_effect(
             // weapon — and denies nothing: what it kills leaves whatever its
             // type leaves.
             let caster_id = entity_def::simulation_id(world, caster);
-            damage::apply(world, caster_id, target, amount, Slain::Remains);
+            damage::apply(
+                world,
+                Source {
+                    entity: caster_id,
+                    side: Some(player),
+                },
+                target,
+                amount,
+                Slain::Remains,
+            );
         }
         &EntityCastEffect::Heal { amount, .. } => {
             pools::restore(world, target, PoolId::HEALTH, amount)
@@ -1504,6 +1602,9 @@ fn apply_effect(
         }
         EntityCastEffect::Relocate { .. } => {
             unreachable!("a relocation is carried out by its plan")
+        }
+        EntityCastEffect::ChangeOwner { .. } => {
+            unreachable!("an owner change is carried out by its plan")
         }
     }
 }

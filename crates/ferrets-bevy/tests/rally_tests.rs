@@ -14,11 +14,13 @@ use ferrets_content::{
     registry::ContentRegistry,
 };
 use ferrets_simulation::{
+    beside::Lean,
     command::PlayerCommand,
     components::{
         rally::{RallyPointComponent, RallyTarget},
         resource::ResourceSourceComponent,
     },
+    owner_change,
     resources::PlayerResources,
     session::{player_slot::PlayerSlot, player_type::PlayerType},
     spawn,
@@ -296,6 +298,39 @@ fn rally_off_map_is_refused() {
         .get::<RallyPointComponent>(barracks)
         .unwrap();
     assert_eq!(rally.0, None);
+}
+
+//
+// ─── Change of owner ────────────────────────────────────────────────────────
+//
+
+#[test]
+fn rally_is_dropped_when_its_trainer_changes_hands() {
+    let mut app = rally_app();
+    let (hall, hall_id) = utils::create_owned(&mut app, "hall", 10, 10, 0);
+    utils::push_command(
+        &mut app,
+        PlayerCommand::SetRallyPoint {
+            entity: hall_id,
+            target: Some(RallyTarget::Position(utils::pos(5, 10))),
+        },
+    );
+    utils::run_ticks(&mut app, utils::APPLY);
+    assert!(
+        app.world()
+            .get::<RallyPointComponent>(hall)
+            .unwrap()
+            .0
+            .is_some()
+    );
+
+    owner_change::hand_over(app.world_mut(), hall, 1, hall_id, Lean::Nothing);
+
+    // Where the old owner sent what it trains is not the new owner's choice.
+    assert_eq!(
+        app.world().get::<RallyPointComponent>(hall).unwrap().0,
+        None
+    );
 }
 
 //

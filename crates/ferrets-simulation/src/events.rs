@@ -20,7 +20,7 @@ use ferrets_content::{
 
 use crate::{
     command::SkillTarget, components::rise::RiseOrigin, session::player_id::PlayerId,
-    simulation_id::SimulationId,
+    simulation_id::SimulationId, strike::Source,
 };
 
 /// How an entity came to be.
@@ -212,6 +212,8 @@ pub enum SimulationEvent {
     EntitySpawned {
         /// The new entity.
         entity: SimulationId,
+        /// Whose it was as it entered the world.
+        owner: Option<PlayerId>,
         /// How it got there.
         cause: SpawnCause,
     },
@@ -222,6 +224,8 @@ pub enum SimulationEvent {
     EntityRisen {
         /// The entity that rose.
         entity: SimulationId,
+        /// Whose it was as it rose.
+        owner: Option<PlayerId>,
         /// Whoever put in the last of the work: a builder, or the founder of
         /// an entity that rose unattended.
         by: SimulationId,
@@ -247,10 +251,8 @@ pub enum SimulationEvent {
         target: SimulationId,
         /// Whose the victim is.
         target_owner: Option<PlayerId>,
-        /// Who dealt it.
-        attacker: SimulationId,
-        /// That attacker's owner.
-        attacker_owner: Option<PlayerId>,
+        /// Who dealt it, and the player it was dealt for.
+        source: Source,
         /// Health actually removed, after armor and before any overkill is
         /// discarded.
         amount: FixedU64,
@@ -361,7 +363,7 @@ pub enum SimulationEvent {
     },
     /// An entity passed from one player to another, the entity itself
     /// unchanged.
-    EntityCaptured {
+    EntityOwnerChanged {
         /// The entity that changed hands.
         entity: SimulationId,
         /// What it is.

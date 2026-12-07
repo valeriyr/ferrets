@@ -11,7 +11,6 @@ use ferrets_content::{
     attack::Slain,
     base_stats::BaseStats,
     brood::{BreederDef, BroodlingDef, OrphanFate},
-    build::BuilderAttendance,
     dying::{DeathKind, DyingDef},
     entity_stats::EntityStatId,
     entity_type_def::{EntityTypeDef, EntityTypeId},
@@ -71,12 +70,7 @@ use crate::{
     entity_def::{self, Operation},
     entity_index::EntityIndex,
     events::{DeathCause, EventRecord, SimulationEvent, SpawnCause},
-    field_cover,
-    game_loop::{
-        board, buffs,
-        orders::{self, Refusal},
-        stats,
-    },
+    game_loop::{board, buffs, orders::Refusal, stats},
     grid_mark::GridMark,
     ground::{self, Lands, Newcomer, Posture},
     impacts::PendingImpacts,
@@ -334,7 +328,7 @@ pub(crate) fn spawn_bred(
     )
     .expect("validated content breeds a registered type with a location");
     seat_at(world, entity, job, attachment, seat, point, Seating::Held);
-    announce(world, id, SpawnCause::Bred { by });
+    announce(world, id, owner, SpawnCause::Bred { by });
     Some((entity, id))
 }
 
@@ -657,7 +651,8 @@ fn spawn_remains(
     world
         .resource_mut::<EntityIndex>()
         .insert_remains(id, entity);
-    announce(world, id, SpawnCause::Bequeathed { of: fallen.id });
+    // Remains are nobody's: whose the fallen was is the remains' own record.
+    announce(world, id, None, SpawnCause::Bequeathed { of: fallen.id });
 }
 
 /// What a death hands on, once its type is resolved.
@@ -1540,164 +1535,6 @@ fn announce_death(world: &mut World, entity: Entity, cause: DeathCause, slain: S
     );
 }
 
-/// Hands `entity` to `to`, announcing the capture, with `by` naming what took
-/// it; a passenger the new owner no longer admits and that is set down leans
-/// as `lean` says.
-///
-/// The entity keeps its health and its pools. Its orders are dropped and what
-/// they took stays spent, but for a change of form under way, which goes on
-/// for `to`; it leaves every player's selection and control groups, the two
-/// stores that hold ids. A rising site's consumed builders go with it, each
-/// keeping only its build order. Nothing for an entity already dying: it is
-/// not captured.
-///
-/// Panics if `to` already owns it.
-pub fn change_owner(world: &mut World, entity: Entity, to: PlayerId, by: SimulationId, lean: Lean) {
-    let from = entity_def::owner(world, entity);
-    assert!(
-        from != Some(to),
-        "an entity is handed only to a player that does not already own it"
-    );
-
-    // What is dying under the old owner is not captured, and its death runs
-    // on as it was.
-    let id = entity_def::simulation_id(world, entity);
-    match world.resource::<EntityIndex>().alive(id) {
-        Some(_) => {}
-        None => return,
-    }
-    // Whatever it was doing was the old owner's business: the orders go, and
-    // what they took stays spent — losing the entity loses the work in it. A
-    // change of form under way is the entity's own becoming, not a task: it
-    // goes on for the new owner, and only what was queued behind it goes.
-    if entity_def::changing(world, entity) {
-        orders::drop_all_but_current(world, entity, CancelPolicy::Force);
-    } else {
-        orders::drop_all(world, entity, CancelPolicy::Force);
-    }
-    hand_over(world, entity, to, by, lean);
-}
-
-/// Hands `entity` to `to` as [`change_owner`] does, its orders kept.
-fn hand_over(world: &mut World, entity: Entity, to: PlayerId, by: SimulationId, lean: Lean) {
-    let id = entity_def::simulation_id(world, entity);
-    world.resource_mut::<Selection>().remove(id);
-    world.resource_mut::<ControlGroups>().remove(id);
-
-    // Announced before what it costs, as a death is: the capture precedes the
-    // passengers it loses in the record.
-    let announced = SimulationEvent::EntityCaptured {
-        entity: id,
-        entity_type: entity_def::type_id(world, entity),
-        from: entity_def::owner(world, entity),
-        to,
-        by,
-        position: entity_def::whereabouts(world, entity),
-    };
-    world.resource_mut::<EventRecord>().emit(announced);
-
-    // What changing hands costs what it holds: the link it leaves, judged
-    // against the old owner's gateways, and the passengers `to` does not
-    // admit.
-    settle_gateway(world, entity, GatewayLoss::Captured { to }, lean);
-    settle_unadmitted_passengers(world, entity, to, lean);
-
-    // A rally set on an entity still rising or changing form was the old
-    // owner's choice of where it goes, or where what it releases goes.
-    if (entity_def::rising(world, entity) || entity_def::changing(world, entity))
-        && let Some(mut rally) = world.get_mut::<RallyPointComponent>(entity)
-    {
-        rally.0 = None;
-    }
-    // The field it holds around it is its new owner's.
-    field_cover::reassign_cover(world, entity, to);
-    world.entity_mut(entity).insert(OwnerComponent::new(to));
-    capture_consumed_crew(world, entity, to, by, lean);
-}
-
-/// Hands the builders consumed into `entity`, a rising site, to `to` along
-/// with it, each as [`hand_over`] does, its build order kept and every order
-/// queued behind it dropped: they go on raising the site for its new side.
-/// Nothing for an entity no consumed builder raises.
-fn capture_consumed_crew(
-    world: &mut World,
-    entity: Entity,
-    to: PlayerId,
-    by: SimulationId,
-    lean: Lean,
-) {
-    let workers = match world
-        .entity(entity)
-        .get::<RisingComponent>()
-        .map(|rising| rising.attendance.clone())
-    {
-        Some(RiseAttendance::Crew { workers }) => workers,
-        Some(RiseAttendance::Unattended { .. } | RiseAttendance::Halted) | None => return,
-    };
-    for id in workers {
-        let Some(worker) = world.resource::<EntityIndex>().alive(id) else {
-            continue;
-        };
-        match entity_def::builder_attendance(world, worker) {
-            Some(BuilderAttendance::Consumed) => {}
-            Some(BuilderAttendance::Crew(_) | BuilderAttendance::Unattended) | None => continue,
-        }
-        orders::drop_all_but_current(world, worker, CancelPolicy::Force);
-        hand_over(world, worker, to, by, lean);
-    }
-}
-
-/// Keeps aboard a transporter handed to `to` only what `to`'s boarding admits;
-/// every other passenger follows the transporter's passenger fate, in id
-/// order, one set down leaning as `lean` says. Nothing for an entity that
-/// carries nobody.
-fn settle_unadmitted_passengers(world: &mut World, entity: Entity, to: PlayerId, lean: Lean) {
-    let Some((boarding, fate)) = entity_def::of(world, entity)
-        .transporter()
-        .map(|transporter| (transporter.boarding(), transporter.passenger_fate()))
-    else {
-        return;
-    };
-    let passengers = world
-        .entity(entity)
-        .get::<TransporterComponent>()
-        .expect("a transporter type carries a passenger list")
-        .passengers
-        .clone();
-    if passengers.is_empty() {
-        return;
-    }
-    let holder = entity_def::simulation_id(world, entity);
-
-    for id in passengers {
-        let Some(passenger) = world.resource::<EntityIndex>().alive(id) else {
-            continue;
-        };
-        let admitted = boarding.contains(
-            world
-                .resource::<GameSession>()
-                .relation(Some(to), entity_def::owner(world, passenger)),
-        );
-        if admitted {
-            continue;
-        }
-        world
-            .entity_mut(entity)
-            .get_mut::<TransporterComponent>()
-            .expect("a transporter type carries a passenger list")
-            .passengers
-            .remove(&id);
-        settle_passenger(
-            world,
-            passenger,
-            holder,
-            fate,
-            DeathCause::PassengerBarred { holder },
-            lean,
-        );
-    }
-}
-
 /// Keeps the link of `entity`, a gateway changing into the form `into`, when
 /// `into` joins what it joins, and leaves it as a loss does otherwise — into
 /// a gateway of anything else or into no gateway — set down leaning as `lean`
@@ -1727,11 +1564,11 @@ pub(crate) fn keep_or_leave_link(
 
 /// How a gateway was lost to its link.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum GatewayLoss {
+pub(crate) enum GatewayLoss {
     /// It started dying.
     Died,
     /// It changed hands, to this player.
-    Captured {
+    OwnerChanged {
         /// Its new owner.
         to: PlayerId,
     },
@@ -1743,9 +1580,9 @@ enum GatewayLoss {
 /// fares as the tunnel says, a link no other gateway keeps any longer meets
 /// its fate beside `gateway`, one set down leaning as `lean` says, and a
 /// tunnel end keeps what the loss leaves it of its state. Nothing for an
-/// entity that is no gateway, nor for a network gateway a capture leaves in
-/// the link it was one of.
-fn settle_gateway(world: &mut World, gateway: Entity, loss: GatewayLoss, lean: Lean) {
+/// entity that is no gateway, nor for a network gateway an owner change leaves
+/// in the link it was one of.
+pub(crate) fn settle_gateway(world: &mut World, gateway: Entity, loss: GatewayLoss, lean: Lean) {
     let Some(joins) = entity_def::of(world, gateway)
         .gateway()
         .map(GatewayDef::joins)
@@ -1755,7 +1592,7 @@ fn settle_gateway(world: &mut World, gateway: Entity, loss: GatewayLoss, lean: L
     // The link it leaves, read before anything below changes it.
     let membership = links::membership_of(world, gateway);
     match (joins, loss) {
-        (Joins::Network(_), GatewayLoss::Captured { to }) => {
+        (Joins::Network(_), GatewayLoss::OwnerChanged { to }) => {
             let after = links::membership_from(
                 world.resource::<ContentRegistry>(),
                 world.resource::<GameSession>(),
@@ -1771,8 +1608,8 @@ fn settle_gateway(world: &mut World, gateway: Entity, loss: GatewayLoss, lean: L
     }
     // A razed other end starts dying first, so it keeps the link no longer.
     match (joins, loss) {
-        (Joins::Tunnel(_), GatewayLoss::Captured { .. }) => {
-            tunnels::end_lost(world, gateway, EndLoss::Captured)
+        (Joins::Tunnel(_), GatewayLoss::OwnerChanged { .. }) => {
+            tunnels::end_lost(world, gateway, EndLoss::OwnerChanged)
         }
         (Joins::Tunnel(_), GatewayLoss::Died | GatewayLoss::Changed) => {
             tunnels::end_lost(world, gateway, EndLoss::Gone)
@@ -1783,12 +1620,12 @@ fn settle_gateway(world: &mut World, gateway: Entity, loss: GatewayLoss, lean: L
         Membership::Joined(key) => {
             if !links::kept_by_others(world, key, gateway) {
                 // A link lost with its gateway's death is lost to whatever took
-                // the gateway down; one a capture or a change of form left is
-                // a loss nobody is credited with.
+                // the gateway down; one an owner change or a change of form left
+                // is a loss nobody is credited with.
                 let holder = entity_def::simulation_id(world, gateway);
                 let lost = match loss {
                     GatewayLoss::Died => DeathCause::PassengerLost { holder },
-                    GatewayLoss::Captured { .. } | GatewayLoss::Changed => {
+                    GatewayLoss::OwnerChanged { .. } | GatewayLoss::Changed => {
                         DeathCause::PassengerBarred { holder }
                     }
                 };
@@ -1804,12 +1641,12 @@ fn settle_gateway(world: &mut World, gateway: Entity, loss: GatewayLoss, lean: L
 }
 
 /// What the tunnel end `end` keeps of its state after `loss`: a dying end
-/// all of it, a captured one starts on a newly minted bore, and a changed one
-/// sheds it for its new form's to be fitted afresh.
+/// all of it, one that changed owner starts on a newly minted bore, and a
+/// changed one sheds it for its new form's to be fitted afresh.
 fn tunnel_end_after(world: &mut World, end: Entity, loss: GatewayLoss) {
     match loss {
         GatewayLoss::Died => {}
-        GatewayLoss::Captured { .. } => tunnels::bore_anew(world, end),
+        GatewayLoss::OwnerChanged { .. } => tunnels::bore_anew(world, end),
         GatewayLoss::Changed => {
             world.entity_mut(end).remove::<TunnelEndComponent>();
         }
@@ -1919,7 +1756,7 @@ fn settle_workers(world: &mut World, job: Entity, lean: Lean) {
 /// cause, or set down within `holder`'s unload range on the nearest free cell
 /// its placement rules admit, leaning as `lean` says, and destroyed with
 /// `lost` when there is none. Its boarding ends after it is settled.
-fn settle_passenger(
+pub(crate) fn settle_passenger(
     world: &mut World,
     passenger: Entity,
     holder: SimulationId,
@@ -2525,15 +2362,20 @@ fn spawn_clear_of(
     let (entity, id) =
         create_entity_clear_of(world, type_name, at, owner, reach, arrival, ignored)?;
     tunnels::bind_at_birth(world, entity, cause);
-    announce(world, id, cause);
+    announce(world, id, owner, cause);
     Some((entity, id))
 }
 
-/// Announces that the entity `id` entered the world, by `cause`.
-fn announce(world: &mut World, id: SimulationId, cause: SpawnCause) {
+/// Announces that the entity `id` entered the world, by `cause`, as
+/// `owner`'s.
+fn announce(world: &mut World, id: SimulationId, owner: Option<PlayerId>, cause: SpawnCause) {
     world
         .resource_mut::<EventRecord>()
-        .emit(SimulationEvent::EntitySpawned { entity: id, cause });
+        .emit(SimulationEvent::EntitySpawned {
+            entity: id,
+            owner,
+            cause,
+        });
 }
 
 /// Starts each pool the type `type_id` declares on `entity` as `arrival`

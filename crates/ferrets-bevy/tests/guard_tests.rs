@@ -3,8 +3,11 @@
 
 mod utils;
 
+use bevy::prelude::*;
 use ferrets_geometry::cell_pos::CellPos;
-use ferrets_simulation::{command::PlayerCommand, spawn};
+use ferrets_simulation::{
+    beside::Lean, command::PlayerCommand, entity_def, order::Order, owner_change, spawn,
+};
 
 //
 // ─── Escorting ──────────────────────────────────────────────────────────────
@@ -100,6 +103,32 @@ fn guard_finishes_when_ward_dies() {
     assert_eq!(utils::anchor_of(world, sentry), CellPos::new(5, 10));
 }
 
+#[test]
+fn guard_finishes_when_ward_changes_hands_to_enemy() {
+    let mut app = utils::orders_app();
+    let world = app.world_mut();
+    let (sentry, sentry_id) =
+        utils::create_entity(world, "sentry", utils::cell(5, 10), Some(0)).unwrap();
+    let (worker, worker_id) =
+        utils::create_entity(world, "worker", utils::cell(6, 10), Some(0)).unwrap();
+
+    utils::select(&mut app, sentry_id);
+    utils::push_command(
+        &mut app,
+        PlayerCommand::Guard {
+            target: worker_id,
+            flush: true,
+        },
+    );
+    utils::run_ticks(&mut app, 4);
+    assert!(has_guard(app.world(), sentry));
+
+    owner_change::hand_over(app.world_mut(), worker, 1, sentry_id, Lean::Nothing);
+    utils::run_ticks(&mut app, 2);
+
+    assert!(!has_guard(app.world(), sentry));
+}
+
 //
 // ─── Engagement ─────────────────────────────────────────────────────────────
 //
@@ -158,4 +187,15 @@ fn guard_on_hostile_ward_is_refused() {
     let world = app.world_mut();
     assert!(utils::order_queue_is_empty(world, sentry));
     assert_eq!(utils::anchor_of(world, sentry), CellPos::new(5, 10));
+}
+
+//
+// ─── Helpers ────────────────────────────────────────────────────────────────
+//
+
+/// Whether `entity` holds a Guard order.
+fn has_guard(world: &World, entity: Entity) -> bool {
+    entity_def::orders(world, entity)
+        .iter()
+        .any(|order| matches!(order, Order::Guard { .. }))
 }

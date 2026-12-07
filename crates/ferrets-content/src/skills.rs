@@ -404,6 +404,40 @@ pub enum EntityCastEffect {
         /// Which cells they may be set down on.
         landing: Landing,
     },
+    /// Hands the aimed entity, and what `scope` takes with it, to the casting
+    /// player.
+    ChangeOwner {
+        /// Whose and what the aimed entity must be.
+        whom: Whom,
+        /// How close the caster must come to it.
+        reach: Reach,
+        /// What changes hands with it.
+        scope: OwnerChangeScope,
+        /// Whether the casting player's supply cap holds the cast back.
+        supply: SupplyCap,
+    },
+}
+
+/// What changes hands with an entity an owner change takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OwnerChangeScope {
+    /// The entity alone. Those aboard it stay as its boarding admits them for
+    /// its new owner; the rest fare as its passenger fate says.
+    Target,
+    /// The entity, and every passenger aboard it that the cast's `whom`
+    /// admits. What is inside a link the entity is a gateway of is no
+    /// passenger of it.
+    TargetWithPassengers,
+}
+
+/// Whether a cast that hands entities to the casting player is held to that
+/// player's supply cap.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SupplyCap {
+    /// It lands past the cap, leaving the player over it.
+    Uncapped,
+    /// It lands only when everything it takes fits the player's headroom.
+    Capped,
 }
 
 impl EntityCastEffect {
@@ -417,6 +451,10 @@ impl EntityCastEffect {
             EntityCastEffect::Watch { at, .. } | EntityCastEffect::Field { at, .. } => at.target(),
             EntityCastEffect::Summon { at, .. } => at.target(),
             EntityCastEffect::Relocate { journey, .. } => journey.target(),
+            EntityCastEffect::ChangeOwner { whom, reach, .. } => EntityCastTarget::Standing {
+                whom,
+                reach: *reach,
+            },
         }
     }
 
@@ -430,7 +468,8 @@ impl EntityCastEffect {
             | EntityCastEffect::Field { .. }
             | EntityCastEffect::Watch { .. }
             | EntityCastEffect::Summon { .. }
-            | EntityCastEffect::Relocate { .. } => None,
+            | EntityCastEffect::Relocate { .. }
+            | EntityCastEffect::ChangeOwner { .. } => None,
         }
     }
 
@@ -447,7 +486,8 @@ impl EntityCastEffect {
             | EntityCastEffect::Field { .. }
             | EntityCastEffect::Watch { .. }
             | EntityCastEffect::Summon { .. }
-            | EntityCastEffect::Relocate { .. } => None,
+            | EntityCastEffect::Relocate { .. }
+            | EntityCastEffect::ChangeOwner { .. } => None,
         }
     }
 }

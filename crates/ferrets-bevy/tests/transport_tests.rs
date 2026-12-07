@@ -40,6 +40,7 @@ use ferrets_simulation::{
     map::Map,
     movement_model::MovementModel,
     order::{MoveGoal, Order},
+    owner_change,
     session::GameSession,
     simulation_id::SimulationId,
     spawn::{self, Boarding, SetDown},
@@ -1736,11 +1737,11 @@ fn holder_destroyed_inside_job_sets_passengers_down_beside_job() {
 }
 
 //
-// ─── Capture ────────────────────────────────────────────────────────────────
+// ─── Owner change ───────────────────────────────────────────────────────────
 //
 
 #[test]
-fn captured_holder_with_destroy_fate_loses_passengers_its_new_owner_bars() {
+fn holder_changing_owner_with_destroy_fate_loses_passengers_its_new_owner_bars() {
     let mut app = utils::transport_app();
     let (wagon, wagon_id) = utils::create_owned(&mut app, "wagon", 10, 10, 0);
     let (_, rifleman_id) = utils::create_owned(&mut app, "rifleman", 11, 10, 0);
@@ -1750,7 +1751,7 @@ fn captured_holder_with_destroy_fate_loses_passengers_its_new_owner_bars() {
 
     // The wagon boards its owner's side only; handed to player 2, it no
     // longer admits player 0's rifleman, and its fate for the lost is death.
-    spawn::change_owner(app.world_mut(), wagon, 2, taker_id, Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), wagon, 2, taker_id, Lean::Nothing);
 
     assert!(
         app.world()
@@ -1773,7 +1774,7 @@ fn captured_holder_with_destroy_fate_loses_passengers_its_new_owner_bars() {
 }
 
 #[test]
-fn captured_holder_with_eject_fate_sets_barred_passengers_down() {
+fn holder_changing_owner_with_eject_fate_sets_barred_passengers_down() {
     let mut app = utils::transport_app();
     let (bunker, bunker_id) = utils::create_owned(&mut app, "bunker", 10, 10, 0);
     let (rifleman, rifleman_id) = utils::create_owned(&mut app, "rifleman", 12, 10, 0);
@@ -1781,7 +1782,7 @@ fn captured_holder_with_eject_fate_sets_barred_passengers_down() {
     utils::send_to(&mut app, rifleman_id, bunker_id);
     utils::run_until_aboard(&mut app, bunker, 1, 30);
 
-    spawn::change_owner(app.world_mut(), bunker, 2, taker_id, Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), bunker, 2, taker_id, Lean::Nothing);
 
     assert!(!entity_def::boarded(app.world(), rifleman));
     assert!(!entity_def::hidden(app.world(), rifleman));
@@ -1792,7 +1793,7 @@ fn captured_holder_with_eject_fate_sets_barred_passengers_down() {
 }
 
 #[test]
-fn captured_holder_keeps_passengers_its_new_owner_admits() {
+fn holder_changing_owner_keeps_passengers_its_new_owner_admits() {
     let mut app = utils::transport_app();
     let (raft, raft_id) = utils::create_owned(&mut app, "raft", 10, 10, 0);
     let (rifleman, rifleman_id) = utils::create_owned(&mut app, "rifleman", 11, 10, 0);
@@ -1801,7 +1802,7 @@ fn captured_holder_keeps_passengers_its_new_owner_admits() {
     utils::run_until_aboard(&mut app, raft, 1, 10);
 
     // A raft boards anyone, so the new owner admits what is already aboard.
-    spawn::change_owner(app.world_mut(), raft, 2, taker_id, Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), raft, 2, taker_id, Lean::Nothing);
 
     assert_eq!(
         app.world()

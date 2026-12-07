@@ -18,6 +18,19 @@ pub struct MorphUnderWay {
     pub reservation: Option<Reservation>,
     /// What each pool held when the change started.
     pub before: Vec<(PoolId, FixedU64)>,
+    /// Whether what it was paid for may still come back.
+    pub refundability: Refundability,
+}
+
+/// Whether a change of form under way may still give back what it was paid
+/// for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refundability {
+    /// As its transition's cancel terms say.
+    AsDeclared,
+    /// Never: the entity changed hands after the change was paid for, and
+    /// what it took stays spent.
+    NonRefundable,
 }
 
 /// How far a change of form has come.
@@ -63,6 +76,7 @@ impl MorphComponent {
                 progress: 0,
                 reservation: None,
                 before,
+                refundability: Refundability::AsDeclared,
             }),
         }
     }
@@ -77,6 +91,21 @@ impl MorphComponent {
         match &self.stage {
             MorphStage::Clearing(_) => None,
             MorphStage::UnderWay(under_way) => Some(under_way),
+        }
+    }
+
+    /// Makes the change under way non-refundable: what was paid for it stays
+    /// spent, whatever its cancel terms say.
+    ///
+    /// Panics if the change has not begun.
+    pub(crate) fn make_non_refundable(&mut self) {
+        match &mut self.stage {
+            MorphStage::UnderWay(under_way) => {
+                under_way.refundability = Refundability::NonRefundable;
+            }
+            MorphStage::Clearing(_) => {
+                panic!("only a change under way is made non-refundable")
+            }
         }
     }
 }

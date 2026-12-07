@@ -9,12 +9,16 @@ use ferrets_content::{
     entity_buffs::{EntityBuffDef, Lasting},
     entity_effect::EntityEffect,
     entity_modifiers::EntityModifiers,
+    entity_stats::EntityStatId,
     entity_type_def::EntityTypeDef,
     location::{Occupancy, Solidity},
+    player_buffs::PlayerBuffDef,
     pool::Pool,
+    price::Price,
     projectile::{Aim, ProjectileDef},
     quantity::Quantity,
     registry::ContentRegistry,
+    research::ResearchDef,
     splash::{SplashDef, SplashShape},
     stack_rule::StackRule,
     stats::{EntityModifier, ModifierOp},
@@ -23,13 +27,16 @@ use ferrets_geometry::{cell_pos::CellPos, cell_size::CellSize, projection::Proje
 use ferrets_math::{FixedI64, FixedU64};
 use ferrets_nav_grid::nav_grid::NavGrid;
 use ferrets_simulation::{
+    beside::Lean,
     command::{PlayerCommand, SelectMode},
     impacts::PendingImpacts,
     map::Map,
     movement_model::MovementModel,
     order::AttackTarget,
+    owner_change,
     session::{player_slot::PlayerSlot, player_type::PlayerType},
     spawn,
+    statistics::Statistics,
 };
 
 mod utils;
@@ -268,6 +275,91 @@ fn blast_spares_own_side_without_friendly_fire() {
         ),
         (80, 100)
     );
+}
+
+#[test]
+fn blast_spares_side_that_fired_it_though_its_gunner_changed_hands() {
+    let mut app = app();
+    let (gunner_entity, gunner) =
+        utils::create_entity(app.world_mut(), "gunner", utils::cell(5, 26), Some(0))
+            .expect("gunner spawns");
+    let (target, target_id) =
+        utils::create_entity(app.world_mut(), "dummy", utils::cell(9, 26), Some(1))
+            .expect("target spawns");
+    let (ally, _) = utils::create_entity(app.world_mut(), "dummy", utils::cell(10, 26), Some(0))
+        .expect("ally spawns");
+
+    utils::attack(&mut app, gunner, target_id);
+    utils::run_ticks(&mut app, 5);
+    assert_eq!(
+        app.world().resource::<PendingImpacts>().in_flight().len(),
+        1,
+        "the shot is in flight"
+    );
+    // Taken by player 1 while its shell is still traveling.
+    owner_change::hand_over(app.world_mut(), gunner_entity, 1, target_id, Lean::Nothing);
+    utils::run_ticks(&mut app, 9);
+
+    // The shell is player 0's: the target takes the direct 20, and player 0's
+    // dummy in the half band is spared as before.
+    assert_eq!(
+        (
+            utils::health_as_u32(&app, target),
+            utils::health_as_u32(&app, ally)
+        ),
+        (80, 100)
+    );
+}
+
+#[test]
+fn shot_credits_side_that_fired_it_though_its_gunner_changed_hands() {
+    let mut app = app();
+    let (gunner_entity, gunner) =
+        utils::create_entity(app.world_mut(), "gunner", utils::cell(5, 28), Some(0))
+            .expect("gunner spawns");
+    let (_, target_id) =
+        utils::create_entity(app.world_mut(), "dummy", utils::cell(9, 28), Some(1))
+            .expect("target spawns");
+
+    utils::attack(&mut app, gunner, target_id);
+    utils::run_ticks(&mut app, 5);
+    owner_change::hand_over(app.world_mut(), gunner_entity, 1, target_id, Lean::Nothing);
+    utils::run_ticks(&mut app, 9);
+
+    // The 20 the shell deals are player 0's, dealt to an enemy.
+    let statistics = app.world().resource::<Statistics>();
+    assert_eq!(statistics.player(0).damage_dealt(), FixedU64::from_num(20));
+    assert_eq!(statistics.player(1).damage_dealt(), FixedU64::ZERO);
+}
+
+#[test]
+fn shot_deals_damage_of_side_that_fired_it_though_its_gunner_changed_hands() {
+    let mut app = app();
+    let (_, forge_id) = utils::create_owned(&mut app, "forge", 2, 12, 0);
+    let sharpening = utils::research_id(&app, "sharpening");
+    utils::push_command(
+        &mut app,
+        PlayerCommand::StartResearch {
+            researcher: forge_id,
+            research: sharpening,
+        },
+    );
+    utils::run_ticks(&mut app, utils::APPLY + 2);
+    let (gunner_entity, gunner) =
+        utils::create_entity(app.world_mut(), "gunner", utils::cell(5, 5), Some(0))
+            .expect("gunner spawns");
+    let (target, target_id) =
+        utils::create_entity(app.world_mut(), "dummy", utils::cell(9, 5), Some(1))
+            .expect("target spawns");
+
+    utils::attack(&mut app, gunner, target_id);
+    utils::run_ticks(&mut app, 5);
+    owner_change::hand_over(app.world_mut(), gunner_entity, 1, target_id, Lean::Nothing);
+    utils::run_ticks(&mut app, 8);
+
+    // 100 - (20 + 10): the shell carries player 0's +10, released before the
+    // gunner was taken.
+    assert_eq!(utils::health_as_u32(&app, target), 70);
 }
 
 #[test]
@@ -564,8 +656,8 @@ fn losses(app: &App, target: Entity, bystanders: [Entity; 3]) -> (u32, [u32; 3])
 /// Two players and a roster with a `gunner` firing slow bursting shells, a
 /// `flak` gun whose shell bursts in the air, a stationary 100-hp `dummy` to
 /// catch them, a `skimmer` on the ground that is attacked only in the air, and
-/// a `pylon` on the ground towering into the air, and a two-cell-wide
-/// `mortar` and `bunker`.
+/// a `pylon` on the ground towering into the air, a two-cell-wide `mortar`
+/// and `bunker`, and a `forge` researching `sharpening` (+10 damage).
 fn app() -> App {
     let mut app = utils::make_app(vec![
         PlayerSlot::occupied(0, PlayerType::Human, None, None),
@@ -590,6 +682,26 @@ fn app() -> App {
     {
         let mut registry = app.world_mut().resource_mut::<ContentRegistry>();
         registry.register_tag("armored");
+        // A one-tick research at a `forge` adding 10 damage to every unit of
+        // the player that researched it.
+        let sharpened = registry.register_player_buff(
+            "sharpened",
+            PlayerBuffDef {
+                player_modifiers: Vec::new(),
+                entity_modifiers: vec![EntityModifiers::Stats(vec![EntityModifier {
+                    stat: EntityStatId::DAMAGE,
+                    op: ModifierOp::FlatAdd,
+                    magnitude: FixedI64::from_num(10),
+                }])],
+                duration: None,
+                stack_rule: StackRule::Ignore,
+            },
+        );
+        let sharpening = registry.register_research(
+            "sharpening",
+            ResearchDef::new(Price::new(), 1, Some(sharpened), Vec::new()),
+        );
+        registry.register(utils::building("forge").with_researcher([sharpening]));
         let shell = registry.register_projectile(
             "shell",
             ProjectileDef::new(utils::fixed("0.5"), Aim::Entity),

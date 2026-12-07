@@ -175,6 +175,7 @@ fn finish_rise(world: &mut World, entity: Entity, by: SimulationId) {
     rise::mark_as_risen(world, entity);
     let announced = SimulationEvent::EntityRisen {
         entity: entity_def::simulation_id(world, entity),
+        owner: entity_def::owner(world, entity),
         by,
         origin,
     };

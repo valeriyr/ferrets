@@ -8,7 +8,7 @@ mod utils;
 use bevy::prelude::*;
 use ferrets_content::registry::ContentRegistry;
 use ferrets_simulation::{
-    command::PlayerCommand,
+    command::{PlayerCommand, SkillCasterRef, SkillTarget},
     components::{
         annex::{AnnexComponent, Docking, DocksComponent},
         research::ResearchComponent,
@@ -654,18 +654,53 @@ fn rival_landing_beside_seized_annex_takes_it() {
             .iter()
             .any(|event| matches!(
                 event,
-                SimulationEvent::EntityCaptured {
+                SimulationEvent::EntityOwnerChanged {
                     from: Some(0),
                     to: 1,
                     ..
                 }
             )),
-        "the capture was announced"
+        "the owner change was announced"
     );
     assert!(
         utils::selection(&app).is_empty(),
         "it left the old owner's selection"
     );
+}
+
+#[test]
+fn seized_annex_docked_with_rivals_primary_is_refused_owner_change() {
+    let mut app = utils::annex_app();
+    let (_, keep_id) = utils::create_owned(&mut app, "keep", 10, 10, 0);
+    let lookout = docked_lookout(&mut app, keep_id, 12, 10);
+    let lookout_id = entity_def::simulation_id(app.world(), lookout);
+    let (mesmerist, mesmerist_id) = utils::create_owned(&mut app, "mesmerist", 16, 10, 1);
+
+    mesmerize(&mut app, mesmerist_id, lookout_id);
+
+    // The keep's claim decides whose the lookout is: the cast is refused, and
+    // costs nothing.
+    assert_eq!(entity_def::owner(app.world(), lookout), Some(0));
+    assert_eq!(utils::energy_as_u32(&app, mesmerist), 100);
+}
+
+#[test]
+fn seized_annex_standing_alone_changes_owner_by_cast() {
+    let mut app = utils::annex_app();
+    let (_, keep_id) = utils::create_owned(&mut app, "keep", 10, 10, 0);
+    let lookout = docked_lookout(&mut app, keep_id, 12, 10);
+    let lookout_id = entity_def::simulation_id(app.world(), lookout);
+    // The keep lifts off and flies away, leaving the lookout alone.
+    utils::command_morph(&mut app, keep_id, "keep_aloft");
+    utils::run_ticks(&mut app, utils::APPLY + 5);
+    assert_eq!(primary_of(&app, lookout), Docking::Alone);
+    let (mesmerist, mesmerist_id) = utils::create_owned(&mut app, "mesmerist", 16, 10, 1);
+
+    mesmerize(&mut app, mesmerist_id, lookout_id);
+
+    // 100 - 50 the cast costs.
+    assert_eq!(entity_def::owner(app.world(), lookout), Some(1));
+    assert_eq!(utils::energy_as_u32(&app, mesmerist), 50);
 }
 
 #[test]
@@ -1064,4 +1099,22 @@ fn hand_over(app: &mut App, keep_id: SimulationId, taker: PlayerId) -> Entity {
     ferrets_simulation::spawn::despawn_entity(app.world_mut(), aloft, DeathCause::Depleted);
     utils::run_ticks(app, 1);
     utils::create_owned(app, "keep", 10, 10, taker).0
+}
+
+/// Has player 1's `mesmerist` cast `mesmerism` on `target` by player 1's own
+/// command, and lets the cast land.
+fn mesmerize(app: &mut App, mesmerist: SimulationId, target: SimulationId) {
+    let skill = utils::skill_id(app, "mesmerism");
+    let at = utils::tick(app) + utils::APPLY;
+    utils::run_ticks_commanding(
+        app,
+        utils::APPLY + 2,
+        1,
+        at,
+        vec![PlayerCommand::UseSkill {
+            skill,
+            caster: SkillCasterRef::Entity(mesmerist),
+            target: Some(SkillTarget::Entity(target)),
+        }],
+    );
 }

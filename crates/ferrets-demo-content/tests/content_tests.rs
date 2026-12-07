@@ -39,7 +39,8 @@ use ferrets_bevy::{
         sight_block::SightBlock,
         skills::{
             Away, CasterParty, Casting, EntityCastEffect, EntityCastTarget, FromCasterTo, Journey,
-            PlayerCastEffect, Reach, Recipient, SkillCaster, SummonAt, SummonPlacement, Whom,
+            OwnerChangeScope, PlayerCastEffect, Reach, Recipient, SkillCaster, SummonAt,
+            SummonPlacement, SupplyCap, Whom,
         },
         splash::{SplashDef, SplashShape},
         stand::StandingAct,
@@ -2685,6 +2686,54 @@ fn huntress_dashes_four_cells_without_stopping_to_cast() {
                 }),
             }),
             landing: Landing::Sighted,
+        }
+    );
+}
+
+#[test]
+fn binder_dominates_enemy_and_neutral_units_with_their_passengers() {
+    let registry = ferrets_demo_content::load().expect("demo content loads");
+    let domination = registry
+        .skill("domination")
+        .expect("domination is registered");
+    let binder = registry.entity("binder").expect("binder is registered");
+    assert_eq!(binder.skills, vec![domination]);
+    assert!(
+        registry
+            .entity("gateway")
+            .expect("gateway is registered")
+            .trainer
+            .as_ref()
+            .is_some_and(|trainer| trainer.can_train("binder")),
+        "the gateway trains the binder"
+    );
+
+    let def = registry
+        .skill_def(domination)
+        .expect("domination is defined");
+    let SkillCaster::Entity {
+        costs,
+        casting,
+        effect,
+    } = &def.caster
+    else {
+        panic!("domination is cast by an entity");
+    };
+    assert_eq!(costs, &vec![Cost::Energy(FixedU64::from_num(150))]);
+    assert_eq!(*casting, Casting::Instant);
+    assert_eq!(
+        *effect,
+        EntityCastEffect::ChangeOwner {
+            whom: Whom {
+                relations: Relations::from(Relation::Enemy) | Relation::Neutral,
+                kinds: Kinds::only([
+                    Kind::Tag("biological".to_string()),
+                    Kind::Tag("mechanical".to_string()),
+                ]),
+            },
+            reach: Reach::Within(Area::Around(Quantity::from(7))),
+            scope: OwnerChangeScope::TargetWithPassengers,
+            supply: SupplyCap::Uncapped,
         }
     );
 }

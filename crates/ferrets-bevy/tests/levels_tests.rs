@@ -962,9 +962,10 @@ fn walker_killed_across_scaffold_no_longer_clears_it() {
     let (mut app, walker, kiln_id) = walker_across_scaffold();
     assert!(make_way::clears(app.world(), walker, Some(0)));
 
+    let source = utils::source_of(&app, kiln_id);
     damage::apply(
         app.world_mut(),
-        kiln_id,
+        source,
         walker,
         FixedU64::from_num(1000),
         Slain::Nothing,

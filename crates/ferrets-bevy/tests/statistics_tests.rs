@@ -36,11 +36,13 @@ use ferrets_simulation::{
     events::{DeathCause, EventRecord, SimulationEvent, SpawnCause, SpendCause},
     game_loop::damage,
     movement_model::MovementModel,
+    owner_change,
     resources::PlayerResources,
-    session::{player_slot::PlayerSlot, player_type::PlayerType},
+    session::{player_id::PlayerId, player_slot::PlayerSlot, player_type::PlayerType},
     simulation_id::SimulationId,
     spawn,
     statistics::Statistics,
+    strike::Source,
 };
 
 //
@@ -357,23 +359,63 @@ fn decayed_entity_is_loss_nobody_is_credited_with() {
 }
 
 #[test]
-fn captured_entity_moves_no_tally() {
+fn owner_change_moves_no_tally() {
     let mut app = utils::orders_app();
     let world = app.world_mut();
     let (entity, _) = utils::create_entity(world, "soldier", utils::cell(4, 4), Some(0)).unwrap();
     let (_, taker) = utils::create_entity(world, "soldier", utils::cell(6, 4), Some(1)).unwrap();
 
-    spawn::change_owner(world, entity, 1, taker, Lean::Nothing);
+    owner_change::hand_over(world, entity, 1, taker, Lean::Nothing);
     utils::run_ticks(&mut app, 1);
 
     let soldier = type_id(&app, "soldier");
     let statistics = app.world().resource::<Statistics>();
-    // A capture makes nothing and unmakes nothing: what changed hands was
+    // An owner change makes nothing and unmakes nothing: what changed hands was
     // already on the map, so the tallies of both players stand where they were.
     assert_eq!(statistics.player(0).lost(soldier), 0);
     assert_eq!(statistics.player(0).produced(soldier), 0);
     assert_eq!(statistics.player(1).produced(soldier), 0);
     assert_eq!(statistics.player(1).killed(soldier), 0);
+}
+
+#[test]
+fn trained_unit_is_announced_with_owner_it_came_out_for() {
+    let mut app = utils::orders_app();
+    utils::record_announcements(&mut app);
+    let (_, barracks) = utils::create_owned(&mut app, "barracks", 10, 10, 0);
+    utils::grant_gold(&mut app, 30);
+
+    utils::push_command(
+        &mut app,
+        PlayerCommand::TrainEntity {
+            trainer: barracks,
+            type_name: "soldier".into(),
+        },
+    );
+    utils::run_ticks(&mut app, 30);
+
+    assert_eq!(app.world().resource::<Announced>().trained(), vec![Some(0)]);
+}
+
+#[test]
+fn risen_site_is_announced_with_owner_it_rose_for() {
+    let mut app = utils::orders_app();
+    utils::record_announcements(&mut app);
+    let (_, worker) = utils::create_owned(&mut app, "worker", 5, 5, 0);
+    utils::grant_gold(&mut app, 80);
+
+    utils::push_command(
+        &mut app,
+        PlayerCommand::BuildEntity {
+            builder: worker,
+            type_name: "depot".into(),
+            anchor: utils::cell(10, 10),
+            flush: true,
+        },
+    );
+    utils::run_ticks(&mut app, 40);
+
+    assert_eq!(app.world().resource::<Announced>().risen(), vec![Some(0)]);
 }
 
 #[test]
@@ -423,7 +465,16 @@ fn allied_damage_is_taken_but_not_dealt() {
     let (entity, _) = utils::create_entity(world, "rifleman", utils::cell(4, 4), Some(0)).unwrap();
     let (_, ally) = utils::create_entity(world, "rifleman", utils::cell(6, 4), Some(1)).unwrap();
 
-    damage::apply(world, ally, entity, FixedU64::from_num(10), Slain::Remains);
+    damage::apply(
+        world,
+        Source {
+            entity: ally,
+            side: Some(1),
+        },
+        entity,
+        FixedU64::from_num(10),
+        Slain::Remains,
+    );
     utils::run_ticks(&mut app, 1);
 
     let statistics = app.world().resource::<Statistics>();
@@ -447,7 +498,10 @@ fn dying_attacker_keeps_kill_and_damage_credit() {
     spawn::despawn_entity(world, attacker_entity, DeathCause::Canceled);
     damage::apply(
         world,
-        attacker,
+        Source {
+            entity: attacker,
+            side: Some(0),
+        },
         victim,
         FixedU64::from_num(50),
         Slain::Remains,
@@ -517,7 +571,7 @@ fn canceled_transport_takes_passengers_without_loss_or_kill() {
 }
 
 #[test]
-fn passengers_barred_at_capture_are_uncredited_losses() {
+fn passengers_barred_at_owner_change_are_uncredited_losses() {
     let mut app = utils::transport_app();
     let (wagon_entity, wagon) = utils::create_owned(&mut app, "wagon", 10, 10, 0);
     let (_, rider) = utils::create_owned(&mut app, "rifleman", 12, 10, 0);
@@ -526,14 +580,14 @@ fn passengers_barred_at_capture_are_uncredited_losses() {
     utils::run_until_aboard(&mut app, wagon_entity, 1, 30);
 
     // Handed to player 2, the wagon bars player 0's rider and destroys it.
-    spawn::change_owner(app.world_mut(), wagon_entity, 2, taker, Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), wagon_entity, 2, taker, Lean::Nothing);
     utils::run_ticks(&mut app, 1);
 
     let statistics = app.world().resource::<Statistics>();
     assert_eq!(
         statistics.player(0).lost(type_id(&app, "rifleman")),
         1,
-        "a passenger barred at capture is its owner's loss"
+        "a passenger barred at an owner change is its owner's loss"
     );
     assert_eq!(
         statistics.player(2).killed(type_id(&app, "rifleman")),
@@ -543,7 +597,7 @@ fn passengers_barred_at_capture_are_uncredited_losses() {
 }
 
 #[test]
-fn passenger_barred_at_capture_stays_uncredited_when_holder_is_killed_same_tick() {
+fn passenger_barred_at_owner_change_stays_uncredited_when_holder_is_killed_same_tick() {
     let mut app = utils::transport_app();
     let (wagon_entity, wagon) = utils::create_owned(&mut app, "wagon", 10, 10, 0);
     let (_, rider) = utils::create_owned(&mut app, "rifleman", 12, 10, 0);
@@ -552,9 +606,9 @@ fn passenger_barred_at_capture_stays_uncredited_when_holder_is_killed_same_tick(
     utils::send_to(&mut app, rider, wagon);
     utils::run_until_aboard(&mut app, wagon_entity, 1, 30);
 
-    // Captured and then killed in one tick: the rider was lost to the capture,
-    // not to the kill that came after it.
-    spawn::change_owner(app.world_mut(), wagon_entity, 2, taker, Lean::Nothing);
+    // Handed over and then killed in one tick: the rider was lost to the owner
+    // change, not to the kill that came after it.
+    owner_change::hand_over(app.world_mut(), wagon_entity, 2, taker, Lean::Nothing);
     spawn::despawn_killed(
         app.world_mut(),
         wagon_entity,
@@ -1337,6 +1391,32 @@ impl Announced {
                     cause: SpawnCause::Founded { builder },
                     ..
                 } => Some(*builder),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The owner every trained unit came out for.
+    fn trained(&self) -> Vec<Option<PlayerId>> {
+        self.0
+            .iter()
+            .filter_map(|event| match event {
+                SimulationEvent::EntitySpawned {
+                    owner,
+                    cause: SpawnCause::Trained { .. },
+                    ..
+                } => Some(*owner),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The owner every rise finished for.
+    fn risen(&self) -> Vec<Option<PlayerId>> {
+        self.0
+            .iter()
+            .filter_map(|event| match event {
+                SimulationEvent::EntityRisen { owner, .. } => Some(*owner),
                 _ => None,
             })
             .collect()

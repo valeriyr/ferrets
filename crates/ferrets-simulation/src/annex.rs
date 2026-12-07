@@ -27,6 +27,7 @@ use crate::{
     entity_def,
     entity_index::EntityIndex,
     events::DeathCause,
+    owner_change,
     session::{GameSession, player_id::PlayerId},
     simulation_id::SimulationId,
     spawn,
@@ -56,6 +57,19 @@ pub fn has_standing_annex(world: &World, primary: Entity, type_name: &str) -> bo
             entity_def::of(world, annex).name == type_name && !entity_def::rising(world, annex)
         })
     })
+}
+
+/// Whether `annex`'s owner is decided by its primary: a seized annex
+/// standing in a primary's dock.
+pub(crate) fn follows_primary(world: &World, annex: Entity) -> bool {
+    match primary_of(world, annex) {
+        Docking::Primary(_) => {}
+        Docking::Alone => return false,
+    }
+    match terms(world, annex).claim() {
+        AnnexClaim::Seized => true,
+        AnnexClaim::Bound | AnnexClaim::Allied => false,
+    }
 }
 
 /// Whether `entity` is an annex standing with no primary, on terms that stop
@@ -163,13 +177,10 @@ pub fn advance(world: &mut World) {
     // taker is read as each hand-over runs, so an annex docked with a primary
     // that itself changed hands this tick follows it in the same tick.
     for handover in handovers {
-        // An earlier hand-over in this same loop may have taken the primary or
-        // the annex off the map: dropping a seized annex's orders can end a
-        // change of form that its type declares dies when interrupted. What is
-        // already gone has no hands left to change.
-        if world.get_entity(handover.annex).is_err() {
-            continue;
-        }
+        // An earlier hand-over in this same loop may have left the primary or
+        // the annex dying: dropping a seized annex's orders can end a change
+        // of form that its type declares dies when interrupted. A dying
+        // primary takes nothing, and a dying annex is not handed over.
         let Some(primary) = world.resource::<EntityIndex>().alive(handover.primary) else {
             continue;
         };
@@ -178,7 +189,7 @@ pub fn advance(world: &mut World) {
         if entity_def::owner(world, handover.annex) != Some(taker) {
             // A passenger an annex's new owner bars comes out leaning nowhere
             // in particular, as at a ride's end.
-            spawn::change_owner(
+            owner_change::hand_over(
                 world,
                 handover.annex,
                 taker,

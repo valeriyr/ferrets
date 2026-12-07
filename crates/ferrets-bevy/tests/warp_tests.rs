@@ -40,6 +40,7 @@ use ferrets_simulation::{
         warp::{self, WarpRefusal},
     },
     order::{MoveGoal, Order},
+    owner_change,
     resources::PlayerResources,
     session::GameSession,
     spawn,
@@ -273,7 +274,7 @@ fn warp_called_off_after_relay_changed_hands_leaves_relays_cooldown() {
 
     // The relay is player 1's now: calling player 0's warp off refunds player
     // 0 and leaves the relay's cooldown alone.
-    spawn::change_owner(app.world_mut(), relay, 1, taker, Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), relay, 1, taker, Lean::Nothing);
     utils::push_command(&mut app, PlayerCommand::CancelBuild { site: blade_id });
     utils::run_ticks(&mut app, utils::APPLY);
 
@@ -284,7 +285,7 @@ fn warp_called_off_after_relay_changed_hands_leaves_relays_cooldown() {
 }
 
 #[test]
-fn captured_warp_losing_its_field_refunds_its_payer() {
+fn warp_losing_its_field_to_owner_change_refunds_its_payer() {
     let mut app = app();
     utils::create_owned(&mut app, "beacon", 10, 10, 0);
     let (relay, relay_id) = utils::create_owned(&mut app, "relay", 5, 10, 0);
@@ -297,7 +298,7 @@ fn captured_warp_losing_its_field_refunds_its_payer() {
 
     // Handed to player 1, whose power does not reach it: the warp is called
     // off, its price going back to player 0, who paid it.
-    spawn::change_owner(app.world_mut(), blade, 1, taker, Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), blade, 1, taker, Lean::Nothing);
     utils::run_ticks(&mut app, 1);
 
     assert!(!utils::alive(&app, blade_id));
@@ -671,7 +672,7 @@ fn warped_blade_is_sent_to_its_rally_tick_it_rises() {
 }
 
 #[test]
-fn warped_blade_takes_no_rally_from_relay_since_captured() {
+fn warped_blade_takes_no_rally_from_relay_that_changed_owner() {
     let mut app = app();
     utils::create_owned(&mut app, "beacon", 10, 10, 0);
     let (relay, relay_id) = utils::create_owned(&mut app, "relay", 5, 10, 0);
@@ -684,7 +685,7 @@ fn warped_blade_takes_no_rally_from_relay_since_captured() {
     let blade = utils::single_owned_of_type(app.world_mut(), "blade", 0);
     // The relay changes hands while the blade rises: its rally is another
     // player's now, and the risen blade follows none.
-    spawn::change_owner(app.world_mut(), relay, 1, taker, Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), relay, 1, taker, Lean::Nothing);
     utils::run_ticks(&mut app, RISE_TIME + 1);
 
     assert!(!entity_def::rising(app.world(), blade));

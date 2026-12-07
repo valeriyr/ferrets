@@ -84,8 +84,8 @@ pub fn survives_soft_cancel() -> bool {
 /// Advance a Guard order by one tick.
 ///
 /// Each tick:
-/// 1. If the guarded entity is gone, or the guard's player can no longer make
-///    it out, the order finishes.
+/// 1. If the guarded entity is gone, the guard's player can no longer make it
+///    out, or it has turned hostile, the order finishes.
 /// 2. On due ticks, scan for an engagement — whoever recently hit the ward
 ///    first, then the guard's own surroundings — and suspend into a leashed
 ///    attack on a hit.
@@ -109,6 +109,11 @@ pub fn process(entity: Entity, order: &Order, world: &mut World) -> Processing {
     if let Some(owner) = entity_def::owner(world, entity)
         && !visibility::sees(world, owner, ward, Senses::SeatDeclared)
     {
+        return Processing::state(OrderState::Finished);
+    }
+    // A ward that changed hands to a hostile side is no longer one to guard:
+    // the order is judged again every tick, as it was at its start.
+    if entity_def::relation(world, entity, ward).is_enemy() {
         return Processing::state(OrderState::Finished);
     }
 

@@ -50,6 +50,7 @@ use ferrets_bevy::{
         game_loop::{self, buffs::Bearing},
         movement_model::MovementModel,
         order::Order,
+        owner_change,
         player_research::PlayerResearch,
         resources::PlayerResources,
         selection::Selection,
@@ -968,7 +969,7 @@ fn armed_skill_stays_armed_while_its_leader_can_cast_it() {
     // Armed again, its archer taken by player 1: disarmed.
     app.world_mut().insert_resource(armed());
     app.world_mut().insert_resource(Leading(Some(archer_id)));
-    spawn::change_owner(app.world_mut(), archer, 1, SimulationId(999), Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), archer, 1, SimulationId(999), Lean::Nothing);
     disarm(&mut app);
     assert!(!is_armed(&app));
 }
@@ -1025,7 +1026,7 @@ fn cooldowns_leave_last_selections_skill_buttons_alone_until_card_rebuilds() {
 }
 
 #[test]
-fn captured_leading_entity_loses_its_skill_buttons() {
+fn leading_entity_changing_owner_loses_its_skill_buttons() {
     let mut app = card_app();
     app.world_mut().spawn((hud::CommandCard, Node::default()));
     // One system kept across runs, so it rebuilds only on what changed.
@@ -1043,7 +1044,7 @@ fn captured_leading_entity_loses_its_skill_buttons() {
 
     // Taken by player 1 while still leading the selection: its card is
     // rebuilt as another side's, with no skills to offer.
-    spawn::change_owner(app.world_mut(), archer, 1, SimulationId(999), Lean::Nothing);
+    owner_change::hand_over(app.world_mut(), archer, 1, SimulationId(999), Lean::Nothing);
     app.world_mut()
         .run_system(card)
         .expect("the command card system runs");

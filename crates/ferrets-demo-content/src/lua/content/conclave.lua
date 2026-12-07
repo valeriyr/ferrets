@@ -101,7 +101,7 @@ define_entity("gateway", {
     rise = { time = 120, pools = { health = "initial" } },
     repair_ratio = "0.5",
     trainer = {
-        trains = { "zealot", "stalker", "stilt_walker", "dark_templar", "observer", "arbiter" },
+        trains = { "zealot", "stalker", "stilt_walker", "dark_templar", "observer", "arbiter", "binder" },
     },
     tags = { "building" },
     field_placement = { POWERED, NOT_ON_CREEP },
@@ -384,4 +384,38 @@ define_entity("arbiter", {
     field_sources = {
         { field = "veil", area = 4, growth = "instant", while_rising = "nothing", while_disabled = "nothing" },
     },
+})
+
+-- Domination: the binder takes an enemy's or a neutral's unit for its own
+-- side at once, and whatever of the kind rides inside it, even past the
+-- side's supply cap. Buildings are never taken.
+define_skill("domination", {
+    caster = "entity",
+    cooldown = 0,
+    cost = { energy = "150" },
+    effect = { change_owner = {
+        on = { kind = { "enemy", "neutral" }, only = { tags = { "biological", "mechanical" } }, range = 7 },
+        scope = "target_with_passengers",
+        supply = "uncapped",
+    } },
+})
+-- The binder fights with nothing but its will: no weapon, a deep pool of
+-- energy, and one cast that turns a foe into its own side's.
+define_entity("binder", {
+    race = "conclave",
+    location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+    movement = MOVER,
+    stats = {
+        speed = "0.25", turn_rate = 30, pivot_rate = 30, weight = 3,
+        sight_range = 9,
+        supply_cost = 4,
+        cargo_size = 2,
+    },
+    pools = { health = { maximum = 60 }, energy = { maximum = 200, regen = "0.5", initial = { share = "0.25" } } },
+    dying = FALLS,
+    tags = { "biological" },
+    price = { gold = 150, wood = 150 },
+    train_time = 100,
+    selection = { priority = 10 },
+    skills = { "domination" },
 })

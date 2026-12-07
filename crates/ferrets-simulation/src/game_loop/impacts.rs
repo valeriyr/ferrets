@@ -19,14 +19,14 @@ use crate::{
     entity_index::EntityIndex,
     impacts::{AimedAt, FiredFrom, Following, PendingImpact, PendingImpacts},
     map::Map,
-    session::GameSession,
+    session::{GameSession, player_id::PlayerId},
     simulation_id::SimulationId,
+    strike::{self, Strike},
 };
 use ferrets_content::{
     area::ResolvedArea,
-    attack::{Delivery, Slain, Weapon},
+    attack::Delivery,
     entity_buffs::Interruption,
-    entity_type_def::EntityTypeDef,
     pool_def::PoolId,
     projectile::Aim,
     registry::ContentRegistry,
@@ -56,15 +56,7 @@ pub(super) fn deliver(
     fired_from: FiredFrom,
     origin: FixedUVec2,
     aimed: AimedAt,
-    damage: FixedU64,
 ) {
-    let Some(attacker_id) = world
-        .entity(attacker)
-        .get::<EntityInfoComponent>()
-        .map(EntityInfoComponent::id)
-    else {
-        return;
-    };
     let target = aimed.body();
     let target_id = target.and_then(|target| target_id(world, target));
     // A shot at an entity is aimed at the middle of the cell it stands on
@@ -75,31 +67,19 @@ pub(super) fn deliver(
         AimedAt::Cell(cell) => cell.middle(),
     };
 
-    let delivery = fired_from
-        .weapon(
-            world.resource::<ContentRegistry>(),
-            entity_def::of(world, attacker),
-        )
-        .map(Weapon::delivery)
-        .expect("a delivering entity has the weapon it fired");
-
-    let blast = blast_bands(world, attacker, fired_from);
+    let strike = strike::from_weapon(world, attacker, fired_from);
+    let delivery = strike::weapon(world.resource::<ContentRegistry>(), &strike).delivery();
 
     buffs::interrupt_entity_buffs(world, attacker, Interruption::Attack);
 
     match delivery {
         Delivery::Instant => {
-            let def = entity_def::of(world, attacker).clone();
             land(
                 world,
-                &def,
-                fired_from,
-                attacker_id,
+                &strike,
                 target_id.map_or(Following::Nothing, Following::Target),
                 impact,
                 origin,
-                damage,
-                blast.as_deref(),
             );
         }
         Delivery::Projectile(projectile) => {
@@ -116,11 +96,8 @@ pub(super) fn deliver(
                 .projection()
                 .span(origin.x.abs_diff(impact.x), origin.y.abs_diff(impact.y));
             let tick = world.resource::<GameSession>().tick();
-            let attacker_type = entity_def::type_id(world, attacker);
             let shot = PendingImpact {
-                attacker: attacker_id,
-                attacker_type,
-                fired_from,
+                strike,
                 projectile,
                 // A cell-aimed shot has nobody to follow once it is in the air.
                 target: match (aim, target_id) {
@@ -129,8 +106,6 @@ pub(super) fn deliver(
                 },
                 origin,
                 impact,
-                damage,
-                blast,
                 emitted_on_tick: tick,
                 lands_on_tick: tick + flight_ticks(distance, speed),
             };
@@ -147,12 +122,6 @@ pub fn process_impacts(world: &mut World) {
     let tick = world.resource::<GameSession>().tick();
     let due = world.resource_mut::<PendingImpacts>().take_due(tick);
     for shot in due {
-        // The firing type outlives the firing entity, so the shot still deals its
-        // bonuses even when the attacker is gone.
-        let def = world
-            .resource::<ContentRegistry>()
-            .def(shot.attacker_type)
-            .clone();
         // A shot that follows its target resolves where the target stands or
         // lies now, so its blast lands with it; one aimed at a cell, one whose
         // target went off the map (sent where it went in), or one whose target
@@ -169,36 +138,18 @@ pub fn process_impacts(world: &mut World) {
             },
             Following::Lost | Following::Nothing => shot.impact,
         };
-        land(
-            world,
-            &def,
-            shot.fired_from,
-            shot.attacker,
-            shot.target,
-            impact,
-            shot.origin,
-            shot.damage,
-            shot.blast.as_deref(),
-        );
+        land(world, &shot.strike, shot.target, impact, shot.origin);
     }
 }
 
-/// Applies a hit's direct damage and its blast, if the firing type has one.
-///
-/// The firing type arrives already resolved because the two callers find it
-/// differently: a same-tick hit reads it off the attacker, while a landing shot
-/// reads it from the registry — the attacker may be dead by then.
-#[allow(clippy::too_many_arguments)]
+/// Applies `strike`'s direct damage and its blast, if it has one, landing at
+/// `impact` after a flight from `origin`.
 fn land(
     world: &mut World,
-    attacker_def: &EntityTypeDef,
-    fired_from: FiredFrom,
-    attacker_id: SimulationId,
+    strike: &Strike,
     target: Following,
     impact: FixedUVec2,
     origin: FixedUVec2,
-    damage: FixedU64,
-    blast: Option<&[(ResolvedArea, FixedU64)]>,
 ) {
     // Who takes the hit at full strength: the entity the shot followed, wherever it
     // moved to, and nobody once it is gone or lost; a shot sent to a cell hits
@@ -216,12 +167,8 @@ fn land(
     // A weapon still cannot reach layers it does not target, even standing on
     // the cell the shot arrived at: a shell sent to the ground passes under
     // whatever drifted overhead while it was in flight.
-    let weapon = fired_from
-        .weapon(world.resource::<ContentRegistry>(), attacker_def)
-        .cloned();
-    let targets = weapon
-        .as_ref()
-        .map_or(LayerMask::EMPTY, |weapon| weapon.targets());
+    let weapon = strike::weapon(world.resource::<ContentRegistry>(), strike).clone();
+    let targets = weapon.targets();
     let direct: Vec<Entity> = direct
         .into_iter()
         .filter(|&victim| {
@@ -232,26 +179,31 @@ fn land(
             )
         })
         .collect();
-    // What the weapon leaves of what it kills. A shot whose weapon can no
-    // longer be resolved is one nothing reached anyway: the loop below runs
-    // over an empty list.
-    let slain = weapon.as_ref().map_or(Slain::Remains, Weapon::slain);
+    // What the weapon leaves of what it kills.
+    let slain = weapon.slain();
     for &victim in &direct {
-        let dealt = damage::resolve(world, attacker_def, victim, damage);
-        damage::apply(world, attacker_id, victim, dealt, slain);
+        let dealt = damage::resolve(world, strike, victim);
+        damage::apply(world, strike.source, victim, dealt, slain);
     }
 
-    let Some(bands) = blast else {
+    let Some(bands) = strike.blast.as_deref() else {
         return;
     };
     let splash = weapon
-        .as_ref()
-        .and_then(Weapon::splash)
-        .expect("a shot frozen with bands was fired by a weapon that splashes");
-    let victims = blast_victims(world, splash, bands, attacker_id, &direct, impact, origin);
+        .splash()
+        .expect("a strike frozen with bands was fired by a weapon that splashes");
+    let victims = blast_victims(
+        world,
+        splash,
+        bands,
+        strike.source.side,
+        &direct,
+        impact,
+        origin,
+    );
     for (victim, fraction) in victims {
-        let dealt = damage::resolve_scaled(world, attacker_def, victim, damage, fraction);
-        damage::apply(world, attacker_id, victim, dealt, slain);
+        let dealt = damage::resolve_scaled(world, strike, victim, fraction);
+        damage::apply(world, strike.source, victim, dealt, slain);
     }
 }
 
@@ -263,7 +215,7 @@ fn blast_victims(
     world: &mut World,
     splash: &SplashDef,
     blast: &[(ResolvedArea, FixedU64)],
-    attacker_id: SimulationId,
+    side: Option<PlayerId>,
     direct: &[Entity],
     impact: FixedUVec2,
     origin: FixedUVec2,
@@ -278,10 +230,6 @@ fn blast_victims(
 
     let projection = world.resource::<Map>().projection();
     let session = world.resource::<GameSession>();
-    let attacker_owner = world
-        .resource::<EntityIndex>()
-        .alive(attacker_id)
-        .and_then(|attacker| world.entity(attacker).get::<OwnerComponent>().copied());
 
     let mut caught: Vec<(SimulationId, Entity, FixedU64)> = Vec::new();
     for (entity, id) in candidates {
@@ -307,12 +255,12 @@ fn blast_victims(
         {
             continue;
         }
-        // Without friendly fire the blast spares the attacker's own side. Neutrals
-        // are nobody's ally, so they are still caught.
+        // Without friendly fire the blast spares the side it is dealt for.
+        // Neutrals are nobody's ally, so they are still caught.
         if !splash.friendly_fire()
             && session
                 .relation(
-                    attacker_owner.as_ref().map(OwnerComponent::player),
+                    side,
                     entity_ref
                         .get::<OwnerComponent>()
                         .map(OwnerComponent::player),
@@ -365,31 +313,6 @@ fn band_fraction(
             }
         })
         .map(|&(_, fraction)| fraction)
-}
-
-/// The bands of the splash of `attacker`'s `fired_from` weapon, as the
-/// attacker's stats read now, innermost first: how far each reaches, and the
-/// fraction of full strength its hits land at. `None` for a weapon that
-/// splashes nothing.
-fn blast_bands(
-    world: &World,
-    attacker: Entity,
-    fired_from: FiredFrom,
-) -> Option<Vec<(ResolvedArea, FixedU64)>> {
-    let splash = fired_from
-        .weapon(
-            world.resource::<ContentRegistry>(),
-            entity_def::of(world, attacker),
-        )
-        .and_then(Weapon::splash)?;
-    let (core, fraction) = splash.core();
-    let mut reach = entity_def::resolve_area(world, attacker, core);
-    let mut bands = vec![(reach, fraction)];
-    for (width, fraction) in splash.rings() {
-        reach = reach.widened(entity_def::quantity(world, attacker, width));
-        bands.push((reach, fraction));
-    }
-    Some(bands)
 }
 
 /// Whether `victim` lies within `reach` of the shot's path, sampled at one-cell

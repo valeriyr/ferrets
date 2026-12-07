@@ -639,9 +639,9 @@ fn cues_for(
                 out.push((Cue::Cast, None));
             }
         }
-        // Taking an annex is a gain like finishing a building, heard where it
-        // happens, once for everything taken there at once.
-        SimulationEvent::EntityCaptured {
+        // Taking an entity over is a gain like finishing a building, heard
+        // where it happens, once for everything taken there at once.
+        SimulationEvent::EntityOwnerChanged {
             entity,
             to,
             position,

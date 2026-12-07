@@ -746,7 +746,7 @@ fn shape_for(type_name: &str) -> Shape {
         "archer" | "marine" => Shape::Triangle,
         "wraith" => Shape::Wraith,
         "mortar" => Shape::Pentagon,
-        "medic" | "shaman" | "necromancer" => Shape::Cross,
+        "medic" | "shaman" | "necromancer" | "binder" => Shape::Cross,
         "observer" => Shape::Observer,
         "arbiter" => Shape::Arbiter,
         "ship" | "galley" => Shape::Ship,
@@ -2722,6 +2722,7 @@ pub fn collect_puffs(world: &mut World) {
                     SimulationEvent::EntitySpawned {
                         entity,
                         cause: SpawnCause::Bequeathed { .. },
+                        ..
                     } => Some((*entity, None, PuffKind::Bequeathed)),
                     SimulationEvent::EntityHidden { entity, position } => made_out_before(*entity)
                         .then_some((*entity, Some(*position), PuffKind::Hidden)),

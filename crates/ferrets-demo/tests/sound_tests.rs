@@ -29,6 +29,7 @@ use ferrets_bevy::{
         session::{local_role::LocalRole, player_id::PlayerId},
         simulation_id::SimulationId,
         spawn::{self, Boarding},
+        strike::Source,
     },
     tick::TickPacing,
 };
@@ -108,7 +109,7 @@ fn kill_of_cargo_inside_holder_makes_no_sound() {
 }
 
 #[test]
-fn capture_of_holder_and_its_cargo_is_heard_once() {
+fn owner_change_of_holder_and_its_cargo_is_heard_once() {
     let mut app = sound_app();
     let world = app.world_mut();
     let (bunker, bunker_id) =
@@ -118,8 +119,8 @@ fn capture_of_holder_and_its_cargo_is_heard_once() {
     assert_eq!(spawn::board(world, cargo, bunker), Boarding::Boarded);
     utils::run_ticks(&mut app, 1);
     let world = app.world_mut();
-    let bunker_taken = captured(world, bunker, bunker_id);
-    let cargo_taken = captured(world, cargo, cargo_id);
+    let bunker_taken = owner_changed(world, bunker, bunker_id);
+    let cargo_taken = owner_changed(world, cargo, cargo_id);
     world.resource_mut::<EventRecord>().emit(bunker_taken);
     world.resource_mut::<EventRecord>().emit(cargo_taken);
     play(&mut app);
@@ -204,6 +205,7 @@ fn rise_is_heard_at_risen_entity() {
         .resource_mut::<EventRecord>()
         .emit(SimulationEvent::EntityRisen {
             entity: risen,
+            owner: Some(0),
             by: SimulationId(0),
             origin: RiseOrigin::Founded { payer: Some(0) },
         });
@@ -229,6 +231,7 @@ fn warped_rise_is_heard_at_risen_entity() {
         .resource_mut::<EventRecord>()
         .emit(SimulationEvent::EntityRisen {
             entity: risen,
+            owner: Some(0),
             by: SimulationId(0),
             origin: RiseOrigin::Warped {
                 warper_type: warp_gate,
@@ -254,6 +257,7 @@ fn enemy_rise_is_not_heard() {
         .resource_mut::<EventRecord>()
         .emit(SimulationEvent::EntityRisen {
             entity: risen,
+            owner: Some(1),
             by: SimulationId(0),
             origin: RiseOrigin::Founded { payer: Some(0) },
         });
@@ -278,6 +282,7 @@ fn summon_rising_is_not_heard_as_completion() {
         .resource_mut::<EventRecord>()
         .emit(SimulationEvent::EntityRisen {
             entity: risen,
+            owner: Some(0),
             by: SimulationId(0),
             origin: RiseOrigin::Summoned { skill },
         });
@@ -432,9 +437,9 @@ fn concealed_fire_in_sight_of_watched_side_is_not_heard() {
 }
 
 #[test]
-fn capture_of_concealed_depot_in_sight_of_watched_side_is_not_heard() {
+fn owner_change_of_concealed_depot_in_sight_of_watched_side_is_not_heard() {
     // An observer watching player 1, whose marine stands beside player 0's
-    // depot: the depot is concealed from player 1, so its capture is heard
+    // depot: the depot is concealed from player 1, so its owner change is heard
     // only where it is made out, and here it is only glimpsed.
     let mut app = sound_app_as(LocalRole::Observer);
     app.insert_resource(FogReveal::Fogged);
@@ -455,7 +460,7 @@ fn capture_of_concealed_depot_in_sight_of_watched_side_is_not_heard() {
     );
     utils::run_ticks(&mut app, 1);
     let world = app.world_mut();
-    let taken = captured(world, depot, depot_id);
+    let taken = owner_changed(world, depot, depot_id);
     world.resource_mut::<EventRecord>().emit(taken);
     play(&mut app);
 
@@ -487,6 +492,7 @@ fn rise_of_concealed_depot_in_sight_of_watched_side_is_not_heard() {
         .resource_mut::<EventRecord>()
         .emit(SimulationEvent::EntityRisen {
             entity: depot_id,
+            owner: Some(0),
             by: SimulationId(0),
             origin: RiseOrigin::Founded { payer: Some(0) },
         });
@@ -917,17 +923,19 @@ fn hit_at(victim: SimulationId, position: FixedUVec2) -> SimulationEvent {
     SimulationEvent::DamageLanded {
         target: victim,
         target_owner: Some(1),
-        attacker: SimulationId(0),
-        attacker_owner: Some(0),
+        source: Source {
+            entity: SimulationId(0),
+            side: Some(0),
+        },
         amount: FixedU64::ONE,
         position,
     }
 }
 
-/// Player 0's capture of `entity`, `id`, from player 1, announced where it
-/// is.
-fn captured(world: &World, entity: Entity, id: SimulationId) -> SimulationEvent {
-    SimulationEvent::EntityCaptured {
+/// `entity`, `id`, changing owner from player 1 to player 0, announced
+/// where it is.
+fn owner_changed(world: &World, entity: Entity, id: SimulationId) -> SimulationEvent {
+    SimulationEvent::EntityOwnerChanged {
         entity: id,
         entity_type: entity_def::type_id(world, entity),
         from: Some(1),

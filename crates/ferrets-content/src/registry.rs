@@ -913,6 +913,10 @@ impl ContentRegistry {
                         )
                     }
                     EntityCastEffect::Damage { .. } | EntityCastEffect::Heal { .. } => {}
+                    EntityCastEffect::ChangeOwner { whom, .. } => assert!(
+                        !whom.relations.contains(Relation::Own),
+                        "skill '{name}' hands an entity to the player who owns it: an owner change names no 'own'"
+                    ),
                     EntityCastEffect::Field { field, .. } => assert!(
                         field.index() < self.field_defs.len(),
                         "skill '{name}' acts on an unregistered field"
@@ -1871,7 +1875,8 @@ impl ContentRegistry {
                     EntityCastEffect::ApplyBuff { .. }
                     | EntityCastEffect::RemoveBuff { .. }
                     | EntityCastEffect::Damage { .. }
-                    | EntityCastEffect::Heal { .. } => {}
+                    | EntityCastEffect::Heal { .. }
+                    | EntityCastEffect::ChangeOwner { .. } => {}
                 }
                 match casting {
                     Casting::Delayed { point, period, .. } => {

@@ -52,7 +52,7 @@ use crate::{
         field_source::FieldReach,
         last_hit::LastHitComponent,
         location::LocationComponent,
-        morph::{MorphComponent, MorphStage, MorphUnderWay},
+        morph::{MorphComponent, MorphStage, MorphUnderWay, Refundability},
         movement::MoveComponent,
         order_queue::{CancelPolicy, OrderState},
         patience::Waiting,
@@ -216,7 +216,7 @@ pub fn cancel_processing(
         // A change taken away rather than called off keeps what it took,
         // whatever the transition allows a player to reclaim.
         (MorphCancel::Refundable, CancelPolicy::Force) => Payment::Kept,
-        (MorphCancel::Refundable, CancelPolicy::Soft) => Payment::Returned,
+        (MorphCancel::Refundable, CancelPolicy::Soft) => Payment::from(under_way.refundability),
     };
 
     release_reservation(world, under_way);
@@ -743,7 +743,7 @@ fn finish(
     // The change fizzled: a refundable transition's payment goes back the
     // same way its owner calling it off returns it.
     let payment = match transition.cancel() {
-        MorphCancel::Refundable => Payment::Returned,
+        MorphCancel::Refundable => Payment::from(under_way.refundability),
         MorphCancel::Committed | MorphCancel::Forfeit => Payment::Kept,
     };
     match abandon(world, entity, from, under_way, transition, payment) {
@@ -1229,6 +1229,17 @@ enum Payment {
     Kept,
     /// The payment goes back to the player.
     Returned,
+}
+
+/// What a refundable change gives back when it ends early: the payment,
+/// unless the entity changed hands since it was paid for.
+impl From<Refundability> for Payment {
+    fn from(refundability: Refundability) -> Self {
+        match refundability {
+            Refundability::AsDeclared => Payment::Returned,
+            Refundability::NonRefundable => Payment::Kept,
+        }
+    }
 }
 
 /// Abandons the change `under_way` of `from` before it lands, on the

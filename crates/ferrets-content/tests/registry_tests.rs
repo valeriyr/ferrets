@@ -57,8 +57,9 @@ use ferrets_content::{
     sight_block::SightBlock,
     skills::{
         AimParty, Away, CasterParty, Casting, Count, EntityCastEffect, FromAimTo, FromCasterTo,
-        GatherSight, Gathering, Journey, PaymentPoint, PlayerCastEffect, Reach, Recipient,
-        Shortfall, SkillCaster, SkillDef, Spot, SummonArrival, SummonAt, SummonPlacement, Whom,
+        GatherSight, Gathering, Journey, OwnerChangeScope, PaymentPoint, PlayerCastEffect, Reach,
+        Recipient, Shortfall, SkillCaster, SkillDef, Spot, SummonArrival, SummonAt,
+        SummonPlacement, SupplyCap, Whom,
     },
     splash::{SplashDef, SplashShape},
     stack_rule::StackRule,
@@ -8782,6 +8783,26 @@ fn validate_rejects_swap_aimed_at_unregistered_type() {
 }
 
 //
+// ─── Change owner ─────────────────────────────────────────────────────────────
+
+#[test]
+#[should_panic(
+    expected = "skill 'domination' hands an entity to the player who owns it: an owner change names no 'own'"
+)]
+fn register_rejects_change_owner_naming_own() {
+    let mut registry = utils::ground_registry();
+    registry.register_skill("domination", change_owner(Relation::Own.into()));
+}
+
+#[test]
+fn register_accepts_change_owner_of_allies_enemies_and_neutrals() {
+    let mut registry = utils::ground_registry();
+    let relations = Relations::from(Relation::Ally) | Relation::Enemy | Relation::Neutral;
+    let domination = registry.register_skill("domination", change_owner(relations));
+    assert_eq!(registry.skill("domination"), Some(domination));
+}
+
+//
 // ─── Declared numbers ─────────────────────────────────────────────────────────
 //
 
@@ -9781,4 +9802,26 @@ fn circled(def: EntityTypeDef, radius: &str) -> EntityTypeDef {
         }),
         location.occupies(),
     )
+}
+
+/// A free instant entity skill taking whatever `relations` names, alone and
+/// past the cap.
+fn change_owner(relations: Relations) -> SkillDef {
+    SkillDef {
+        cooldown: 10,
+        caster: SkillCaster::Entity {
+            costs: Vec::new(),
+            casting: Casting::Instant,
+            effect: EntityCastEffect::ChangeOwner {
+                whom: Whom {
+                    relations,
+                    kinds: Kinds::Any,
+                },
+                reach: Reach::Wherever,
+                scope: OwnerChangeScope::Target,
+                supply: SupplyCap::Uncapped,
+            },
+        },
+        requires: Vec::new(),
+    }
 }

@@ -27,6 +27,7 @@ use ferrets_content::{
 };
 use ferrets_math::{FixedU64, facing::Facing};
 use ferrets_simulation::{
+    beside::Lean,
     command::PlayerCommand,
     components::{
         hidden::HiddenComponent,
@@ -37,6 +38,7 @@ use ferrets_simulation::{
     },
     entity_def,
     order::Order,
+    owner_change,
     session::{player_slot::PlayerSlot, player_type::PlayerType},
     simulation_id::SimulationId,
     spawn,
@@ -74,6 +76,30 @@ fn repair_restores_health_at_target_production_rate() {
     assert!(
         utils::order_queue_is_empty(app.world_mut(), worker),
         "the order ends once there is nothing left to mend"
+    );
+}
+
+#[test]
+fn repair_ends_when_its_patient_changes_hands_to_enemy() {
+    let mut app = app();
+    let (depot, depot_id) = utils::create_owned(&mut app, "depot", 10, 10, 0);
+    let (worker, worker_id) = utils::create_owned(&mut app, "worker", 8, 10, 0);
+    utils::wound(&mut app, depot, "40");
+    utils::grant_gold(&mut app, 500);
+    repair(&mut app, worker_id, depot_id);
+    // Two ticks of walking and four of work: 60 + 4 × 5.
+    utils::run_ticks(&mut app, utils::APPLY + 2 + 4);
+    assert_eq!(utils::health_as_u32(&app, depot), 80);
+
+    owner_change::hand_over(app.world_mut(), depot, 1, worker_id, Lean::Nothing);
+    utils::run_ticks(&mut app, 4);
+
+    // Mending an enemy is never the intent: the order ends with the change.
+    assert_eq!(utils::health_as_u32(&app, depot), 80);
+    assert!(
+        !entity_def::orders(app.world(), worker)
+            .iter()
+            .any(|order| matches!(order, Order::Repair { .. }))
     );
 }
 

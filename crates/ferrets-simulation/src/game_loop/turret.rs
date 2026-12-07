@@ -220,7 +220,6 @@ fn work_turret(world: &mut World, entity: Entity, gun: &Gun, state: &mut TurretS
     let stats = attack::weapon_stats(
         world,
         entity,
-        gun.reads.damage,
         gun.reads.range,
         gun.reads.period,
         gun.reads.damage_point,

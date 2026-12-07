@@ -152,6 +152,11 @@ pub fn process(entity: Entity, _order: &Order, world: &mut World) -> Processing 
     if entity_def::rising(world, target) {
         return finish(world, entity, target_id);
     }
+    // A patient that changed hands, or form, may be one the worker would not
+    // mend now: the order is judged again every tick, as it was at its start.
+    if !accepts(world, entity, target) {
+        return finish(world, entity, target_id);
+    }
 
     // A worker inside its job holds no cells and has nothing left to walk. One in the
     // open closes on its target every tick, since a patient can walk away from the
