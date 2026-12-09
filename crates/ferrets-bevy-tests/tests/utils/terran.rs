@@ -1,0 +1,10 @@
+//! The terran content numbers the suites rely on.
+
+/// Ticks a tank takes to train.
+pub const TANK_TICKS: u32 = 100;
+
+/// Ticks the siege tech research takes.
+pub const SIEGE_TECH_TICKS: u32 = 160;
+
+/// Ticks a tech lab takes to rise.
+pub const TECH_LAB_RISE_TICKS: u32 = 80;

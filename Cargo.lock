@@ -2358,6 +2358,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ferrets-bevy-tests"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "ferrets-bevy",
+ "ferrets-demo-content",
+]
+
+[[package]]
 name = "ferrets-content"
 version = "0.1.0"
 dependencies = [

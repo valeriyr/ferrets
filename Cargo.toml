@@ -9,6 +9,7 @@ repository = "https://github.com/valeriyr/ferrets"
 resolver = "3"
 members = [
     "crates/ferrets-bevy",
+    "crates/ferrets-bevy-tests",
     "crates/ferrets-content",
     "crates/ferrets-demo",
     "crates/ferrets-demo-content",

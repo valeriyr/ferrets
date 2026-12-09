@@ -1,0 +1,25 @@
+//! The human content numbers the suites rely on.
+
+/// Ticks the iron weapons research takes.
+pub const IRON_WEAPONS_TICKS: u32 = 200;
+
+/// Ticks the vitality drill research takes.
+pub const VITALITY_DRILL_TICKS: u32 = 160;
+
+/// Ticks an archer takes to train.
+pub const ARCHER_TICKS: u32 = 60;
+
+/// Ticks a peasant takes to train.
+pub const PEASANT_TICKS: u32 = 40;
+
+/// Ticks a mortar takes to train.
+pub const MORTAR_TICKS: u32 = 90;
+
+/// Ticks a blacksmith takes to rise.
+pub const BLACKSMITH_RISE_TICKS: u32 = 100;
+
+/// Ticks a farm takes to rise.
+pub const FARM_RISE_TICKS: u32 = 60;
+
+/// Ticks a training camp takes to rise.
+pub const TRAINING_CAMP_RISE_TICKS: u32 = 120;

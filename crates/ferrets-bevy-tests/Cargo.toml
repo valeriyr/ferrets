@@ -1,0 +1,14 @@
+[package]
+name = "ferrets-bevy-tests"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Games run on the demo content through player commands, as a game built on the engine runs them."
+
+[dependencies]
+bevy.workspace = true
+
+ferrets-bevy.workspace = true
+ferrets-demo-content.workspace = true

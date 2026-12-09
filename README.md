@@ -46,6 +46,7 @@ cargo run --bin demo
 ```text
 crates/
 ├── ferrets-bevy          The ferrets RTS engine as a Bevy plugin
+├── ferrets-bevy-tests    Games run on the demo content through player commands, as a game runs them
 ├── ferrets-content       Content vocabulary and registry for the game engine
 ├── ferrets-demo          Playable demo game built on the engine
 ├── ferrets-demo-content  The demo's races, AI brains, maps, scenarios and ruleset
