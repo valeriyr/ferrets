@@ -1,4 +1,4 @@
-//! Training: a trainer's queue turns a paid order into a unit, gated at the command by what its type requires; a player's cancel drops an entry and gives its price back.
+//! Training: queuing, paying for and canceling units.
 
 mod utils;
 
@@ -20,8 +20,12 @@ fn train_pays_at_order_and_trains_in_turn() {
     // Three archers are paid the tick the orders land; the fourth is
     // unaffordable and refused. 260 − 3 × 80 gold.
     let landed = utils::send(&mut app, 0, vec![utils::train(camp, "archer"); 4]);
-    utils::pin!(app, landed, utils::stocks(&app, 0, utils::GOLD_AND_WOOD), [260, 0] => [20, 0]);
-    assert_eq!(utils::train_queue_len(&app, camp), 3);
+    utils::pin!(
+        app,
+        landed,
+        (utils::stocks(&app, 0, utils::GOLD_AND_WOOD), utils::train_queue_len(&app, camp)),
+        ([260, 0], 0) => ([20, 0], 3)
+    );
 
     // One at a time: each starts the tick after the one ahead of it is out.
     let outs = utils::queue_done_at(landed, human::ARCHER_TICKS, 4);
@@ -192,13 +196,18 @@ fn any_requirement_admits_either_branch() {
 
     // The annex branch alone: the docked factory's tank is paid, the bare
     // one's refused. 400 − 150 gold, 250 − 100 wood.
-    utils::send_and_land(
+    let ordered = utils::send(
         &mut app,
         0,
         vec![utils::train(docked, "tank"), utils::train(bare, "tank")],
     );
+    utils::pin!(
+        app,
+        ordered,
+        utils::stocks(&app, 0, utils::GOLD_AND_WOOD),
+        [400, 250] => [250, 150]
+    );
     assert!(!utils::research_completed(&app, 0, siege_tech));
-    assert_eq!(utils::stocks(&app, 0, utils::GOLD_AND_WOOD), [250, 150]);
 
     // The lab researches siege tech, done on its tick.
     let landed = utils::send(&mut app, 0, vec![utils::research(lab, siege_tech)]);
@@ -345,8 +354,12 @@ fn cancel_train_refunds_queued_unit() {
             utils::cancel_train(camp, 2),
         ],
     );
-    utils::pin!(app, landed, utils::stocks(&app, 0, utils::GOLD_AND_WOOD), [240, 0] => [80, 0]);
-    assert_eq!(utils::train_queue_len(&app, camp), 2);
+    utils::pin!(
+        app,
+        landed,
+        (utils::stocks(&app, 0, utils::GOLD_AND_WOOD), utils::train_queue_len(&app, camp)),
+        ([240, 0], 0) => ([80, 0], 2)
+    );
 
     // The two that remain are out in turn; the dropped third never follows.
     let outs = utils::queue_done_at(landed, human::ARCHER_TICKS, 3);
@@ -370,8 +383,12 @@ fn cancel_train_drops_unit_in_progress_and_restarts_next() {
     // Dropping the one in progress gives its price back the tick the cancel
     // lands.
     let canceled = utils::send(&mut app, 0, vec![utils::cancel_train(camp, 0)]);
-    utils::pin!(app, canceled, utils::stocks(&app, 0, utils::GOLD_AND_WOOD), [0, 0] => [80, 0]);
-    assert_eq!(utils::train_queue_len(&app, camp), 1);
+    utils::pin!(
+        app,
+        canceled,
+        (utils::stocks(&app, 0, utils::GOLD_AND_WOOD), utils::train_queue_len(&app, camp)),
+        ([0, 0], 2) => ([80, 0], 1)
+    );
 
     // The one behind it starts over on the tick the cancel landed: the ticks
     // already worked belonged to the dropped archer.
@@ -397,8 +414,12 @@ fn cancel_train_of_waiting_slot_keeps_progress_of_entry_in_work() {
     // The one waiting its turn: its price comes back the tick the cancel
     // lands.
     let canceled = utils::send(&mut app, 0, vec![utils::cancel_train(camp, 1)]);
-    utils::pin!(app, canceled, utils::stocks(&app, 0, utils::GOLD_AND_WOOD), [0, 0] => [80, 0]);
-    assert_eq!(utils::train_queue_len(&app, camp), 1);
+    utils::pin!(
+        app,
+        canceled,
+        (utils::stocks(&app, 0, utils::GOLD_AND_WOOD), utils::train_queue_len(&app, camp)),
+        ([0, 0], 2) => ([80, 0], 1)
+    );
 
     // The entry in work keeps its progress and is out on its own time; the
     // dropped one never follows.
@@ -419,8 +440,12 @@ fn cancel_train_past_queue_end_changes_nothing() {
         0,
         vec![utils::train(camp, "archer"), utils::cancel_train(camp, 7)],
     );
-    utils::pin!(app, landed, utils::stocks(&app, 0, utils::GOLD_AND_WOOD), [80, 0] => [0, 0]);
-    assert_eq!(utils::train_queue_len(&app, camp), 1);
+    utils::pin!(
+        app,
+        landed,
+        (utils::stocks(&app, 0, utils::GOLD_AND_WOOD), utils::train_queue_len(&app, camp)),
+        ([80, 0], 0) => ([0, 0], 1)
+    );
 
     utils::pin!(
         app,

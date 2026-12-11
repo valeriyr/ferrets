@@ -1,5 +1,4 @@
-//! Casting at a body: the Remains aim, the Summon effect, and the Cast order
-//! that walks a caster into its reach before either happens.
+//! Casting at a body: the Remains aim, the Summon effect and the Cast order.
 
 use bevy::prelude::*;
 use ferrets_content::{
@@ -43,12 +42,12 @@ use ferrets_simulation::{
     command::{PlayerCommand, SkillTarget},
     components::{
         entity_info::EntityInfoComponent, entity_skills::SkillsComponent, last_hit, pools,
-        resource::ResourceSourceComponent, rise::RiseOrigin, stance::Stance,
+        resource::ResourceSourceComponent, stance::Stance,
     },
     cooldown::Cooldown,
     entity_def,
     entity_index::EntityIndex,
-    events::{DeathCause, SimulationEvent, SpawnCause},
+    events::{DeathCause, SimulationEvent},
     field_cover,
     game_loop::{
         cast::{self, AimRefusal, Aiming, CastAim, CastRefusal},
@@ -68,33 +67,6 @@ mod utils;
 //
 // ─── Raising from a body ────────────────────────────────────────────────────
 //
-
-#[test]
-fn raise_spends_body_and_sets_down_what_it_makes() {
-    let mut app = app();
-    let necromancer = caster(&mut app, 5, 5);
-    let body = fallen(&mut app, 6, 5);
-
-    raise(&mut app, necromancer, body);
-    utils::run_ticks(&mut app, 5);
-
-    assert!(
-        app.world()
-            .resource::<EntityIndex>()
-            .remains(body)
-            .is_none(),
-        "the body the cast was aimed at is spent"
-    );
-    assert_eq!(
-        count_of(&app, "skeleton"),
-        2,
-        "exactly the two the skill names stand up"
-    );
-    assert!(
-        owners(&app, "skeleton").all(|owner| owner == Some(0)),
-        "what a caster raises is the caster's own"
-    );
-}
 
 #[test]
 fn exact_raise_stands_on_ground_of_body_it_spends() {
@@ -228,84 +200,6 @@ fn raise_reads_its_count_off_caster() {
 
     // `host_size` 3.5, truncated: three whole skeletons.
     assert_eq!(count_of(&app, "skeleton"), 3);
-}
-
-#[test]
-fn raise_announces_body_it_spent() {
-    let mut app = app();
-    utils::record_announcements(&mut app);
-    let necromancer = caster(&mut app, 5, 5);
-    let body = fallen(&mut app, 6, 5);
-
-    raise(&mut app, necromancer, body);
-    utils::run_ticks(&mut app, 5);
-
-    let announced = &app.world().resource::<utils::Announced>().0;
-    assert!(
-        announced.iter().any(|event| matches!(
-            event,
-            SimulationEvent::RemainsSpent { remains, position, .. }
-                if *remains == body && *position == utils::pos(6, 5)
-        )),
-        "spending a body is announced, so a game can play it"
-    );
-    assert!(
-        announced.iter().any(|event| matches!(
-            event,
-            SimulationEvent::EntitySpawned {
-                cause: SpawnCause::Raised { from, .. },
-                ..
-            } if *from == body
-        )),
-        "what comes up remembers the body it came out of"
-    );
-}
-
-#[test]
-fn raising_is_not_production() {
-    let mut app = app();
-    let necromancer = caster(&mut app, 5, 5);
-    let body = fallen(&mut app, 6, 5);
-
-    raise(&mut app, necromancer, body);
-    utils::run_ticks(&mut app, 5);
-
-    assert_eq!(
-        count_of(&app, "skeleton"),
-        2,
-        "the raise happened, so the tally below is about what it counts as"
-    );
-    let skeleton = app
-        .world()
-        .resource::<ContentRegistry>()
-        .type_id("skeleton")
-        .expect("the type is registered");
-    assert_eq!(
-        utils::produced(&app, skeleton),
-        0,
-        "a spell that lasts a while is not a unit anyone produced"
-    );
-}
-
-#[test]
-fn raise_aimed_at_living_is_refused() {
-    let mut app = app();
-    let necromancer = caster(&mut app, 5, 5);
-    let (_, standing) = utils::create_owned(&mut app, "soldier", 6, 5, 1);
-
-    raise(&mut app, necromancer, standing);
-    utils::run_ticks(&mut app, 5);
-
-    assert_eq!(
-        count_of(&app, "skeleton"),
-        0,
-        "a raise names a body, and what still stands is not one"
-    );
-    assert_eq!(
-        energy_as_u32(&app, necromancer),
-        100,
-        "a refused cast pays nothing"
-    );
 }
 
 #[test]
@@ -691,76 +585,6 @@ fn caster_without_reach_casts_where_it_stands() {
 }
 
 #[test]
-fn body_in_fog_cannot_be_raised() {
-    let mut app = app();
-    // The acolyte sees twenty cells and casts where it stands, so what stops
-    // this raise is the fog over the body and nothing else.
-    let acolyte = summoner(&mut app, 2, 2);
-    let body = fallen(&mut app, 29, 29);
-
-    utils::cast_on(&mut app, acolyte, "raise_where_it_stands", body);
-    utils::run_ticks(&mut app, 5);
-
-    assert_eq!(
-        count_of(&app, "skeleton"),
-        0,
-        "a cast named at what the fog hides is a cast the player could not have known to make"
-    );
-    assert_eq!(
-        energy_as_u32(&app, acolyte),
-        100,
-        "and it paid nothing for it"
-    );
-}
-
-#[test]
-fn rising_summon_arrives_rising_on_its_own() {
-    let mut app = app();
-    let acolyte = summoner(&mut app, 5, 5);
-
-    utils::cast_self(&mut app, acolyte, "raise_mound");
-    utils::run_ticks(&mut app, utils::APPLY + 1);
-
-    let mound = utils::single_owned_of_type(app.world_mut(), "mound", 0);
-    let raise_mound = utils::skill_id(&app, "raise_mound");
-    assert_eq!(
-        entity_def::rise_origin(app.world(), mound),
-        Some(RiseOrigin::Summoned { skill: raise_mound })
-    );
-    utils::run_ticks(&mut app, MOUND_RISE_TIME);
-    assert!(!entity_def::rising(app.world(), mound));
-}
-
-#[test]
-fn rising_summon_is_not_canceled() {
-    let mut app = app();
-    let acolyte = summoner(&mut app, 5, 5);
-    utils::cast_self(&mut app, acolyte, "raise_mound");
-    utils::run_ticks(&mut app, utils::APPLY + 1);
-    let mound = utils::single_owned_of_type(app.world_mut(), "mound", 0);
-    let mound_id = entity_def::simulation_id(app.world(), mound);
-
-    // A summon is a cast that has landed already: nothing calls it off.
-    utils::push_command(&mut app, PlayerCommand::CancelBuild { site: mound_id });
-    utils::run_ticks(&mut app, utils::APPLY);
-    assert!(utils::alive(&app, mound_id));
-    assert!(entity_def::rising(app.world(), mound));
-}
-
-#[test]
-fn rising_summon_counts_toward_no_production() {
-    let mut app = app();
-    let acolyte = summoner(&mut app, 5, 5);
-    utils::cast_self(&mut app, acolyte, "raise_mound");
-    utils::run_ticks(&mut app, utils::APPLY + 1 + MOUND_RISE_TIME);
-
-    let mound = utils::single_owned_of_type(app.world_mut(), "mound", 0);
-    assert!(!entity_def::rising(app.world(), mound));
-    let mound_type = entity_def::type_id(app.world(), mound);
-    assert_eq!(utils::produced(&app, mound_type), 0);
-}
-
-#[test]
 fn summon_lands_only_inside_its_field_rules() {
     let mut app = app();
     utils::create_owned(&mut app, "lantern", 10, 10, 0);
@@ -905,21 +729,6 @@ fn summon_over_spring_walker_stands_on_raises_nothing_until_walker_dies() {
     let well = utils::single_owned_of_type(app.world_mut(), "well", 0);
     assert_eq!(utils::anchor_of(app.world(), well), CellPos::new(10, 10));
     assert_eq!(count_of(&app, "spring"), 0);
-}
-
-#[test]
-fn sighted_summon_lands_only_where_its_side_sees() {
-    let mut app = app();
-    // The acolyte sees twenty cells: (10, 2) lies in sight, (29, 29) in fog.
-    let acolyte = summoner(&mut app, 2, 2);
-
-    utils::cast_at(&mut app, acolyte, "sight_mound", 29, 29);
-    utils::run_ticks(&mut app, utils::APPLY + 1);
-    assert_eq!(count_of(&app, "mound"), 0);
-
-    utils::cast_at(&mut app, acolyte, "sight_mound", 10, 2);
-    utils::run_ticks(&mut app, utils::APPLY + 1);
-    assert_eq!(count_of(&app, "mound"), 1);
 }
 
 #[test]
@@ -1150,31 +959,6 @@ fn worked_cast_walks_in_before_its_work_starts() {
         energy_as_u32(&app, necromancer),
         60,
         "paying then: 100 - 40"
-    );
-}
-
-#[test]
-fn caster_stands_through_what_is_left_of_its_cast() {
-    let mut app = app();
-    let necromancer = caster(&mut app, 5, 5);
-    let body = fallen(&mut app, 6, 5);
-
-    utils::cast_on(&mut app, necromancer, "raise_slowly", body);
-    // Landed on the seventh tick, with a period of eight: three more to stand
-    // through before the order is done with it.
-    utils::run_ticks(&mut app, 8);
-
-    assert_eq!(count_of(&app, "skeleton"), 2, "the cast has landed");
-    assert!(
-        !orders_of(&app, necromancer).is_empty(),
-        "and the caster is still at it"
-    );
-
-    utils::run_ticks(&mut app, 2);
-
-    assert!(
-        orders_of(&app, necromancer).is_empty(),
-        "the cast lets go once its period is out"
     );
 }
 
@@ -2653,19 +2437,6 @@ fn app() -> App {
                 Vec::new(),
             ),
         );
-        let sight_mound = registry.register_skill(
-            "sight_mound",
-            summon_skill(
-                mound,
-                SummonAt::Ground {
-                    reach: Reach::Wherever,
-                },
-                Landing::Sighted,
-                Vec::new(),
-                SummonArrival::Standing,
-                Vec::new(),
-            ),
-        );
         // A lantern lights its owner's glow two cells about itself; a mound
         // summoned rising inside its owner's glow, held to it until risen,
         // for 30 energy.
@@ -2871,7 +2642,6 @@ fn app() -> App {
                     raise_where_it_stands,
                     raise_from_afar,
                     raise_mound,
-                    sight_mound,
                     glow_mound,
                     raise_spire,
                     plant_spire,
@@ -3004,11 +2774,6 @@ fn orders_of(app: &App, unit: SimulationId) -> Vec<Order> {
 /// How many entities of `type_name` stand.
 fn count_of(app: &App, type_name: &str) -> usize {
     owners_of(app, type_name).count()
-}
-
-/// The owner of every standing entity of `type_name`.
-fn owners(app: &App, type_name: &str) -> impl Iterator<Item = Option<u8>> {
-    owners_of(app, type_name)
 }
 
 fn owners_of(app: &App, type_name: &str) -> impl Iterator<Item = Option<u8>> {

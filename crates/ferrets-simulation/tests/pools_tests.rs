@@ -1,4 +1,4 @@
-//! The per-entity pool store, the integer readings of health and energy, and the writes that change a pool.
+//! The per-entity pool store: its readings, its writes and a tick's flow.
 
 use bevy_ecs::{change_detection::Mut, entity::Entity, world::World};
 use ferrets_content::{
@@ -222,6 +222,92 @@ fn following_past_maximum_panics() {
             FixedU64::from_num(101),
         );
     });
+}
+
+//
+// ─── Flow ─────────────────────────────────────────────────────────────────────
+//
+
+#[test]
+fn flow_drains_each_tick_and_stops_at_empty() {
+    // 20 draining 3 a tick: 17, 14, 11, 8, 5, 2, then 2 − 3 is held at empty,
+    // and stays there.
+    let (mut world, unit) = unit_with([Pool::energy(20)]);
+    for expected in [17, 14, 11, 8, 5, 2, 0, 0] {
+        let held = pools::flow(
+            &mut world,
+            unit,
+            PoolId::ENERGY,
+            FixedU64::from_num(20),
+            FixedU64::ZERO,
+            FixedU64::from_num(3),
+        );
+        assert_eq!(held, FixedU64::from_num(expected));
+    }
+}
+
+#[test]
+fn flow_moves_by_regeneration_net_of_drain() {
+    // Each tick moves by 1 − 3 = −2: 20 → 18 → 16 → 14.
+    let (mut world, unit) = unit_with([Pool::energy(20)]);
+    for expected in [18, 16, 14] {
+        let held = pools::flow(
+            &mut world,
+            unit,
+            PoolId::ENERGY,
+            FixedU64::from_num(20),
+            FixedU64::from_num(1),
+            FixedU64::from_num(3),
+        );
+        assert_eq!(held, FixedU64::from_num(expected));
+    }
+}
+
+#[test]
+fn balanced_flow_holds_full_pool() {
+    // 3 − 3 = 0: the full 20 stays 20.
+    let (mut world, unit) = unit_with([Pool::energy(20)]);
+    let held = pools::flow(
+        &mut world,
+        unit,
+        PoolId::ENERGY,
+        FixedU64::from_num(20),
+        FixedU64::from_num(3),
+        FixedU64::from_num(3),
+    );
+    assert_eq!(held, FixedU64::from_num(20));
+}
+
+#[test]
+fn flow_settles_under_lowered_maximum() {
+    // A full 40 under a maximum lowered to 15 settles at 15, its regeneration
+    // held under it.
+    let (mut world, unit) = unit_with([Pool::health(40)]);
+    let held = pools::flow(
+        &mut world,
+        unit,
+        PoolId::HEALTH,
+        FixedU64::from_num(15),
+        FixedU64::lit("0.5"),
+        FixedU64::ZERO,
+    );
+    assert_eq!(held, FixedU64::from_num(15));
+}
+
+#[test]
+fn flow_under_lowest_maximum_keeps_pool_from_empty() {
+    // The lowest a health maximum folds to is 1: a full pool under it holds
+    // 1, not empty.
+    let (mut world, unit) = unit_with([Pool::health(40)]);
+    let held = pools::flow(
+        &mut world,
+        unit,
+        PoolId::HEALTH,
+        FixedU64::ONE,
+        FixedU64::ZERO,
+        FixedU64::ZERO,
+    );
+    assert_eq!(held, FixedU64::ONE);
 }
 
 //

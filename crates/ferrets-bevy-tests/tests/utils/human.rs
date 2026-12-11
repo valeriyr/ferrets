@@ -23,3 +23,15 @@ pub const FARM_RISE_TICKS: u32 = 60;
 
 /// Ticks a training camp takes to rise.
 pub const TRAINING_CAMP_RISE_TICKS: u32 = 120;
+
+/// The tick within an archer's attack cycle its arrow is loosed on.
+pub const ARCHER_DAMAGE_POINT: u32 = 3;
+
+/// The tick within a mortar's attack cycle its shell is fired on.
+pub const MORTAR_DAMAGE_POINT: u32 = 8;
+
+/// Ticks in one of a mortar's attack cycles.
+pub const MORTAR_ATTACK_PERIOD: u32 = 20;
+
+/// Ticks in one of an archer's attack cycles.
+pub const ARCHER_ATTACK_PERIOD: u32 = 7;

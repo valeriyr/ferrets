@@ -1,4 +1,4 @@
-//! Supply: standing providers grant headroom, queued and standing units take it, and training is refused when an order would not fit.
+//! Supply: how providers and units share a player's supply.
 
 mod utils;
 
@@ -73,10 +73,13 @@ fn queued_units_reserve_supply() {
     utils::pin!(
         app,
         landed,
-        (utils::supply_used(&app, 0), utils::stocks(&app, 0, utils::GOLD_AND_WOOD)),
-        (FixedU64::ZERO, [560, 0]) => (FixedU64::from_num(6), [80, 0])
+        (
+            utils::supply_used(&app, 0),
+            utils::stocks(&app, 0, utils::GOLD_AND_WOOD),
+            utils::train_queue_len(&app, camp)
+        ),
+        (FixedU64::ZERO, [560, 0], 0) => (FixedU64::from_num(6), [80, 0], 6)
     );
-    assert_eq!(utils::train_queue_len(&app, camp), 6);
     assert_eq!(utils::entities(&app, 0, "archer").len(), 0);
 
     // The six come out in turn; the refused seventh never follows.

@@ -33,7 +33,7 @@ impl AttackTarget {
 
 /// Bounds an automatic engagement: the fight ends when the target strays beyond a
 /// fixed distance of where the engagement began.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Leash {
     /// The position the engagement started from.
     pub position: FixedUVec2,
@@ -103,7 +103,7 @@ impl MoveGoal {
 }
 
 /// An order an entity is executing or waiting to execute.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Order {
     /// Walk to `goal`.
     Move { goal: MoveGoal },

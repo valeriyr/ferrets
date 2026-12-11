@@ -1,5 +1,4 @@
-//! Projectile delivery: a shot lands after its flight time, its blast falls off by
-//! band, and it outlives the unit that fired it.
+//! Projectiles: what a blast reaches, and where a shot is aimed.
 
 use bevy::prelude::*;
 use ferrets_bevy::map;
@@ -28,11 +27,10 @@ use ferrets_math::{FixedI64, FixedU64};
 use ferrets_nav_grid::nav_grid::NavGrid;
 use ferrets_simulation::{
     beside::Lean,
-    command::{PlayerCommand, SelectMode},
+    command::PlayerCommand,
     impacts::PendingImpacts,
     map::Map,
     movement_model::MovementModel,
-    order::AttackTarget,
     owner_change,
     session::{player_slot::PlayerSlot, player_type::PlayerType},
     spawn,
@@ -42,137 +40,8 @@ use ferrets_simulation::{
 mod utils;
 
 //
-// ─── Flight time ────────────────────────────────────────────────────────────
-//
-
-#[test]
-fn shot_lands_after_its_flight_time() {
-    let mut app = app();
-    let (_, gunner) = utils::create_entity(app.world_mut(), "gunner", utils::cell(5, 5), Some(0))
-        .expect("gunner spawns");
-    let (target, target_id) =
-        utils::create_entity(app.world_mut(), "dummy", utils::cell(9, 5), Some(1))
-            .expect("target spawns");
-
-    utils::attack(&mut app, gunner, target_id);
-    // The command needs three ticks to arrive, then the shell crosses four cells at
-    // half a cell per tick — eight more.
-    utils::run_ticks(&mut app, 5);
-
-    assert_eq!(
-        utils::health_as_u32(&app, target),
-        100,
-        "the shell is still in the air, so nothing has been hit yet"
-    );
-    assert_eq!(
-        app.world().resource::<PendingImpacts>().in_flight().len(),
-        1,
-        "exactly one shot is in flight"
-    );
-
-    utils::run_ticks(&mut app, 8);
-    // One shell has arrived, for the gunner's full 20 damage against an unarmored
-    // target; the next is still in its attack cycle.
-    assert_eq!(utils::health_as_u32(&app, target), 80);
-}
-
-#[test]
-fn wide_shooter_fires_same_flight_either_way() {
-    // The mortar covers (10..11, 10..11) with its middle at (11, 11). A dummy
-    // at (5, 10) has its middle at (5.5, 10.5), one at (16, 10) at
-    // (16.5, 10.5): 11 − 5.5 = 16.5 − 11 = 5.5 cells either way, eleven
-    // ticks at half a cell a tick.
-    for dummy_at in [utils::cell(5, 10), utils::cell(16, 10)] {
-        let mut app = app();
-        let (_, mortar) =
-            utils::create_entity(app.world_mut(), "mortar", utils::cell(10, 10), Some(0))
-                .expect("mortar spawns");
-        let (_, dummy) = utils::create_entity(app.world_mut(), "dummy", dummy_at, Some(1))
-            .expect("dummy spawns");
-
-        utils::attack(&mut app, mortar, dummy);
-        assert_eq!(flight_of(&mut app), 11, "from {dummy_at:?}");
-    }
-}
-
-#[test]
-fn ground_shot_flies_to_cell_middle() {
-    // From the sieger at (5, 14), middle (5.5, 14.5), a shell sent to the
-    // ground at (11, 14) lands on its middle (11.5, 14.5): 6 cells, twelve
-    // ticks at half a cell a tick.
-    let mut app = app();
-    let (_, sieger) = utils::create_entity(app.world_mut(), "sieger", utils::cell(5, 14), Some(0))
-        .expect("sieger spawns");
-
-    utils::push_command(
-        &mut app,
-        PlayerCommand::SelectById {
-            id: sieger,
-            mode: SelectMode::Replace,
-        },
-    );
-    utils::push_command(
-        &mut app,
-        PlayerCommand::Attack {
-            target: AttackTarget::Cell(utils::cell(11, 14)),
-            flush: true,
-        },
-    );
-    utils::run_ticks(&mut app, 6);
-    let shots = app.world().resource::<PendingImpacts>();
-    let [shot] = shots.in_flight() else {
-        panic!("one shell is in the air");
-    };
-    assert_eq!(shot.impact, utils::point("11.5", "14.5"));
-    assert_eq!(shot.lands_on_tick - shot.emitted_on_tick, 12);
-}
-
-#[test]
-fn shot_at_wide_target_flies_to_cell_it_lands_on() {
-    // The bunker covers (10..11, 5..6). From the gunner at (15, 5), middle
-    // (15.5, 5.5), the shell is aimed at (11, 5), middle (11.5, 5.5): 4 cells,
-    // eight ticks at half a cell a tick.
-    let mut app = app();
-    let (_, gunner) = utils::create_entity(app.world_mut(), "gunner", utils::cell(15, 5), Some(0))
-        .expect("gunner spawns");
-    let (_, bunker) = utils::create_entity(app.world_mut(), "bunker", utils::cell(10, 5), Some(1))
-        .expect("bunker spawns");
-
-    utils::attack(&mut app, gunner, bunker);
-    assert_eq!(flight_of(&mut app), 8);
-    let shots = app.world().resource::<PendingImpacts>();
-    assert_eq!(shots.in_flight()[0].impact, utils::point("11.5", "5.5"));
-}
-
-//
 // ─── Blast falloff ──────────────────────────────────────────────────────────
 //
-
-#[test]
-fn blast_damages_bystanders_by_band() {
-    let mut app = app();
-    let (_, gunner) = utils::create_entity(app.world_mut(), "gunner", utils::cell(5, 20), Some(0))
-        .expect("gunner spawns");
-    let (target, target_id) =
-        utils::create_entity(app.world_mut(), "dummy", utils::cell(9, 20), Some(1))
-            .expect("target spawns");
-    // One cell from the impact (half damage) and two cells away (quarter damage).
-    let (near, _) = utils::create_entity(app.world_mut(), "dummy", utils::cell(10, 20), Some(1))
-        .expect("near bystander spawns");
-    let (far, _) = utils::create_entity(app.world_mut(), "dummy", utils::cell(11, 20), Some(1))
-        .expect("far bystander spawns");
-
-    utils::attack(&mut app, gunner, target_id);
-    utils::run_ticks(&mut app, 14);
-
-    let (direct, near_lost, far_lost) = (
-        100 - utils::health_as_u32(&app, target),
-        100 - utils::health_as_u32(&app, near),
-        100 - utils::health_as_u32(&app, far),
-    );
-    // 20 damage at the impact, halved one cell out and quartered two cells out.
-    assert_eq!((direct, near_lost, far_lost), (20, 10, 5));
-}
 
 #[test]
 fn blast_spares_body_targetable_off_its_layers() {
@@ -249,32 +118,6 @@ fn shot_whose_target_died_in_flight_hits_nobody_directly() {
     // A following shot hits its target or nobody: the stand-in takes only the
     // burst, 20 × 0.5 = 10, not the direct 20.
     assert_eq!(100 - utils::health_as_u32(&app, stand_in), 10);
-}
-
-#[test]
-fn blast_spares_own_side_without_friendly_fire() {
-    let mut app = app();
-    let (_, gunner) = utils::create_entity(app.world_mut(), "gunner", utils::cell(5, 26), Some(0))
-        .expect("gunner spawns");
-    let (target, target_id) =
-        utils::create_entity(app.world_mut(), "dummy", utils::cell(9, 26), Some(1))
-            .expect("target spawns");
-    // An own-side unit standing inside the blast.
-    let (ally, _) = utils::create_entity(app.world_mut(), "dummy", utils::cell(10, 26), Some(0))
-        .expect("ally spawns");
-
-    utils::attack(&mut app, gunner, target_id);
-    utils::run_ticks(&mut app, 14);
-
-    // The enemy takes the direct 20; the gunner's own unit stands one cell from the
-    // impact, inside the half-damage band, and is untouched.
-    assert_eq!(
-        (
-            utils::health_as_u32(&app, target),
-            utils::health_as_u32(&app, ally)
-        ),
-        (80, 100)
-    );
 }
 
 #[test]
@@ -438,32 +281,6 @@ fn blast_is_read_off_attacker_when_shot_is_released() {
 //
 
 #[test]
-fn shot_at_footprint_is_aimed_at_its_nearest_cell() {
-    // The keep is anchored at its north-west cell, (5, 5). A shell from the
-    // south-east is aimed at the cell of the footprint nearest the gun, its
-    // south-east corner (7, 7) — the edge the range was measured to — and
-    // lands there, not across the keep on the cell it is anchored at.
-    let mut app = app();
-    let (_, sieger) = utils::create_entity(app.world_mut(), "sieger", utils::cell(11, 11), Some(0))
-        .expect("sieger spawns");
-    let (keep, keep_id) = utils::create_entity(app.world_mut(), "keep", utils::cell(5, 5), Some(1))
-        .expect("keep spawns");
-
-    utils::attack(&mut app, sieger, keep_id);
-    utils::run_ticks(&mut app, utils::APPLY + 1);
-    let shots = app.world().resource::<PendingImpacts>();
-    let [shot] = shots.in_flight() else {
-        panic!("one shell is in the air");
-    };
-    assert_eq!(shot.impact, utils::pos(7, 7));
-
-    // Four cells at half a cell a tick: eight ticks of flight, and 20 off the
-    // keep when it lands.
-    utils::run_ticks(&mut app, 8);
-    assert_eq!(utils::health_as_u32(&app, keep), 280);
-}
-
-#[test]
 fn shot_at_body_is_aimed_at_nearest_cell_it_stands_on() {
     // Under the continuous model a runner of the other side rests with its
     // middle at (10, 20.5), across (9, 20) and (10, 20). A shell from (14, 20)
@@ -513,120 +330,6 @@ fn cell_aimed_shot_misses_target_that_moves_away() {
     );
 }
 
-#[test]
-fn cell_aimed_shot_hits_whoever_stands_on_cell() {
-    // Same shot against a target that does not move: the cell is still occupied when
-    // the shell arrives, so the occupant takes the full hit even with no blast.
-    let mut app = app();
-    let (_, sieger) = utils::create_entity(app.world_mut(), "sieger", utils::cell(5, 8), Some(0))
-        .expect("sieger spawns");
-    let (target, target_id) =
-        utils::create_entity(app.world_mut(), "dummy", utils::cell(11, 8), Some(1))
-            .expect("target spawns");
-
-    utils::attack(&mut app, sieger, target_id);
-    utils::run_ticks(&mut app, 24);
-
-    assert_eq!(100 - utils::health_as_u32(&app, target), 20);
-}
-
-#[test]
-fn cell_aiming_weapon_can_be_ordered_onto_bare_ground() {
-    // Nothing is standing on the cell, so the shell simply lands. What matters is
-    // that the order is accepted and the shot is released at all.
-    let mut app = app();
-    let (_, sieger) = utils::create_entity(app.world_mut(), "sieger", utils::cell(5, 14), Some(0))
-        .expect("sieger spawns");
-
-    utils::push_command(
-        &mut app,
-        PlayerCommand::SelectById {
-            id: sieger,
-            mode: SelectMode::Replace,
-        },
-    );
-    utils::push_command(
-        &mut app,
-        PlayerCommand::Attack {
-            target: AttackTarget::Cell(utils::cell(11, 14)),
-            flush: true,
-        },
-    );
-    utils::run_ticks(&mut app, 6);
-
-    assert_eq!(
-        app.world().resource::<PendingImpacts>().in_flight().len(),
-        1,
-        "the ground attack released a shell"
-    );
-}
-
-#[test]
-fn target_following_weapon_refuses_ground_order() {
-    // The gunner's shells follow what they were fired at, so there is nothing for a
-    // bare cell to mean and the order is dropped rather than silently reinterpreted.
-    let mut app = app();
-    let (gunner_entity, gunner) =
-        utils::create_entity(app.world_mut(), "gunner", utils::cell(5, 18), Some(0))
-            .expect("gunner spawns");
-
-    utils::push_command(
-        &mut app,
-        PlayerCommand::SelectById {
-            id: gunner,
-            mode: SelectMode::Replace,
-        },
-    );
-    utils::push_command(
-        &mut app,
-        PlayerCommand::Attack {
-            target: AttackTarget::Cell(utils::cell(11, 18)),
-            flush: true,
-        },
-    );
-    utils::run_ticks(&mut app, 6);
-
-    assert!(
-        utils::order_queue_is_empty(app.world_mut(), gunner_entity),
-        "the gunner took no order"
-    );
-    assert_eq!(
-        app.world().resource::<PendingImpacts>().in_flight().len(),
-        0,
-        "and released nothing"
-    );
-}
-
-//
-// ─── Outliving the attacker ─────────────────────────────────────────────────
-//
-
-#[test]
-fn shot_lands_after_its_attacker_dies() {
-    let mut app = app();
-    let (gunner_entity, gunner) =
-        utils::create_entity(app.world_mut(), "gunner", utils::cell(5, 12), Some(0))
-            .expect("gunner spawns");
-    let (target, target_id) =
-        utils::create_entity(app.world_mut(), "dummy", utils::cell(9, 12), Some(1))
-            .expect("target spawns");
-
-    utils::attack(&mut app, gunner, target_id);
-    utils::run_ticks(&mut app, 5);
-    assert_eq!(
-        app.world().resource::<PendingImpacts>().in_flight().len(),
-        1,
-        "the shot is in flight"
-    );
-
-    // Kill the gunner while its shell is still traveling.
-    spawn::destroy_entity(app.world_mut(), gunner_entity);
-    utils::run_ticks(&mut app, 8);
-
-    // The gunner is gone, but its shell still deals the 20 damage frozen at release.
-    assert_eq!(utils::health_as_u32(&app, target), 80);
-}
-
 //
 // ─── Helpers ────────────────────────────────────────────────────────────────
 //
@@ -656,8 +359,9 @@ fn losses(app: &App, target: Entity, bystanders: [Entity; 3]) -> (u32, [u32; 3])
 /// Two players and a roster with a `gunner` firing slow bursting shells, a
 /// `flak` gun whose shell bursts in the air, a stationary 100-hp `dummy` to
 /// catch them, a `skimmer` on the ground that is attacked only in the air, and
-/// a `pylon` on the ground towering into the air, a two-cell-wide `mortar`
-/// and `bunker`, and a `forge` researching `sharpening` (+10 damage).
+/// a `pylon` on the ground towering into the air, a `bombard` whose splash
+/// core a buff widens, a `sieger` lobbing at positions, a walking `runner`, a
+/// `tank`, and a `forge` researching `sharpening` (+10 damage).
 fn app() -> App {
     let mut app = utils::make_app(vec![
         PlayerSlot::occupied(0, PlayerType::Human, None, None),
@@ -791,56 +495,6 @@ fn app() -> App {
                 interrupted_by: Vec::new(),
             },
         );
-        // A two-cell-wide gun and target, for flights from and to a middle
-        // between cells.
-        registry.register(
-            EntityTypeDef::new("mortar")
-                .with_location(
-                    utils::GROUND_DOMAIN,
-                    CellSize::new(2, 2),
-                    Solidity::Solid,
-                    Occupancy::Static,
-                    utils::GROUND,
-                )
-                .with_sight_range(12)
-                .with_pool(Pool::health(40))
-                .with_attack(
-                    AttackDef::new(Weapon::new(
-                        utils::GROUND,
-                        Delivery::Projectile(shell),
-                        None,
-                        Slain::Remains,
-                    )),
-                    20,
-                    8,
-                    8,
-                    30,
-                    2,
-                ),
-        );
-        registry.register(
-            EntityTypeDef::new("bunker")
-                .with_location(
-                    utils::GROUND_DOMAIN,
-                    CellSize::new(2, 2),
-                    Solidity::Solid,
-                    Occupancy::Static,
-                    utils::GROUND,
-                )
-                .with_pool(Pool::health(100)),
-        );
-        // A wide, stout target, for where a shot at a footprint is aimed.
-        registry.register(
-            EntityTypeDef::new("keep")
-                .with_location(
-                    utils::GROUND_DOMAIN,
-                    CellSize::new(3, 3),
-                    Solidity::Solid,
-                    Occupancy::Static,
-                    utils::GROUND,
-                )
-                .with_pool(Pool::health(300)),
-        );
         let lob = registry.register_projectile(
             "lob",
             ProjectileDef::new(utils::fixed("0.5"), Aim::Position),
@@ -958,15 +612,4 @@ fn app() -> App {
     app.world_mut().resource::<ContentRegistry>().validate();
     utils::start_game(&mut app);
     app
-}
-
-/// The ticks the one shot in the air takes from release to landing, once the
-/// attack command has arrived and the first swing has fired.
-fn flight_of(app: &mut App) -> u32 {
-    utils::run_ticks(app, utils::APPLY + 1);
-    let shots = app.world().resource::<PendingImpacts>();
-    let [shot] = shots.in_flight() else {
-        panic!("one shell is in the air");
-    };
-    shot.lands_on_tick - shot.emitted_on_tick
 }

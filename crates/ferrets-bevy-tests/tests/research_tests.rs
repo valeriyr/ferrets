@@ -1,4 +1,4 @@
-//! Research: paid at issue, worked by its researcher, completed once per player, landing its buff through the stat fold; a player's cancel gives the price back.
+//! Research: paying for, working, completing and canceling research.
 
 mod utils;
 
@@ -53,14 +53,14 @@ fn completed_research_buffs_existing_and_new_units() {
     let veteran = utils::entity(&app, 0, "archer");
 
     let landed = utils::send_and_land(&mut app, 0, vec![utils::research(blacksmith, iron_weapons)]);
-    let done = utils::done_at(landed, human::IRON_WEAPONS_TICKS);
+    let researched = utils::done_at(landed, human::IRON_WEAPONS_TICKS);
 
     // The buff reaches the archer that predates it at the fold of the tick
     // after the research is done.
-    utils::pin!(app, done, utils::research_completed(&app, 0, iron_weapons), false => true);
+    utils::pin!(app, researched, utils::research_completed(&app, 0, iron_weapons), false => true);
     utils::pin!(
         app,
-        done + 1,
+        researched + 1,
         utils::effective_stat(&app, veteran, EntityStatId::DAMAGE),
         FixedU64::from_num(6) => FixedU64::from_num(8)
     );
@@ -100,9 +100,13 @@ fn completed_research_refuses_repeat() {
     );
 
     // A repeat is refused before payment: on the tick it lands, and after.
-    let repeat = utils::send_and_land(&mut app, 0, vec![utils::research(blacksmith, iron_weapons)]);
+    let repeated =
+        utils::send_and_land(&mut app, 0, vec![utils::research(blacksmith, iron_weapons)]);
     assert_eq!(utils::stocks(&app, 0, utils::GOLD_AND_WOOD), [100, 50]);
-    utils::run_until(&mut app, utils::done_at(repeat, human::IRON_WEAPONS_TICKS));
+    utils::run_until(
+        &mut app,
+        utils::done_at(repeated, human::IRON_WEAPONS_TICKS),
+    );
     assert_eq!(utils::stocks(&app, 0, utils::GOLD_AND_WOOD), [100, 50]);
 }
 
@@ -159,11 +163,11 @@ fn queued_research_starts_when_one_ahead_is_done() {
 
     // Iron weapons runs first; vitality drill waits its turn and starts the
     // tick after iron weapons is done.
-    let done = utils::done_at(landed, human::IRON_WEAPONS_TICKS);
-    utils::pin!(app, done, utils::research_completed(&app, 0, iron_weapons), false => true);
+    let researched = utils::done_at(landed, human::IRON_WEAPONS_TICKS);
+    utils::pin!(app, researched, utils::research_completed(&app, 0, iron_weapons), false => true);
     utils::pin!(
         app,
-        utils::done_at(done + 1, human::VITALITY_DRILL_TICKS),
+        utils::done_at(researched + 1, human::VITALITY_DRILL_TICKS),
         utils::research_completed(&app, 0, vitality_drill),
         false => true
     );
@@ -298,7 +302,7 @@ fn cancel_research_reaches_topic_still_waiting_its_turn() {
         ],
     );
     utils::pin!(app, landed, utils::stocks(&app, 0, utils::GOLD_AND_WOOD), [180, 90] => [0, 0]);
-    let done = utils::done_at(landed, human::IRON_WEAPONS_TICKS);
+    let researched = utils::done_at(landed, human::IRON_WEAPONS_TICKS);
 
     // Vitality drill's price comes back though it never started, the tick the
     // cancel lands.
@@ -311,10 +315,10 @@ fn cancel_research_reaches_topic_still_waiting_its_turn() {
 
     // Iron weapons is untouched and done on time; vitality drill never is,
     // not even by the tick it would have finished, queued behind it.
-    utils::pin!(app, done, utils::research_completed(&app, 0, iron_weapons), false => true);
+    utils::pin!(app, researched, utils::research_completed(&app, 0, iron_weapons), false => true);
     utils::run_until(
         &mut app,
-        utils::done_at(done + 1, human::VITALITY_DRILL_TICKS),
+        utils::done_at(researched + 1, human::VITALITY_DRILL_TICKS),
     );
     assert!(!utils::research_completed(&app, 0, vitality_drill));
     assert_eq!(utils::stocks(&app, 0, utils::GOLD_AND_WOOD), [80, 40]);

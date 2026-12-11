@@ -1,4 +1,4 @@
-//! Entity skills: using a skill applies its effect and pays its costs.
+//! Entity skills: lethal costs, buff recipients and aim refusals.
 
 use bevy::prelude::*;
 use ferrets_content::{
@@ -12,12 +12,9 @@ use ferrets_content::{
     location::{Occupancy, Solidity},
     pool::{Pool, PoolInitial},
     pool_def::PoolId,
-    price::{self, Price},
     quantity::Quantity,
     registry::ContentRegistry,
     relation::{Relation, Relations},
-    requirement::Requirement,
-    research::ResearchDef,
     skills::{Casting, EntityCastEffect, Reach, Recipient, SkillCaster, SkillDef, Spot, Whom},
     stats::ModifierOp,
 };
@@ -32,108 +29,14 @@ use ferrets_simulation::{
         buffs::Bearing,
         cast::{self, AimRefusal, CastAim},
     },
-    player_research::PlayerResearch,
     session::{player_slot::PlayerSlot, player_type::PlayerType},
 };
 
 mod utils;
 
 //
-// ─── Skill use and energy cost ──────────────────────────────────────────────
-//
-
-#[test]
-fn using_skill_applies_effect_and_spends_energy() {
-    let mut app = app();
-    let (mage, mage_id) =
-        utils::create_entity(app.world_mut(), "mage", utils::cell(5, 5), Some(0)).unwrap();
-    let base = utils::effective_damage(&app, mage);
-
-    utils::cast_self(&mut app, mage_id, "battle_focus");
-    utils::run_ticks(&mut app, 5);
-
-    assert_eq!(
-        utils::effective_damage(&app, mage),
-        base + base,
-        "the self-buff skill doubles the mage's damage"
-    );
-    // 100 full − 30 cost, then +1 regen on the cast tick and each of the two
-    // after it: regen runs after the spend within the same tick.
-    assert_eq!(
-        utils::energy_as_u32(&app, mage),
-        73,
-        "the cast spent exactly its 30-point cost"
-    );
-}
-
-//
 // ─── Resource and health costs ──────────────────────────────────────────────
 //
-
-#[test]
-fn skill_with_resource_cost_pays_stockpile() {
-    let mut app = app();
-    let (mage, mage_id) =
-        utils::create_entity(app.world_mut(), "mage", utils::cell(5, 5), Some(0)).unwrap();
-    utils::grant_gold(&mut app, 30);
-    let base = utils::effective_damage(&app, mage);
-    utils::cast_self(&mut app, mage_id, "rally");
-    utils::run_ticks(&mut app, 5);
-
-    assert_eq!(
-        utils::effective_damage(&app, mage),
-        base + base,
-        "the cast applied its buff"
-    );
-    assert_eq!(
-        utils::gold(app.world()),
-        5,
-        "the cast spent exactly its 25-gold cost"
-    );
-}
-
-#[test]
-fn skill_with_unaffordable_resource_cost_is_refused() {
-    let mut app = app();
-    let (mage, mage_id) =
-        utils::create_entity(app.world_mut(), "mage", utils::cell(5, 5), Some(0)).unwrap();
-    utils::grant_gold(&mut app, 10);
-    let base = utils::effective_damage(&app, mage);
-    utils::cast_self(&mut app, mage_id, "rally");
-    utils::run_ticks(&mut app, 5);
-
-    assert_eq!(
-        utils::effective_damage(&app, mage),
-        base,
-        "the refused cast applied nothing"
-    );
-    assert_eq!(
-        utils::gold(app.world()),
-        10,
-        "the refused cast paid nothing"
-    );
-}
-
-#[test]
-fn skill_with_health_cost_pays_health() {
-    let mut app = app();
-    let (mage, mage_id) =
-        utils::create_entity(app.world_mut(), "mage", utils::cell(5, 5), Some(0)).unwrap();
-    let base = utils::effective_damage(&app, mage);
-    utils::cast_self(&mut app, mage_id, "sacrifice");
-    utils::run_ticks(&mut app, 5);
-
-    assert_eq!(
-        utils::effective_damage(&app, mage),
-        base + base,
-        "the cast applied its buff"
-    );
-    assert_eq!(
-        utils::health_as_u32(&app, mage),
-        40,
-        "the cast paid exactly its 10-health cost"
-    );
-}
 
 #[test]
 fn skill_with_lethal_health_cost_is_refused() {
@@ -156,45 +59,6 @@ fn skill_with_lethal_health_cost_is_refused() {
         utils::health_as_u32(&app, mage),
         50,
         "the refused cast paid nothing"
-    );
-}
-
-//
-// ─── Requirements ───────────────────────────────────────────────────────────
-//
-
-#[test]
-fn skill_requirement_gates_cast() {
-    let mut app = app();
-    let (mage, mage_id) =
-        utils::create_entity(app.world_mut(), "mage", utils::cell(5, 5), Some(0)).unwrap();
-    let base = utils::effective_damage(&app, mage);
-
-    // Before the research, the cast is refused outright.
-    utils::cast_self(&mut app, mage_id, "war_secret");
-    utils::run_ticks(&mut app, 5);
-    assert_eq!(
-        utils::effective_damage(&app, mage),
-        base,
-        "the gated cast applied nothing"
-    );
-
-    // Completing the research unlocks the same command.
-    let arcana = app
-        .world()
-        .resource::<ContentRegistry>()
-        .research("arcana")
-        .expect("research defined");
-    app.world_mut()
-        .resource_mut::<PlayerResearch>()
-        .mark_completed(0, arcana);
-
-    utils::cast_self(&mut app, mage_id, "war_secret");
-    utils::run_ticks(&mut app, 5);
-    assert_eq!(
-        utils::effective_damage(&app, mage),
-        base + base,
-        "the unlocked cast applied its buff"
     );
 }
 
@@ -239,19 +103,6 @@ fn buff_cast_on_rising_entity_carrying_its_stat_lands() {
 }
 
 #[test]
-fn buff_cast_on_target_carrying_its_stat_lands() {
-    let mut app = app();
-    let (_, mage_id) =
-        utils::create_entity(app.world_mut(), "mage", utils::cell(5, 5), Some(0)).unwrap();
-    let (other, other_id) =
-        utils::create_entity(app.world_mut(), "mage", utils::cell(7, 5), Some(0)).unwrap();
-
-    utils::cast_on(&mut app, mage_id, "empower", other_id);
-    utils::run_ticks(&mut app, utils::APPLY + 2);
-    assert!(entity_def::bears(app.world(), other, frenzy(&app)));
-}
-
-#[test]
 fn applying_buff_to_entity_lacking_its_stat_is_uncarried() {
     let mut app = app();
     let (totem, _) =
@@ -269,25 +120,6 @@ fn applying_buff_to_entity_lacking_its_stat_is_uncarried() {
         game_loop::buffs::apply_entity_buff(app.world_mut(), mage, frenzy),
         Bearing::Borne
     );
-}
-
-//
-// ─── Heals ───────────────────────────────────────────────────────────────
-//
-
-#[test]
-fn heal_restores_up_to_maximum() {
-    let mut app = app();
-    let (_, mage_id) =
-        utils::create_entity(app.world_mut(), "mage", utils::cell(5, 5), Some(0)).unwrap();
-    let (totem, totem_id) =
-        utils::create_entity(app.world_mut(), "totem", utils::cell(7, 5), Some(0)).unwrap();
-    utils::wound(&mut app, totem, "5");
-
-    // 45 + 10 = 55, held at the totem's 50.
-    utils::cast_on(&mut app, mage_id, "mend", totem_id);
-    utils::run_ticks(&mut app, utils::APPLY + 2);
-    assert_eq!(utils::health_as_u32(&app, totem), 50);
 }
 
 //
@@ -410,37 +242,18 @@ fn aim_heal_at_target_without_health_is_uncarried() {
     );
 }
 
-#[test]
-fn aim_at_own_named_carrier_is_entity() {
-    let mut app = app();
-    let (mage, _) =
-        utils::create_entity(app.world_mut(), "mage", utils::cell(5, 5), Some(0)).unwrap();
-    let (other, other_id) =
-        utils::create_entity(app.world_mut(), "mage", utils::cell(7, 5), Some(0)).unwrap();
-
-    assert_eq!(
-        aim(&app, mage, "bless", Some(SkillTarget::Entity(other_id))),
-        Ok(CastAim::Entity(other))
-    );
-}
-
 //
 // ─── Helpers ────────────────────────────────────────────────────────────────
 //
 
-/// One human player and a `mage`, sight 4, whose self-targeted +100% damage buff can be
-/// cast four ways: `battle_focus` (30 energy), `rally` (25 gold), `sacrifice`
-/// (10 health), and `last_rite` (its whole 50 health) — plus the free
-/// `war_secret`, gated on the `arcana` research, and `empower` (10 energy),
-/// the same buff cast on another of anyone's, and `bless`, the same cast on
-/// another of the caster's own mages, `mend`, a 10-point heal on anyone's,
-/// and `sweep`, a watch over a cell. A `totem` stands with health and no damage, a `banner` with
-/// neither.
+/// One human player and a `mage`, sight 4, whose `last_rite` puts the +100%
+/// damage buff `frenzy` on itself for its whole 50 health; `empower` (10
+/// energy) casts `frenzy` on another of anyone's, and `bless` on another of the
+/// caster's own mages; `mend` is a 10-point heal on anyone's, and `sweep` a
+/// watch over a cell. A `totem` stands with health and no damage, a `banner`
+/// with neither.
 fn app() -> App {
     let mut app = utils::make_app(vec![PlayerSlot::occupied(0, PlayerType::Human, None, None)]);
-    app.world_mut()
-        .resource_mut::<ContentRegistry>()
-        .register_resource("gold");
     let frenzy = utils::register_entity_buff(
         &mut app,
         "frenzy",
@@ -451,37 +264,20 @@ fn app() -> App {
     );
     {
         let mut registry = app.world_mut().resource_mut::<ContentRegistry>();
-        let costed = |costs| SkillDef {
-            cooldown: 5,
-            caster: SkillCaster::Entity {
-                costs,
-                casting: Casting::Instant,
-                effect: EntityCastEffect::ApplyBuff {
-                    buff: frenzy,
-                    on: Recipient::Caster,
-                },
-            },
-            requires: Vec::new(),
-        };
-        let battle_focus = registry.register_skill(
-            "battle_focus",
-            costed(vec![Cost::Energy(FixedU64::from_num(30))]),
-        );
-        let rally = registry.register_skill(
-            "rally",
-            costed(vec![Cost::Resources(price::from([("gold", 25)]))]),
-        );
-        let sacrifice = registry.register_skill(
-            "sacrifice",
-            costed(vec![Cost::Health(FixedU64::from_num(10))]),
-        );
         let last_rite = registry.register_skill(
             "last_rite",
-            costed(vec![Cost::Health(FixedU64::from_num(50))]),
-        );
-        let arcana = registry.register_research(
-            "arcana",
-            ResearchDef::new(Price::new(), 5, None, Vec::new()),
+            SkillDef {
+                cooldown: 5,
+                caster: SkillCaster::Entity {
+                    costs: vec![Cost::Health(FixedU64::from_num(50))],
+                    casting: Casting::Instant,
+                    effect: EntityCastEffect::ApplyBuff {
+                        buff: frenzy,
+                        on: Recipient::Caster,
+                    },
+                },
+                requires: Vec::new(),
+            },
         );
         let empower = registry.register_skill(
             "empower",
@@ -565,13 +361,6 @@ fn app() -> App {
                 requires: Vec::new(),
             },
         );
-        let war_secret = registry.register_skill(
-            "war_secret",
-            SkillDef {
-                requires: vec![Requirement::Research(arcana)],
-                ..costed(Vec::new())
-            },
-        );
         registry.register(
             EntityTypeDef::new("mage")
                 .with_location(
@@ -595,17 +384,7 @@ fn app() -> App {
                     FixedU64::ZERO,
                     PoolInitial::Full,
                 ))
-                .with_skills([
-                    battle_focus,
-                    rally,
-                    sacrifice,
-                    last_rite,
-                    war_secret,
-                    empower,
-                    bless,
-                    mend,
-                    sweep,
-                ]),
+                .with_skills([last_rite, empower, bless, mend, sweep]),
         );
         registry.register(
             EntityTypeDef::new("totem")

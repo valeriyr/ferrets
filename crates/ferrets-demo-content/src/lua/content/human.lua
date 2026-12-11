@@ -244,6 +244,9 @@ define_entity("mortar", {
     -- when it falls is wreckage nobody raises anything from.
     dying = { time = 2 },
     tags = { "mechanical" },
+    -- Siege: its shells breach walls, so a mortar line takes a base apart
+    -- faster than it takes an army.
+    bonus_damage_vs = { building = 10 },
     attack = {
         -- Siege fires at the ground, so it must not take aim at what flies: the
         -- blast below already spares fliers, and a mortar allowed to *target*

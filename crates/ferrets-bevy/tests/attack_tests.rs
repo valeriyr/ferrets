@@ -16,64 +16,14 @@ use ferrets_math::{
 use ferrets_simulation::{
     command::PlayerCommand,
     components::{
-        attack::AttackComponent, location::LocationComponent, movement::MoveComponent,
-        pools::PoolsComponent, stance::Stance, turret::TurretsComponent,
+        location::LocationComponent, movement::MoveComponent, pools::PoolsComponent,
+        stance::Stance, turret::TurretsComponent,
     },
-    entity_def,
     entity_index::EntityIndex,
-    map::Map,
     movement_model::MovementModel,
     order::AttackTarget,
     session::{player_slot::PlayerSlot, player_type::PlayerType},
-    simulation_id::SimulationId,
 };
-
-#[test]
-fn attack_kills_adjacent_target() {
-    let mut app = utils::combat_app();
-    let world = app.world_mut();
-    let (attacker, attacker_id) =
-        utils::create_entity(world, "soldier", utils::cell(5, 5), Some(0)).unwrap();
-    let (target, target_id) =
-        utils::create_entity(world, "dummy", utils::cell(6, 5), None).unwrap();
-
-    utils::select(&mut app, attacker_id);
-    utils::push_command(
-        &mut app,
-        PlayerCommand::Attack {
-            target: AttackTarget::Entity(target_id),
-            flush: true,
-        },
-    );
-
-    // The first hit lands at the damage point: ten damage into twenty health.
-    utils::run_ticks(&mut app, 4);
-    assert_eq!(utils::health_as_u32(&app, target), 10);
-
-    // The target reaches 0 hp and starts dying: out of the alive set, but it
-    // still holds its cell until the dying phase completes.
-    utils::run_ticks(&mut app, 4);
-    assert!(entity_def::dying(app.world(), target));
-    {
-        let world = app.world_mut();
-        assert_eq!(world.resource::<EntityIndex>().alive(target_id), None);
-        assert!(
-            world
-                .resource::<Map>()
-                .nav_grid()
-                .is_occupied(utils::GROUND, CellPos::new(6, 5))
-        );
-    }
-
-    // The dying phase completes and the entity leaves the world.
-    utils::run_ticks(&mut app, 4);
-    utils::assert_despawned(app.world_mut(), target);
-
-    // The attack order finishes once the target is gone.
-    utils::run_ticks(&mut app, 1);
-    assert!(utils::order_queue_is_empty(app.world_mut(), attacker));
-    assert!(app.world_mut().get::<AttackComponent>(attacker).is_none());
-}
 
 #[test]
 fn wide_attacker_stops_at_its_edge_reach() {
@@ -171,40 +121,6 @@ fn attack_chases_target_out_of_range() {
 }
 
 #[test]
-fn stop_cancels_attack() {
-    let mut app = utils::combat_app();
-    let world = app.world_mut();
-    let (attacker, attacker_id) =
-        utils::create_entity(world, "soldier", utils::cell(5, 5), Some(0)).unwrap();
-    let (target, target_id) =
-        utils::create_entity(world, "dummy", utils::cell(6, 5), None).unwrap();
-
-    utils::select(&mut app, attacker_id);
-    utils::push_command(
-        &mut app,
-        PlayerCommand::Attack {
-            target: AttackTarget::Entity(target_id),
-            flush: true,
-        },
-    );
-
-    // Wait for the first hit, then order a stop.
-    utils::run_ticks(&mut app, 4);
-    assert_eq!(utils::health_as_u32(&app, target), 10);
-    utils::push_command(&mut app, PlayerCommand::Stop);
-
-    utils::run_ticks(&mut app, 3);
-    assert!(utils::order_queue_is_empty(app.world_mut(), attacker));
-    let world = app.world_mut();
-    assert!(world.get::<AttackComponent>(attacker).is_none());
-
-    // The target survives on the one hit it took: the stop landed before the
-    // second could.
-    assert_eq!(utils::health_as_u32(&app, target), 10);
-    assert!(!entity_def::dying(app.world(), target));
-}
-
-#[test]
 fn send_to_entity_does_not_attack_ally() {
     // Players 0 and 1 share team 1. A right-click (SendToEntity) from player 0's
     // soldier onto its adjacent ally resolves to Follow, not Attack, so the ally
@@ -244,29 +160,6 @@ fn send_to_entity_does_not_attack_ally() {
     utils::run_ticks(&mut app, 6);
     // The ally kept full health — the right-click never became an attack.
     assert_eq!(utils::health_as_u32(&app, ally), 30);
-}
-
-#[test]
-fn attack_order_with_missing_target_finishes() {
-    let mut app = utils::combat_app();
-    let world = app.world_mut();
-    let (attacker, attacker_id) =
-        utils::create_entity(world, "soldier", utils::cell(5, 5), Some(0)).unwrap();
-
-    utils::select(&mut app, attacker_id);
-    utils::push_command(
-        &mut app,
-        PlayerCommand::Attack {
-            target: AttackTarget::Entity(SimulationId(999)),
-            flush: true,
-        },
-    );
-
-    // The command dispatches on the 3rd tick (2-tick input latency); the order
-    // is created then and finishes the same tick because the target is gone.
-    utils::run_ticks(&mut app, 3);
-    assert!(utils::order_queue_is_empty(app.world_mut(), attacker));
-    assert!(app.world_mut().get::<AttackComponent>(attacker).is_none());
 }
 
 #[test]
@@ -312,39 +205,6 @@ fn shortened_attack_cycle_still_lands_hits() {
         "expected the shortened cycle to land two hits, target at {} hp",
         utils::health_as_u32(&app, target)
     );
-}
-
-#[test]
-fn fractional_attack_cycle_rounds_up() {
-    // The soldier's 4-tick cycle shortened by 2.75 is 1.25 ticks, read as 2,
-    // with the hit on tick 2 of it.
-    let mut app = utils::combat_app();
-    let (attacker, attacker_id) =
-        utils::create_entity(app.world_mut(), "soldier", utils::cell(5, 5), Some(0)).unwrap();
-    let (target, target_id) =
-        utils::create_entity(app.world_mut(), "dummy", utils::cell(6, 5), None).unwrap();
-    let hasty = utils::register_entity_buff(
-        &mut app,
-        "hasty",
-        EntityStatId::ATTACK_PERIOD,
-        ModifierOp::FlatAdd,
-        "-2.75",
-        None,
-    );
-    utils::apply_buff(app.world_mut(), attacker, hasty);
-    utils::select(&mut app, attacker_id);
-    utils::push_command(
-        &mut app,
-        PlayerCommand::Attack {
-            target: AttackTarget::Entity(target_id),
-            flush: true,
-        },
-    );
-
-    // One hit of 10 by the fourth tick; a one-tick cycle would have landed
-    // two and emptied the 20.
-    utils::run_ticks(&mut app, 5);
-    assert_eq!(utils::health_as_u32(&app, target), 10);
 }
 
 #[test]
@@ -586,42 +446,6 @@ fn gun_keeps_its_bearing_after_its_fight_ends() {
         utils::bearing_of(app.world(), gun),
         held,
         "and holds that bearing while it has nothing to shoot"
-    );
-}
-
-/// A body-mounted weapon has no turret to come round, so it turns itself — which
-/// is what infantry does and what keeps a shot leaving on the tick it is ordered.
-#[test]
-fn body_mounted_weapon_turns_itself_and_fires_at_once() {
-    let mut app = utils::combat_app();
-    let world = app.world_mut();
-    let (attacker, attacker_id) =
-        utils::create_entity(world, "soldier", utils::cell(5, 5), Some(0)).unwrap();
-    let (target, target_id) =
-        utils::create_entity(world, "dummy", utils::cell(6, 5), None).unwrap();
-
-    utils::select(&mut app, attacker_id);
-    utils::push_command(
-        &mut app,
-        PlayerCommand::Attack {
-            target: AttackTarget::Entity(target_id),
-            flush: true,
-        },
-    );
-    utils::run_ticks(&mut app, 4);
-
-    assert_eq!(
-        app.world()
-            .get::<LocationComponent>(attacker)
-            .unwrap()
-            .facing,
-        Facing::EAST,
-        "the body comes round to its target itself"
-    );
-    assert_eq!(
-        utils::health_as_u32(&app, target),
-        10,
-        "and the hit lands on the damage point, with no arc to wait for"
     );
 }
 
@@ -981,36 +805,6 @@ fn ground_attack_closes_on_cell_past_its_reach() {
     assert_eq!(
         utils::anchor_of(app.world_mut(), mortar),
         CellPos::new(12, 9)
-    );
-}
-
-#[test]
-fn ground_attack_off_map_is_refused() {
-    // The map is 32 cells tall: (13, 40) lies past its last row. The mortar
-    // takes no order and stays anchored at (13, 10).
-    let mut app = utils::combat_app();
-    let (mortar, mortar_id) = utils::create_entity(
-        app.world_mut(),
-        "rolling_mortar",
-        utils::cell(13, 10),
-        Some(0),
-    )
-    .unwrap();
-
-    utils::select(&mut app, mortar_id);
-    utils::push_command(
-        &mut app,
-        PlayerCommand::Attack {
-            target: AttackTarget::Cell(CellPos::new(13, 40)),
-            flush: true,
-        },
-    );
-    utils::run_ticks(&mut app, 10);
-
-    assert!(utils::order_queue_is_empty(app.world(), mortar));
-    assert_eq!(
-        utils::anchor_of(app.world_mut(), mortar),
-        CellPos::new(13, 10)
     );
 }
 

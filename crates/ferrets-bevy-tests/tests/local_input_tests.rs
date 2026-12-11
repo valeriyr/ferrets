@@ -1,4 +1,4 @@
-//! Local input: the seat a node fields sends through the local frame source and lands as a delivered seat's frame does.
+//! Local input: commands from the seat a node fields.
 
 mod utils;
 

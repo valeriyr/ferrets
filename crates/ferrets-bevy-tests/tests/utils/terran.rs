@@ -8,3 +8,6 @@ pub const SIEGE_TECH_TICKS: u32 = 160;
 
 /// Ticks a tech lab takes to rise.
 pub const TECH_LAB_RISE_TICKS: u32 = 80;
+
+/// The tick within a missile turret's attack cycle its missile is loosed on.
+pub const MISSILE_TURRET_DAMAGE_POINT: u32 = 5;

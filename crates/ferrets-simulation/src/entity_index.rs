@@ -27,6 +27,12 @@ impl EntityIndex {
         self.alive.get(&id).copied()
     }
 
+    /// Returns the dying entity with the given id — remains among them — or
+    /// `None` if it is alive or gone.
+    pub fn dying(&self, id: SimulationId) -> Option<Entity> {
+        self.dying.get(&id).copied()
+    }
+
     /// Returns the remains with the given id, or `None` if the id names
     /// anything else — the living, the dying, or what is already gone.
     pub fn remains(&self, id: SimulationId) -> Option<Entity> {
