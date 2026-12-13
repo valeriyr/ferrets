@@ -1,20 +1,26 @@
 # Nightly build workflow.
 #
-# Fires when the CI workflow finishes on main; the `if:` guard on the prepare
-# job skips everything unless CI concluded with 'success' AND the run originated
-# from this repository (not a fork). Only publishes if CI passed — so the nightly
-# release always contains a tested, lint-clean build.
-# Deletes and recreates a fixed "nightly" pre-release so there is always one download
-# link per platform pointing at the latest main build.
+# Fires when the CI workflow finishes on main; the `if:` guards on the build and
+# test-release jobs skip everything unless CI concluded with 'success' AND the
+# run originated from this repository (not a fork). Only publishes if CI passed —
+# so the nightly release always contains a tested, lint-clean build.
+# Replaces a fixed "nightly" pre-release so there is always one download link
+# per platform pointing at the latest main build.
 # The release is marked as pre-release so it does not appear as the latest stable release.
 #
-# Job topology: prepare → build → checksums; cleanup-on-failure depends on all three.
+# Job topology: build + test-release → publish.
 #
-#   prepare            — recreates the nightly GitHub release (deletes the old one first).
-#   build              — compiles the release demo on each platform in parallel, uploads archives.
-#   checksums          — runs after all build matrix legs succeed; downloads archives, generates and uploads SHA256 sums.
-#   cleanup-on-failure — needs: [prepare, build, checksums]; deletes the release if build or
-#                        checksums failed, was cancelled, or was skipped.
+#   build        — compiles the release demo on each platform in parallel and keeps each
+#                  archive as a workflow artifact; nothing public changes yet.
+#   test-release — runs the whole test suite in the release profile the published
+#                  binaries are built with (CI tests the debug profile).
+#   publish      — runs only after every build matrix leg and test-release succeeded;
+#                  downloads the archives, generates SHA256 sums, then replaces the
+#                  nightly release with all of them at once.
+#
+# A failed build leg, one cancelled because no runner was ever acquired (it happens
+# to hosted macOS runners), or a failed release test skips publish once it ends, so
+# the previous nightly stays up whole instead of being deleted or left half-uploaded.
 
 name: Nightly
 
@@ -22,8 +28,9 @@ name: Nightly
 # workflow_run fires after another workflow finishes. We listen for the "CI"
 # workflow (ci.yml) to complete on the main branch.
 #
-# The `if:` guard on the prepare job below makes sure we only proceed when that
-# run actually succeeded — a failed CI run does not produce a new nightly build.
+# The `if:` guards on the build and test-release jobs below make sure we only
+# proceed when that run actually succeeded — a failed CI run does not produce a
+# new nightly build.
 on:
   workflow_run:
     workflows: ["CI"] # must match the `name:` field in ci.yml exactly.
@@ -32,16 +39,13 @@ on:
 
 # ── Concurrency ───────────────────────────────────────────────────────────────
 # Only one nightly run may be active at a time. If two pushes land in quick
-# succession and both pass CI, the second run waits for the first to finish.
-# Without this, prepare-B would delete and recreate the release while build-A
-# is still uploading, mixing artifacts from two different commits.
+# succession and both pass CI, the second run waits for the first to finish, so
+# two publish jobs never replace the release at the same moment.
 #
-# cancel-in-progress must stay FALSE. Cancelling a run mid-flight still executes
-# its `always()` cleanup-on-failure job (that is what always() means), which
-# would then race with the next run's prepare job and can delete the release
-# that run just created — leaving no nightly at all. Queueing avoids the overlap
-# entirely; GitHub keeps only the newest pending run in the queue, so we still
-# converge on the latest commit.
+# cancel-in-progress stays FALSE: cancelling a run during publish, between its
+# delete and its create, would leave no nightly at all. Queueing avoids that;
+# GitHub keeps only the newest pending run in the queue, so we still converge on
+# the latest commit.
 concurrency:
   group: nightly
   cancel-in-progress: false
@@ -53,90 +57,34 @@ env:
   CARGO_TERM_COLOR: always
 
 # ── Permissions ───────────────────────────────────────────────────────────────
-# Default to no permissions. Each job that needs to write to releases declares
-# `permissions: contents: write` explicitly, so the blast radius of a
-# compromised step is limited to what that specific job actually requires.
+# Default to no permissions. Each job declares exactly what it needs, so the
+# blast radius of a compromised step is limited to that job: the build jobs,
+# which run the workspace's build scripts, only read; only publish can write.
 permissions: {}
 
 jobs:
 
-  # ── prepare ──────────────────────────────────────────────────────────────────
-  # Recreate the nightly GitHub release so it always points at the current commit.
-  #
-  # Why delete and recreate instead of just updating?
-  # GitHub releases store assets as a flat list. Updating a release does not remove
-  # old assets, so a fresh delete+create is the simplest way to guarantee a clean slate.
-  prepare:
+  # ── build ─────────────────────────────────────────────────────────────────────
+  # Compile the demo (the `ferrets-demo` package's `demo` binary) on each platform, pack it
+  # into an archive (.tar.gz on Linux/macOS, .zip on Windows), and keep the
+  # archive as a workflow artifact for the publish job.
+  build:
     # Only run when:
     #   1. The upstream CI run concluded with 'success' (not failure/cancelled/etc.).
     #   2. The triggering run originated from THIS repository, not a fork.
     #      Without the head_repository check, a fork contributor who names their
     #      branch 'main' satisfies the branches: filter and the build job would
-    #      check out the fork's code (potentially a malicious build.rs) while
-    #      holding a contents:write token.
+    #      check out the fork's code (potentially a malicious build.rs).
     # Note: `if:` fields are evaluated as expressions by GitHub Actions — the
     # ${{ }} wrapper is not needed and is omitted here for clarity.
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.head_repository.full_name == github.repository
 
-    # Explicit grant: this job needs to write to repository contents (releases are
-    # stored there). The workflow-level `permissions: {}` grants nothing by default,
-    # so every job that needs access must declare it explicitly.
+    # Read-only: checkout needs to read the repository; the artifact upload
+    # uses the run's own artifact store, which needs no token scope.
     permissions:
-      contents: write
-
-    runs-on: ubuntu-latest
-    steps:
-      # No checkout step: this job never touches the source tree. Every gh CLI
-      # call targets the repository explicitly via the GH_REPO env var, so no
-      # git context is needed.
-      - name: Recreate nightly release
-        run: |
-          # Delete the previous nightly release if it exists.
-          # --cleanup-tag also deletes the `nightly` git tag — without it the tag stays
-          # pointing at the old commit and `gh release create nightly` fails on the next
-          # run because the tag already exists.
-          # stderr is NOT suppressed here: real errors (bad token, rate-limit, network)
-          # should be visible in the log. `|| true` only suppresses the non-zero exit
-          # code that gh returns when the release does not exist yet (first run).
-          gh release delete nightly --yes --cleanup-tag || true
-
-          # Take the first 8 characters of the commit SHA for a short human-readable link.
-          SHORT_SHA=$(echo "$HEAD_SHA" | cut -c1-8)
-
-          # Create a new pre-release tagged "nightly".
-          # --target pins the git tag to HEAD_SHA — the exact commit CI tested. Without
-          # this flag gh tags the current HEAD of the default branch, which may be a
-          # different, untested commit if another push landed while this workflow ran.
-          # --prerelease means GitHub will not show this as the "Latest" release on the
-          # repo's main page — it stays clearly labelled as a development build.
-          gh release create nightly \
-            --prerelease \
-            --target "$HEAD_SHA" \
-            --title "Nightly ($(date -u '+%Y-%m-%d'))" \
-            --notes "Built from [\`$SHORT_SHA\`]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$HEAD_SHA) on \`main\`."
-        env:
-          # GITHUB_TOKEN is an automatically generated short-lived token that GitHub
-          # injects into every workflow run. No manual secret setup required.
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
-          # Use the SHA from the upstream CI run, not GITHUB_SHA. With workflow_run,
-          # GITHUB_SHA is the HEAD of main when this workflow fires — which can differ
-          # if two commits land in quick succession. head_sha is the exact commit that
-          # CI tested and approved.
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-
-  # ── build ─────────────────────────────────────────────────────────────────────
-  # Compile the demo (the `ferrets-demo` package's `demo` binary) on each platform, pack it
-  # into an archive (.tar.gz on Linux/macOS, .zip on Windows), and upload the
-  # archive to the nightly release.
-  build:
-    # Wait for the release to exist before trying to upload to it.
-    needs: prepare
-
-    permissions:
-      contents: write
+      contents: read
 
     # Matrix strategy: each entry in `include` becomes an independent parallel job.
     # fail-fast: false means a failure on one platform does not cancel the others.
@@ -154,6 +102,9 @@ jobs:
     # ${{ matrix.os }} expands to the value from whichever matrix row this job is.
     runs-on: ${{ matrix.os }}
 
+    # A warm build takes 2–20 minutes; the limit leaves room for a cold cache.
+    timeout-minutes: 60
+
     # Use bash for every run step on every platform. Windows runners default to
     # PowerShell, where `"$ARCHIVE"`-style environment variable references would
     # silently expand to an empty string instead of the archive name.
@@ -164,9 +115,12 @@ jobs:
     steps:
       # Check out the exact commit that CI tested, not just the current HEAD of main.
       # This keeps the build and the test run in sync even when commits land quickly.
-      - uses: actions/checkout@v4
+      # persist-credentials: false keeps the token out of .git/config while
+      # the workspace's build scripts run; nothing later in the job uses git.
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
 
       # System libraries + Cargo cache; see .github/actions/setup. The
       # distinct prefix keeps this release-profile cache namespace apart from
@@ -183,6 +137,7 @@ jobs:
         run: cargo build --release --locked --bin demo
 
       - name: Package
+        id: package
         # SUFFIX is passed via env: so the matrix value is never interpolated directly
         # into the shell script body — safe even if the matrix were made dynamic.
         #
@@ -203,81 +158,150 @@ jobs:
             # so the archive contains `demo` at the top level (no path prefix).
             tar -czf "$ARCHIVE" -C target/release demo
           fi
-          # Write the archive name to GITHUB_ENV so the next step can reference it
-          # without repeating the matrix suffix expansion.
-          echo "ARCHIVE=$ARCHIVE" >> "$GITHUB_ENV"
+          # Expose the archive name as a step output so the upload step can
+          # reference it without repeating the matrix suffix expansion.
+          echo "archive=$ARCHIVE" >> "$GITHUB_OUTPUT"
 
-      # --clobber replaces the asset if a previous partial run already uploaded it.
-      - name: Upload to nightly release
-        run: gh release upload nightly "$ARCHIVE" --clobber
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
+      # One artifact per platform, named after the platform so publish can
+      # download them all by pattern. The archive is already compressed, so
+      # it is stored uncompressed inside the artifact zip. The artifact only
+      # feeds publish, so it is kept a week instead of the 90-day default;
+      # overwrite lets "Re-run all jobs" replace the earlier upload.
+      - name: Keep archive for publish
+        uses: actions/upload-artifact@v7
+        with:
+          name: nightly-${{ matrix.suffix }}
+          path: ${{ steps.package.outputs.archive }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          overwrite: true
 
-  # ── checksums ─────────────────────────────────────────────────────────────────
-  # Generate a SHA256 digest for every archive and publish it as checksums.txt.
+  # ── test-release ──────────────────────────────────────────────────────────────
+  # Run every test in the release profile before a release build is published:
+  # release turns off debug assertions and overflow checks, so a release binary
+  # can behave differently from the debug build CI tested. Linux only: the
+  # simulation is integer-only, and CI's debug run covers every platform.
+  test-release:
+    # Same guard as build: a successful CI run from this repository only.
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+
+    permissions:
+      contents: read
+
+    runs-on: ubuntu-latest
+
+    # Optimized test binaries compile slower than CI's debug ones; the limit
+    # leaves room for a cold cache and stops a hung test from holding a runner
+    # for GitHub's six-hour default.
+    timeout-minutes: 120
+
+    steps:
+      # The commit CI tested, as in build.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+
+      # System libraries + Cargo cache, plus the Linux disk cleanup the test
+      # binaries need; see .github/actions/setup. The nightly prefix keeps the
+      # release-profile cache apart from CI's debug test cache.
+      - uses: ./.github/actions/setup
+        with:
+          prefix-key: v0-rust-nightly
+          free-disk: true
+
+      - name: Test
+        run: cargo test --workspace --all-features --locked --release
+
+  # ── publish ───────────────────────────────────────────────────────────────────
+  # Replace the nightly release with this run's archives and their SHA256 sums.
   # Users can verify their download has not been corrupted or tampered with by
   # running (--ignore-missing skips the platforms they did not download):
   #   sha256sum --ignore-missing -c checksums.txt
-  checksums:
-    # Wait for all build jobs to finish so every archive is already in the release.
-    needs: build
+  #
+  # Why delete and recreate instead of just updating?
+  # GitHub releases store assets as a flat list. Updating a release does not remove
+  # old assets, so a fresh delete+create is the simplest way to guarantee a clean slate.
+  # The release is missing only from the delete until create has uploaded the
+  # assets and published it.
+  publish:
+    # Runs only when every build leg and the release tests succeeded: without
+    # `if:`, needs: already skips this job when any of them failed, was
+    # cancelled or was skipped.
+    needs: [build, test-release]
 
+    # Explicit grant: this job writes the release (releases are stored under
+    # repository contents). The workflow-level `permissions: {}` grants nothing
+    # by default.
     permissions:
       contents: write
 
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      # Download all archive assets (.tar.gz for Linux/macOS, .zip for Windows)
-      # from the nightly release into the `archives/` folder.
-      # GH_REPO tells the gh CLI which repository to target — this job has no checkout
-      # step so the gh CLI cannot infer the repo from the git remote.
-      - name: Download release archives
-        run: gh release download nightly --pattern "*.tar.gz" --pattern "*.zip" --dir archives
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
+      # No checkout step: this job never touches the source tree. Every gh CLI
+      # call targets the repository explicitly via the GH_REPO env var, so no
+      # git context is needed.
+
+      # merge-multiple puts every platform's archive straight into archives/
+      # instead of one subfolder per artifact.
+      - name: Download archives
+        uses: actions/download-artifact@v8
+        with:
+          pattern: nightly-*
+          path: archives
+          merge-multiple: true
 
       - name: Generate checksums
+        working-directory: archives
         run: |
-          cd archives
           # sha256sum writes one line per file: "<hex-digest>  <filename>"
           # Printing to stdout as well makes the digest visible in the CI log.
-          sha256sum *.tar.gz *.zip > ../checksums.txt
-          cat ../checksums.txt
+          sha256sum *.tar.gz *.zip > checksums.txt
+          cat checksums.txt
 
-      - name: Upload checksums
-        run: gh release upload nightly checksums.txt --clobber
+      - name: Replace nightly release
+        working-directory: archives
+        run: |
+          # Delete the previous nightly release, then its tag: the tag on its own
+          # also covers one that outlived its release (a failed delete, a tag
+          # pushed by hand). `|| true` lets a run with nothing to delete go on.
+          gh release delete nightly --yes || true
+          gh api -X DELETE "repos/$GH_REPO/git/refs/tags/nightly" || true
+
+          # Take the first 8 characters of the commit SHA for a short human-readable link.
+          SHORT_SHA=$(echo "$HEAD_SHA" | cut -c1-8)
+
+          # Create a new pre-release tagged "nightly" with every asset in one call.
+          # --target pins the git tag to HEAD_SHA — the exact commit CI tested. Without
+          # this flag gh tags the current HEAD of the default branch, which may be a
+          # different, untested commit if another push landed while this workflow ran.
+          # --prerelease means GitHub will not show this as the "Latest" release on the
+          # repo's main page — it stays clearly labeled as a development build.
+          gh release create nightly \
+            --prerelease \
+            --target "$HEAD_SHA" \
+            --title "Nightly ($(date -u '+%Y-%m-%d'))" \
+            --notes "Built from [\`$SHORT_SHA\`]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$HEAD_SHA) on \`main\`." \
+            *.tar.gz *.zip checksums.txt
+
+          # A tag that survived the delete makes the new release keep the old
+          # commit and ignore --target; fail the run so that gets noticed.
+          tag_sha=$(gh api "repos/$GH_REPO/git/ref/tags/nightly" --jq '.object.sha')
+          if [[ "$tag_sha" != "$HEAD_SHA" ]]; then
+            echo "nightly tag points at $tag_sha, expected $HEAD_SHA" >&2
+            exit 1
+          fi
         env:
+          # GITHUB_TOKEN is an automatically generated short-lived token that GitHub
+          # injects into every workflow run. No manual secret setup required.
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-
-  # ── cleanup-on-failure ────────────────────────────────────────────────────────
-  # Deletes the nightly release whenever build or checksums did not fully succeed
-  # (failed, cancelled, or skipped), so users never see a partial or
-  # checksum-less release.
-  #
-  # Why always() is required: without it GitHub Actions wraps the if: expression
-  # with an implicit success() check. When build fails, success() is false and
-  # the entire condition evaluates to false — the cleanup job is silently skipped,
-  # which is exactly the opposite of what we want.
-  #
-  # Why needs.prepare.result == 'success' is required: if prepare was skipped
-  # (because CI failed or the trigger came from a fork) no release was created,
-  # so there is nothing to clean up. Without this guard the job would call
-  # `gh release delete` on a release that does not exist.
-  cleanup-on-failure:
-    if: >-
-      always() &&
-      needs.prepare.result == 'success' &&
-      (needs.build.result != 'success' || needs.checksums.result != 'success')
-    needs: [prepare, build, checksums]
-    permissions:
-      contents: write
-    runs-on: ubuntu-latest
-    steps:
-      - name: Delete partial nightly release
-        run: gh release delete nightly --yes --cleanup-tag || true
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
+          # Use the SHA from the upstream CI run, not GITHUB_SHA. With workflow_run,
+          # GITHUB_SHA is the HEAD of main when this workflow fires — which can differ
+          # if two commits land in quick succession. head_sha is the exact commit that
+          # CI tested and approved.
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}

@@ -2107,6 +2107,7 @@ fn placement_parts_from_reserved_ground_only_what_contact_moves() {
 }
 
 #[test]
+#[cfg_attr(not(debug_assertions), ignore = "guards a debug assertion")]
 #[should_panic(expected = "a body holding a reservation marks what it marked when it reserved")]
 fn reserving_body_moved_off_its_mark_is_caught() {
     let mut app = titan_app();

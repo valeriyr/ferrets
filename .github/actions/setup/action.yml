@@ -1,8 +1,9 @@
 # Shared job setup: the Linux system libraries Bevy links against, plus the
-# Cargo cache. Used by every job that compiles the workspace, so a new system
-# dependency or a caching change is made in exactly one place.
+# Cargo cache, plus an opt-in Linux disk cleanup. Used by every job that
+# compiles the workspace, so a new system dependency or a caching change is
+# made in exactly one place.
 name: Setup build environment
-description: Install Linux build dependencies and restore the Cargo cache.
+description: Install Linux build dependencies, optionally free disk, and restore the Cargo cache.
 
 inputs:
   prefix-key:
@@ -12,10 +13,29 @@ inputs:
       relying on their job ids staying unique across workflows.
     required: false
     default: v0-rust
+  free-disk:
+    description: >-
+      'true' removes the Linux runner's preinstalled SDKs before anything is
+      restored, for jobs that link every integration test binary. Ignored on
+      macOS and Windows.
+    required: false
+    default: 'false'
 
 runs:
   using: composite
   steps:
+    # The Ubuntu runner ships preinstalled SDKs this workspace never uses;
+    # removing them frees disk for the test binaries (the df lines log how
+    # much). Runs first so the cache restore and the build both have the
+    # freed space.
+    - name: Free disk space
+      if: runner.os == 'Linux' && inputs.free-disk == 'true'
+      shell: bash
+      run: |
+        df -h /
+        sudo rm -rf /usr/share/dotnet /usr/local/lib/android /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL
+        df -h /
+
     # Bevy links against system libraries on Linux (audio via ALSA, device
     # events via udev, windowing via X11/Wayland). GitHub's Ubuntu runners do
     # not ship the development headers, so compiling the workspace fails

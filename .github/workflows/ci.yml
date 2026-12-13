@@ -70,11 +70,12 @@ jobs:
   fmt:
     name: Format
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       # Check out the repository contents into the working directory.
       # actions/checkout is an official GitHub Action maintained at
       # https://github.com/actions/checkout.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # `--` separates Cargo flags from rustfmt flags.
       # `--check` makes rustfmt exit non-zero if it would change any file
@@ -98,8 +99,10 @@ jobs:
       matrix:
         os: [ ubuntu-latest, macos-latest, windows-latest ]
     runs-on: ${{ matrix.os }}
+    # A warm run takes 1–3 minutes; the limit leaves room for a cold cache.
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # System libraries + Cargo cache; see .github/actions/setup.
       - uses: ./.github/actions/setup
@@ -126,11 +129,25 @@ jobs:
       matrix:
         os: [ ubuntu-latest, macos-latest, windows-latest ]
     runs-on: ${{ matrix.os }}
+    # A run takes ~13–20 minutes on Linux and macOS and ~35–50 on Windows
+    # (~51 with a cold cache); the limit stops a hung test from holding a
+    # runner for GitHub's six-hour default.
+    timeout-minutes: 120
+    # Every integration suite links its own test binary against Bevy and the
+    # whole engine; with full debug info those binaries overflow the Linux
+    # runner's disk. Line tables keep file:line backtraces at a fraction of
+    # the size. The test profile inherits dev; both are set to be explicit.
+    env:
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      # System libraries + Cargo cache; see .github/actions/setup.
+      # System libraries + Cargo cache, plus the Linux disk cleanup the test
+      # binaries need; see .github/actions/setup.
       - uses: ./.github/actions/setup
+        with:
+          free-disk: true
 
       - name: Test
         run: cargo test --workspace --all-features --locked
@@ -157,6 +174,7 @@ jobs:
     if: always()
     needs: [fmt, clippy, test]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       # The step-level `if:` is evaluated as a native GitHub Actions expression —
       # no shell interpolation needed. The step runs (and exits 1) when any upstream
