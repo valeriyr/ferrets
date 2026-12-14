@@ -1,26 +1,27 @@
 # Nightly build workflow.
 #
-# Fires when the CI workflow finishes on main; the `if:` guards on the build and
-# test-release jobs skip everything unless CI concluded with 'success' AND the
-# run originated from this repository (not a fork). Only publishes if CI passed —
+# Fires when the CI workflow finishes on main; the `if:` guard on the build job
+# skips everything unless CI concluded with 'success' AND the run originated
+# from this repository (not a fork). Only publishes if CI passed —
 # so the nightly release always contains a tested, lint-clean build.
 # Replaces a fixed "nightly" pre-release so there is always one download link
 # per platform pointing at the latest main build.
 # The release is marked as pre-release so it does not appear as the latest stable release.
 #
-# Job topology: build + test-release → publish.
+# Job topology: build → publish.
 #
-#   build        — compiles the release demo on each platform in parallel and keeps each
-#                  archive as a workflow artifact; nothing public changes yet.
-#   test-release — runs the whole test suite in the release profile the published
-#                  binaries are built with (CI tests the debug profile).
-#   publish      — runs only after every build matrix leg and test-release succeeded;
-#                  downloads the archives, generates SHA256 sums, then replaces the
-#                  nightly release with all of them at once.
+#   build   — on each platform in parallel, runs the whole test suite in the release
+#             profile the published binaries are built with (CI tests the debug
+#             profile), then compiles the release demo and keeps its archive as a
+#             workflow artifact; nothing public changes yet.
+#   publish — runs only after every build matrix leg succeeded; downloads the
+#             archives, generates SHA256 sums, then replaces the nightly release
+#             with all of them at once.
 #
-# A failed build leg, one cancelled because no runner was ever acquired (it happens
-# to hosted macOS runners), or a failed release test skips publish once it ends, so
-# the previous nightly stays up whole instead of being deleted or left half-uploaded.
+# A failed release test or build on any platform, or a leg cancelled because no
+# runner was ever acquired (it happens to hosted macOS runners), skips publish
+# once it ends, so the previous nightly stays up whole instead of being deleted
+# or left half-uploaded.
 
 name: Nightly
 
@@ -28,7 +29,7 @@ name: Nightly
 # workflow_run fires after another workflow finishes. We listen for the "CI"
 # workflow (ci.yml) to complete on the main branch.
 #
-# The `if:` guards on the build and test-release jobs below make sure we only
+# The `if:` guard on the build job below makes sure we only
 # proceed when that run actually succeeded — a failed CI run does not produce a
 # new nightly build.
 on:
@@ -65,9 +66,12 @@ permissions: {}
 jobs:
 
   # ── build ─────────────────────────────────────────────────────────────────────
-  # Compile the demo (the `ferrets-demo` package's `demo` binary) on each platform, pack it
-  # into an archive (.tar.gz on Linux/macOS, .zip on Windows), and keep the
-  # archive as a workflow artifact for the publish job.
+  # On each platform, run every test in the release profile: release turns off
+  # debug assertions and overflow checks, so a release binary can behave
+  # differently from the debug build CI tested. Then compile the demo (the
+  # `ferrets-demo` package's `demo` binary), pack it into an archive (.tar.gz on
+  # Linux/macOS, .zip on Windows), and keep the archive as a workflow artifact
+  # for the publish job.
   build:
     # Only run when:
     #   1. The upstream CI run concluded with 'success' (not failure/cancelled/etc.).
@@ -102,8 +106,10 @@ jobs:
     # ${{ matrix.os }} expands to the value from whichever matrix row this job is.
     runs-on: ${{ matrix.os }}
 
-    # A warm build takes 2–20 minutes; the limit leaves room for a cold cache.
-    timeout-minutes: 60
+    # Optimized test binaries compile slower than CI's debug ones; the limit
+    # leaves room for a cold cache and stops a hung test from holding a runner
+    # for GitHub's six-hour default.
+    timeout-minutes: 120
 
     # Use bash for every run step on every platform. Windows runners default to
     # PowerShell, where `"$ARCHIVE"`-style environment variable references would
@@ -114,7 +120,7 @@ jobs:
 
     steps:
       # Check out the exact commit that CI tested, not just the current HEAD of main.
-      # This keeps the build and the test run in sync even when commits land quickly.
+      # This keeps the build and CI's test run in sync even when commits land quickly.
       # persist-credentials: false keeps the token out of .git/config while
       # the workspace's build scripts run; nothing later in the job uses git.
       - uses: actions/checkout@v7
@@ -122,13 +128,18 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
 
-      # System libraries + Cargo cache; see .github/actions/setup. The
-      # distinct prefix keeps this release-profile cache namespace apart from
-      # the CI debug caches structurally, without relying on job ids staying
-      # unique across workflows.
+      # System libraries + Cargo cache, plus the Linux disk cleanup the test
+      # binaries need; see .github/actions/setup. The distinct prefix keeps
+      # this release-profile cache namespace apart from the CI debug caches
+      # structurally, without relying on job ids staying unique across
+      # workflows.
       - uses: ./.github/actions/setup
         with:
-          prefix-key: v0-rust-nightly
+          prefix-key: v1-rust-nightly
+          free-disk: true
+
+      - name: Test
+        run: cargo test --workspace --all-features --locked --release
 
       # --release    optimize for speed (opt-level 3, no debug info).
       # --locked     fail if Cargo.lock is out of sync with Cargo.toml (reproducible builds).
@@ -177,45 +188,6 @@ jobs:
           retention-days: 7
           overwrite: true
 
-  # ── test-release ──────────────────────────────────────────────────────────────
-  # Run every test in the release profile before a release build is published:
-  # release turns off debug assertions and overflow checks, so a release binary
-  # can behave differently from the debug build CI tested. Linux only: the
-  # simulation is integer-only, and CI's debug run covers every platform.
-  test-release:
-    # Same guard as build: a successful CI run from this repository only.
-    if: >-
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.head_repository.full_name == github.repository
-
-    permissions:
-      contents: read
-
-    runs-on: ubuntu-latest
-
-    # Optimized test binaries compile slower than CI's debug ones; the limit
-    # leaves room for a cold cache and stops a hung test from holding a runner
-    # for GitHub's six-hour default.
-    timeout-minutes: 120
-
-    steps:
-      # The commit CI tested, as in build.
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.event.workflow_run.head_sha }}
-          persist-credentials: false
-
-      # System libraries + Cargo cache, plus the Linux disk cleanup the test
-      # binaries need; see .github/actions/setup. The nightly prefix keeps the
-      # release-profile cache apart from CI's debug test cache.
-      - uses: ./.github/actions/setup
-        with:
-          prefix-key: v0-rust-nightly
-          free-disk: true
-
-      - name: Test
-        run: cargo test --workspace --all-features --locked --release
-
   # ── publish ───────────────────────────────────────────────────────────────────
   # Replace the nightly release with this run's archives and their SHA256 sums.
   # Users can verify their download has not been corrupted or tampered with by
@@ -228,10 +200,9 @@ jobs:
   # The release is missing only from the delete until create has uploaded the
   # assets and published it.
   publish:
-    # Runs only when every build leg and the release tests succeeded: without
-    # `if:`, needs: already skips this job when any of them failed, was
-    # cancelled or was skipped.
-    needs: [build, test-release]
+    # Runs only when every build leg succeeded: without `if:`, needs: already
+    # skips this job when any of them failed, was cancelled or was skipped.
+    needs: build
 
     # Explicit grant: this job writes the release (releases are stored under
     # repository contents). The workflow-level `permissions: {}` grants nothing
