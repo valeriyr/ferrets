@@ -114,7 +114,7 @@ pub fn survives_soft_cancel() -> bool {
 /// orders are soft-canceled, production kept — a walk cut down mid-crossing
 /// settles onto its claimed cell first — and it goes aboard a transporter, or
 /// into a gateway's link or across its tunnel, through the same transfer
-/// boarding uses, pace included. Everything is re-checked every tick; a target
+/// boarding uses, pace included. Everything is rechecked every tick; a target
 /// that stopped qualifying on the way ends the order.
 pub fn process(entity: Entity, _order: &Order, world: &mut World) -> Processing {
     let Some(mut load) = world.entity_mut(entity).take::<LoadComponent>() else {

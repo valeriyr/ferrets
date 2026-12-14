@@ -9,7 +9,7 @@ use bevy_ecs::{
     world::World,
 };
 use ferrets_geometry::{cell_pos::CellPos, cell_rect::CellRect, location::Location};
-use ferrets_nav_grid::layer_mask::LayerMask;
+use ferrets_navgrid::layer_mask::LayerMask;
 
 use super::{
     chase::{self, Destination},

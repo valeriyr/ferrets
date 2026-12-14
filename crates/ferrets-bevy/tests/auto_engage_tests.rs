@@ -89,7 +89,7 @@ fn set_stance_applies_to_owned_selection_only() {
 // ─── Idle engagement ────────────────────────────────────────────────────────
 //
 
-/// A body part way across its cells reaches from every cell it stands on, and a
+/// A body partway across its cells reaches from every cell it stands on, and a
 /// unit holding its ground engages what that reach covers.
 ///
 /// Both halves of the reach ride on this: picking the target out at all, and the
@@ -98,7 +98,7 @@ fn set_stance_applies_to_owned_selection_only() {
 /// rounds away — so nothing is acquired, or the leashed order gives up on its
 /// first tick.
 #[test]
-fn ground_held_part_way_across_cells_engages_what_its_reach_covers() {
+fn ground_held_partway_across_cells_engages_what_its_reach_covers() {
     let mut app = utils::continuous_orders_app();
     let (sentry, sentry_id) = utils::create_owned(&mut app, "sentry", 12, 8, 0);
 
@@ -143,7 +143,7 @@ fn ground_held_part_way_across_cells_engages_what_its_reach_covers() {
 }
 
 #[test]
-fn ground_held_unit_engages_target_standing_part_way_into_its_reach() {
+fn ground_held_unit_engages_target_standing_partway_into_its_reach() {
     let mut app = utils::continuous_orders_app();
     let (sentry, sentry_id) = utils::create_owned(&mut app, "sentry", 10, 10, 0);
     utils::select(&mut app, sentry_id);
@@ -190,10 +190,10 @@ fn unit_engages_nearer_of_two_by_cells_target_stands_on() {
     // with the lower id; the other, walked to (10.9, 9.1), its low edge at
     // (10.4, 8.6), floors two cells off too but stands one off, on (10, 9).
     let (whole, _) = utils::create_owned(&mut app, "ox", 12, 10, 1);
-    let (part_way, _) = utils::create_owned(&mut app, "ox", 10, 4, 1);
+    let (partway, _) = utils::create_owned(&mut app, "ox", 10, 4, 1);
     let spot = utils::point("10.9", "9.1");
     app.world_mut()
-        .get_mut::<OrderQueueComponent>(part_way)
+        .get_mut::<OrderQueueComponent>(partway)
         .expect("a walker takes orders")
         .push(
             Order::Move {
@@ -202,11 +202,11 @@ fn unit_engages_nearer_of_two_by_cells_target_stands_on() {
             None,
         );
     utils::run_ticks(&mut app, 30);
-    assert_eq!(utils::position_of(app.world_mut(), part_way), spot);
+    assert_eq!(utils::position_of(app.world_mut(), partway), spot);
     utils::create_owned(&mut app, "sentry", 10, 10, 0);
 
     for _ in 0..40 {
-        if utils::health(&app, part_way) < FixedU64::from_num(60)
+        if utils::health(&app, partway) < FixedU64::from_num(60)
             || utils::health(&app, whole) < FixedU64::from_num(60)
         {
             break;
@@ -215,7 +215,7 @@ fn unit_engages_nearer_of_two_by_cells_target_stands_on() {
     }
 
     // The first swing landed on the nearer: 60 - 10.
-    assert_eq!(utils::health(&app, part_way), FixedU64::from_num(50));
+    assert_eq!(utils::health(&app, partway), FixedU64::from_num(50));
     assert_eq!(utils::health(&app, whole), FixedU64::from_num(60));
 }
 

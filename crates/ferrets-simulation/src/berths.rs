@@ -229,8 +229,8 @@ pub(crate) fn seated_berth(world: &World, worker: Entity) -> Beside {
 /// How `worker`, of `stance`, sits down as it takes its first berth on a job.
 ///
 /// Workers seated in the same tick do not then move in step: a circling
-/// worker's first stay is already part way along, and an orbiting worker's
-/// circuit starts part way round, both by an amount mixed from the worker's
+/// worker's first stay is already partway along, and an orbiting worker's
+/// circuit starts partway round, both by an amount mixed from the worker's
 /// id (see [`hash::mix`]).
 pub fn sit_down(stance: BerthStance, worker: SimulationId) -> Sitting {
     match stance {
@@ -329,7 +329,7 @@ pub fn advance(world: &mut World) {
                             occupy(world, job, &attached.berths, next, id);
                             hops += 1;
                             (
-                                Sitting::Travelling {
+                                Sitting::Traveling {
                                     from: attached.seat,
                                     along: FixedU64::ZERO,
                                     way,
@@ -344,7 +344,7 @@ pub fn advance(world: &mut World) {
             }
             (
                 stance @ (BerthStance::Circling { speed, .. } | BerthStance::Roaming { speed, .. }),
-                Sitting::Travelling { from, along, way },
+                Sitting::Traveling { from, along, way },
             ) => {
                 let along = along + speed;
                 let point = match stance {
@@ -366,7 +366,7 @@ pub fn advance(world: &mut World) {
                 };
                 match point {
                     Some(point) => (
-                        Sitting::Travelling { from, along, way },
+                        Sitting::Traveling { from, along, way },
                         attached.seat,
                         Some(point),
                     ),
@@ -391,7 +391,7 @@ pub fn advance(world: &mut World) {
                 BerthStance::Circling { .. } | BerthStance::Roaming { .. },
                 Sitting::Orbiting { .. },
             )
-            | (BerthStance::Orbit { .. }, Sitting::Seated { .. } | Sitting::Travelling { .. }) => {
+            | (BerthStance::Orbit { .. }, Sitting::Seated { .. } | Sitting::Traveling { .. }) => {
                 unreachable!("a worker sits the way its stance says")
             }
         };

@@ -5,7 +5,7 @@ mod utils;
 use ferrets_geometry::{
     cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize, projection::Projection,
 };
-use ferrets_nav_grid::nav_grid::NavGrid;
+use ferrets_navgrid::navgrid::NavGrid;
 use ferrets_pathfinder::astar;
 
 //
@@ -176,7 +176,7 @@ fn isometric_reaches_footprint_from_every_side() {
     // . . . . B B . . . .   y=5
     // . . . . . . . . . .   y=6
     // . . . . . . . . . .   y=7
-    // . . . . . . . . D .   y=8   D = off the south-east corner (8,8)
+    // . . . . . . . . D .   y=8   D = off the southeast corner (8,8)
     // . . . . S . . . . .   y=9   S = from the south (4,9)
     //
     // Each approach is already pointed at the nearest cell of the footprint, so the

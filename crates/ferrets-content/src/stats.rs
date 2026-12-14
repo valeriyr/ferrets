@@ -69,7 +69,7 @@ pub(crate) struct BuiltinStat<K> {
     /// Smallest effective value the engine tolerates. [`FixedU64::ZERO`] means the
     /// stat is meaningful at zero and is left to the general non-negative clamp.
     ///
-    /// A non-zero floor marks a stat where zero is a value the consumer can never
+    /// A nonzero floor marks a stat where zero is a value the consumer can never
     /// satisfy rather than simply meaning "none" — a counter, a distance in cells,
     /// or a pool ceiling. Modifiers are signed, so without the floor a debuff
     /// could reach values registration would have rejected. Fractional stats take

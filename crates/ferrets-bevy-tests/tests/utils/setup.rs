@@ -1,4 +1,4 @@
-//! The set-up a game starts from: map data and the game itself.
+//! The setup a game starts from: map data and the game itself.
 
 use bevy::prelude::{App, MinimalPlugins};
 

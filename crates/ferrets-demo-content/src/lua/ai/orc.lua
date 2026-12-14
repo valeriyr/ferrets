@@ -44,7 +44,7 @@ define_ai("orc", {
 
         -- A tower is hardened only while another watcher stands: the gun
         -- that answers a flier costs the tower its detection, and the side
-        -- keeps one watcher. A tower part way through hardening is still
+        -- keeps one watcher. A tower partway through hardening is still
         -- a watch tower, busy with its change, so none is hardened while
         -- one is.
         local hardening = false

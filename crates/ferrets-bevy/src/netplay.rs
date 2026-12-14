@@ -111,7 +111,7 @@ pub struct ControlLinks {
 
 /// The stall observations known to this node under peer authority, by voter:
 /// the blocked tick and the players the voter saw missing there. Each arrives
-/// once over the reliable control mesh (a voter re-sends only when its
+/// once over the reliable control mesh (a voter resends only when its
 /// observation changes); cleared whenever the tick moves on.
 #[derive(Resource, Default)]
 pub struct StallVotes(pub BTreeMap<PlayerId, (u32, Vec<PlayerId>)>);
@@ -147,7 +147,7 @@ pub struct NetworkActive;
 ///
 /// A claimed change is kept until its tick is *behind* the session, not
 /// discarded when handed out: while the tick is frozen — which is exactly what a
-/// pause does — a discarded entry would be re-learned from every flooded
+/// pause does — a discarded entry would be relearned from every flooded
 /// duplicate and handed out again on every step.
 #[derive(Clone, Copy)]
 struct Scheduled<T> {
@@ -388,8 +388,8 @@ pub fn install_network_session(world: &mut World, session: NetSession) {
 }
 
 /// Removes the networked session when leaving a game, called from
-/// [`teardown_game_resources`](crate::teardown_game_resources): a session left
-/// installed would keep receiving into the menu and the next game.
+/// [`tear_down_game_resources`](crate::tear_down_game_resources): a session
+/// left installed would keep receiving into the menu and the next game.
 pub(crate) fn remove_per_game(world: &mut World) {
     world.remove_non_send::<NetworkSession>();
     world.remove_resource::<NetworkActive>();
@@ -509,7 +509,7 @@ impl Plugin for NetworkPlugin {
 /// proposal on the control mesh (colliding proposals resolve by lowest
 /// player id), and drops commit by consensus in [`detect_drops`].
 ///
-/// Pending pause changes apply once their tick arrives, idempotently re-applied
+/// Pending pause changes apply once their tick arrives, idempotently reapplied
 /// and re-sent for a short tail so an unreliable transport still delivers them.
 #[allow(clippy::too_many_arguments)]
 pub fn net_control(
@@ -559,7 +559,7 @@ pub fn net_control(
             match &message {
                 // Only the node that decides acts on a bare request, and only the
                 // host's own node decides. Without that gate every receiver
-                // would queue the request *and* re-send it from `route_request`'s
+                // would queue the request *and* resend it from `route_request`'s
                 // non-host arm, so a forged request injected into a control mesh
                 // would bounce between peers instead of being ignored.
                 InGameMessage::PauseRequest { paused } => {
@@ -821,7 +821,7 @@ pub fn net_control(
     }
 }
 
-/// Re-sends a just-learned control command on this node's own links (the
+/// Resends a just-learned control command on this node's own links (the
 /// flooding step of peer-authority control).
 fn forward(net: &mut NetworkSession, message: InGameMessage) {
     if let Err(error) = net.0.send_control(&ControlMessage::InGame(message)) {
@@ -922,7 +922,7 @@ pub fn detect_drops(
         streak.steps = 1;
         // Observations of an earlier blocked tick are stale, but a peer's vote
         // for *this* tick may already have arrived in `net_control` earlier
-        // this step (it re-sends only on change, so dropping it would strand
+        // this step (it resends only on change, so dropping it would strand
         // the consensus). Keep those; discard the rest.
         votes.0.retain(|_, (voted_tick, _)| *voted_tick == tick);
     }
@@ -1062,7 +1062,7 @@ pub fn detect_drops(
 /// frame at or past it is dead weight nothing will read, while the earlier
 /// frames keep relaying until they leave the window (a lagging peer may still
 /// need them) — and on a non-relay node only the players this node sources
-/// (its own input, plus any AIs it computes for the others). Re-reading the
+/// (its own input, plus any AIs it computes for the others). Rereading the
 /// `[tick-SYNC_LATENCY, tick+SYNC_LATENCY]` window each tick is the redundancy
 /// resend; idempotent `push_frame` makes duplicates harmless.
 ///
@@ -1173,7 +1173,7 @@ fn local_proposer(session: &GameSession, net: &NetworkSession) -> Proposer {
 ///
 /// An echo of this node's own proposal teaches nobody anything (the original
 /// already went to every link), and a proposal for a tick already passed is a
-/// stale copy of an applied-and-discarded change — re-learning either would
+/// stale copy of an applied-and-discarded change — relearning either would
 /// resurrect it in the apply loop. Legitimate traffic always targets the
 /// present or future: the effective tick leads the proposer by more than the
 /// lockstep skew.
@@ -1198,7 +1198,7 @@ fn receive_change<T: Copy + Ord>(
         return;
     }
     // A proposal for a tick already passed is a stale copy of a change that was
-    // applied and is now dead; re-learning it would resurrect it. Converging a
+    // applied and is now dead; relearning it would resurrect it. Converging a
     // genuinely late change instead would need each proposer's changes to carry
     // a sequence number, so a receiver could tell "newer than what I hold" from
     // "a duplicate of what I already applied" — which a tick alone cannot say.

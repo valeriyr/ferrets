@@ -258,7 +258,7 @@ fn cardinal_bearings_give_exact_unit_offsets() {
 
 #[test]
 fn unit_offset_between_vertices_lies_on_their_edge() {
-    // Half way from north to the first vertex east of it (an eighth of a
+    // Halfway from north to the first vertex east of it (an eighth of a
     // quarter turn along): the midpoint of the edge between (0, -1) and
     // (0.38268343236, -0.92387953251).
     let unit = Facing::from_bits((facing::PER_TURN / 32) as u16).unit();

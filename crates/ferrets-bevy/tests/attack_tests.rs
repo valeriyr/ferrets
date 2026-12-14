@@ -80,7 +80,7 @@ fn wide_attacker_stops_at_its_edge_reach_continuous() {
     utils::assert_despawned(app.world_mut(), target);
 
     // A continuous body rests at a fractional position; the cell it stands
-    // on for every judgement is its body anchor.
+    // on for every judgment is its body anchor.
     assert_eq!(
         utils::anchor_of(app.world_mut(), ballista),
         CellPos::new(7, 4)

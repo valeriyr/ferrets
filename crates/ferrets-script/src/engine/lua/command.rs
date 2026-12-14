@@ -27,7 +27,7 @@ pub(super) struct CommandNames {
 }
 
 impl CommandNames {
-    /// Builds the indexes from the content catalogue the runtime was given.
+    /// Builds the indexes from the content catalog the runtime was given.
     pub(super) fn from_content(content: &ContentView) -> CommandNames {
         CommandNames {
             researches: content

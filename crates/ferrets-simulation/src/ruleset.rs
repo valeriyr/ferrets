@@ -1,6 +1,6 @@
 //! The rules one game is played under.
 //!
-//! What belongs here is behaviour the simulation follows regardless of which
+//! What belongs here is behavior the simulation follows regardless of which
 //! entity types are on the map — the rules of *this* game rather than facts
 //! about what things are, which is content's business. A game states every one
 //! of them: nothing stands behind a rule left unsaid.

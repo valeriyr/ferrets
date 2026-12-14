@@ -24,7 +24,7 @@ use ferrets_content::{
 };
 use ferrets_geometry::{cell_pos::CellPos, cell_size::CellSize, projection::Projection};
 use ferrets_math::{FixedI64, FixedU64};
-use ferrets_nav_grid::nav_grid::NavGrid;
+use ferrets_navgrid::navgrid::NavGrid;
 use ferrets_simulation::{
     beside::Lean,
     command::PlayerCommand,

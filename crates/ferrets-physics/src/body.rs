@@ -2,7 +2,7 @@
 
 use ferrets_geometry::{cell_pos::CellPos, cell_rect::CellRect, location::Location, shape::Shape};
 use ferrets_math::{FixedI64, FixedU64, fixed_vec2::FixedVec2};
-use ferrets_nav_grid::mover_shape::MoverShape;
+use ferrets_navgrid::mover_shape::MoverShape;
 
 /// How contact may displace a body.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -219,7 +219,7 @@ impl Body {
 /// one cell long on the other, so each single cell reads it as out of reach of
 /// what it is plainly standing beside — and the hull, whose gap on an axis is
 /// the nearer of the two, does not. A body lined up on its cells floors and
-/// rounds to the same cell, so this is exactly its footprint; one part way
+/// rounds to the same cell, so this is exactly its footprint; one partway
 /// across a boundary — a continuous mover anywhere, a cell mover mid-crossing —
 /// stands on both.
 pub fn standing_rect(location: Location) -> CellRect {

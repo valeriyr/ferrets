@@ -7,7 +7,7 @@
 
 use bevy_ecs::{entity::Entity, world::World};
 use ferrets_math::FixedU64;
-use ferrets_nav_grid::layer_mask::LayerMask;
+use ferrets_navgrid::layer_mask::LayerMask;
 
 use crate::{
     annex,
@@ -133,7 +133,7 @@ fn holds(
             coverage,
             layers,
         } => actor.is_some_and(|actor| {
-            let grid = world.resource::<Map>().nav_grid();
+            let grid = world.resource::<Map>().navgrid();
             world.entity(actor).contains::<LocationComponent>()
                 && *layers & entity_def::layer(world, actor) != LayerMask::EMPTY
                 && coverage.covers(entity_def::location(world, actor).footprint(), |cell| {

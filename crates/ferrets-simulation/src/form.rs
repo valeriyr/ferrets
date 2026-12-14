@@ -8,7 +8,7 @@ use ferrets_content::{
 use ferrets_geometry::{
     cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize, location::Location, shape::Shape,
 };
-use ferrets_nav_grid::layer_mask::LayerMask;
+use ferrets_navgrid::layer_mask::LayerMask;
 
 use crate::{
     grid_mark::{GridMark, Plane},

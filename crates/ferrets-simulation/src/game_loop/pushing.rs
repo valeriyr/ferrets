@@ -28,7 +28,7 @@ pub fn resolve(world: &mut World) {
     let settled = resolve::settle(
         &bodies,
         |first, second| entity_def::meeting(world, holders[first], holders[second]),
-        world.resource::<Map>().nav_grid(),
+        world.resource::<Map>().navgrid(),
     );
 
     for ((&entity, body), committed) in holders.iter().zip(&bodies).zip(settled) {

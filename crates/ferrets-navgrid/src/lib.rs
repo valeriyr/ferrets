@@ -6,7 +6,7 @@ pub mod cliff_crossing;
 pub mod layer_id;
 pub mod layer_mask;
 pub mod mover_shape;
-pub mod nav_grid;
+pub mod navgrid;
 pub mod relief;
 pub mod slope;
 pub mod terrain_id;

@@ -3,7 +3,7 @@
 //! as a buff is borne.
 
 use ferrets_math::FixedU64;
-use ferrets_nav_grid::layer_mask::LayerMask;
+use ferrets_navgrid::layer_mask::LayerMask;
 
 use crate::{
     coverage::Coverage, entity_stats::EntityStatId, research::ResearchId, terrains::Terrains,

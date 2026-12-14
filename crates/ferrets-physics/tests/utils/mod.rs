@@ -2,8 +2,8 @@
 
 use ferrets_geometry::{cell_pos::CellPos, cell_size::CellSize, location::Location};
 use ferrets_math::{FixedI64, FixedU64, fixed_uvec2::FixedUVec2, fixed_vec2::FixedVec2};
-use ferrets_nav_grid::{
-    layer_id::LayerId, mover_shape::MoverShape, nav_grid::NavGrid, terrain_id::TerrainId,
+use ferrets_navgrid::{
+    layer_id::LayerId, mover_shape::MoverShape, navgrid::NavGrid, terrain_id::TerrainId,
     terrain_mask::TerrainMask,
 };
 use ferrets_physics::{

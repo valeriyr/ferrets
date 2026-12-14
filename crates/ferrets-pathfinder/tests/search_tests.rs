@@ -5,9 +5,9 @@ mod utils;
 use std::collections::HashSet;
 
 use ferrets_geometry::{cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize};
-use ferrets_nav_grid::{
+use ferrets_navgrid::{
     mover_shape::MoverShape,
-    nav_grid::NavGrid,
+    navgrid::NavGrid,
     relief::Relief,
     slope::{Direction, Slope},
 };

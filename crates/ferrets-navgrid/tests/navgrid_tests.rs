@@ -3,11 +3,11 @@
 mod utils;
 
 use ferrets_geometry::{cell_rect::CellRect, cell_size::CellSize, projection::Projection};
-use ferrets_nav_grid::{
+use ferrets_navgrid::{
     cliff_crossing::CliffCrossing,
     layer_mask::LayerMask,
     mover_shape::MoverShape,
-    nav_grid::NavGrid,
+    navgrid::NavGrid,
     relief::Relief,
     slope::{Direction, Slope},
 };

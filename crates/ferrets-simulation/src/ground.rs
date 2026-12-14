@@ -10,7 +10,7 @@ use ferrets_content::{
 use ferrets_geometry::{
     cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize, location::Location, shape::Shape,
 };
-use ferrets_nav_grid::{
+use ferrets_navgrid::{
     cliff_crossing::CliffCrossing, layer_mask::LayerMask, mover_shape::MoverShape,
 };
 use ferrets_physics::{
@@ -184,7 +184,7 @@ enum Keeps {
 /// crossing between its own cells, and a static footprint on one level and no
 /// slope where its domain's layer spans levels.
 pub fn takes(map: &Map, anchor: CellPos, shape: MoverShape, plane: Plane) -> bool {
-    let grid = map.nav_grid();
+    let grid = map.navgrid();
     let flat = match (plane, shape.cliff_crossing) {
         (Plane::Static, Some(CliffCrossing::Ramp | CliffCrossing::Cross)) => {
             grid.is_flat(anchor, shape)
@@ -457,7 +457,7 @@ fn clear_of_units(
 ) -> bool {
     let map = world.resource::<Map>();
     let index = world.resource::<EntityIndex>();
-    let grid = map.nav_grid();
+    let grid = map.navgrid();
     let placing = Placing::new(map, newcomer, at);
     let measured = placing.footprint.union(placing.placed.cell_bounds());
     let around = CellRect::new(

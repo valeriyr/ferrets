@@ -72,7 +72,7 @@ use ferrets_content::{
 };
 use ferrets_geometry::{cell_pos::CellPos, cell_size::CellSize};
 use ferrets_math::{FixedI64, FixedU64, fixed_vec2::FixedVec2};
-use ferrets_nav_grid::{
+use ferrets_navgrid::{
     cliff_crossing::CliffCrossing, layer_mask::LayerMask, terrain_id::TerrainId,
     terrain_mask::TerrainMask,
 };
@@ -1700,9 +1700,9 @@ fn selection_class_defaults_to_type_name() {
 }
 
 #[test]
-fn wires_production_catalogues_across_entities() {
+fn wires_production_catalogs_across_entities() {
     // A worker that builds a hall, and a hall that trains the worker — the cyclic
-    // catalogue that only validates once both are registered.
+    // catalog that only validates once both are registered.
     let registry = content::load(&engine(), BASE).expect("load content");
 
     let worker = registry.entity("peasant").expect("peasant");
@@ -3520,7 +3520,7 @@ fn summon_naming_unknown_placement_errors() {
 }
 
 #[test]
-fn warper_reads_its_catalogue_field_rules_and_landing() {
+fn warper_reads_its_catalog_field_rules_and_landing() {
     let source = r#"
         local GROUND = define_layer("ground", { level = 1 })
         local LAND = define_terrain("land")
@@ -6976,7 +6976,7 @@ fn carrier_content(points: &str, stance: &str) -> String {
     )
 }
 
-/// One self-contained ranged unit (no production catalogue).
+/// One self-contained ranged unit (no production catalog).
 const ARCHER: &str = r#"
     local GROUND = define_layer("ground", { level = 1 })
     local LAND = define_terrain("land")
@@ -7002,7 +7002,7 @@ const ARCHER: &str = r#"
     })
 "#;
 
-/// A worker and a hall referencing each other's catalogues.
+/// A worker and a hall referencing each other's catalogs.
 const BASE: &str = r#"
     local GROUND = define_layer("ground", { level = 1 })
     local LAND = define_terrain("land")

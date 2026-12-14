@@ -70,8 +70,8 @@ use ferrets_geometry::{
 use ferrets_math::{
     FixedI64, FixedU64, facing::Facing, fixed_uvec2::FixedUVec2, fixed_vec2::FixedVec2,
 };
-use ferrets_nav_grid::{
-    layer_id::LayerId, layer_mask::LayerMask, nav_grid::NavGrid, terrain_id::TerrainId,
+use ferrets_navgrid::{
+    layer_id::LayerId, layer_mask::LayerMask, navgrid::NavGrid, terrain_id::TerrainId,
 };
 use ferrets_network::{
     role::Role,
@@ -317,8 +317,8 @@ fn make_app_seated(slots: Vec<PlayerSlot>, rules: Ruleset, local: PlayerId) -> A
     let mut registry = ContentRegistry::default();
     register_ground(&mut registry);
 
-    let mut nav_grid = NavGrid::new(32, 32, |_| LAND);
-    nav_grid.add_flat_layer(GROUND, 1);
+    let mut navgrid = NavGrid::new(32, 32, |_| LAND);
+    navgrid.add_flat_layer(GROUND, 1);
 
     let mut app = App::new();
     app.add_plugins(SimulationPlugin::new(
@@ -337,7 +337,7 @@ fn make_app_seated(slots: Vec<PlayerSlot>, rules: Ruleset, local: PlayerId) -> A
             "test",
             Projection::Isometric,
             MovementModel::Cell,
-            nav_grid,
+            navgrid,
             vec![],
         ),
     ));
@@ -2157,7 +2157,7 @@ pub fn set_all_cells_statically_occupied(world: &mut World, occupied: bool) {
     for y in 0..height {
         for x in 0..width {
             let cell = CellPos::new(x, y);
-            if map.nav_grid().is_statically_occupied(GROUND, cell) != occupied {
+            if map.navgrid().is_statically_occupied(GROUND, cell) != occupied {
                 map.set_static_occupied(GROUND, cell, occupied);
             }
         }
@@ -2336,7 +2336,7 @@ pub fn attack(app: &mut App, attacker: SimulationId, target: SimulationId) {
     );
 }
 
-/// Registers a single-modifier entity buff, refreshing on re-application:
+/// Registers a single-modifier entity buff, refreshing on reapplication:
 /// `stat` moved by `magnitude` per `op`, for `duration` ticks (`None` is
 /// permanent). On a pool's maximum it clamps the pool.
 pub fn register_entity_buff(
@@ -3502,7 +3502,7 @@ pub fn annex_app() -> App {
         );
         // Twelve ticks to raise, where every other annex takes four. Command
         // latency is three, so a test that has to watch a site part-raised —
-        // held behind a queue, or halted by a lift-off — needs one whose work
+        // held behind a queue, or halted by a liftoff — needs one whose work
         // outlasts the commands it sends.
         registry.register(
             EntityTypeDef::new("watchpost")
@@ -4952,7 +4952,7 @@ pub fn register_orders_content(app: &mut App) {
                     ),
                 )]),
         );
-        // Same catalogue as `worker`, but it works from outside the site — the pair
+        // Same catalog as `worker`, but it works from outside the site — the pair
         // is what makes `WorkPresence` observable.
         registry.register(
             EntityTypeDef::new("mason")
@@ -4983,7 +4983,7 @@ pub fn register_orders_content(app: &mut App) {
                     }),
                 ),
         );
-        // Same catalogue again, and any number of them can crowd one site.
+        // Same catalog again, and any number of them can crowd one site.
         registry.register(
             EntityTypeDef::new("carpenter")
                 .with_location(
@@ -5013,7 +5013,7 @@ pub fn register_orders_content(app: &mut App) {
                     }),
                 ),
         );
-        // Same catalogue, and it works on the site itself: on the map and open
+        // Same catalog, and it works on the site itself: on the map and open
         // to attack, but holding no cells.
         registry.register(
             EntityTypeDef::new("roofer")
@@ -5045,7 +5045,7 @@ pub fn register_orders_content(app: &mut App) {
                     ))),
                 ),
         );
-        // Same catalogue once more, but it only places the site: the depot
+        // Same catalog once more, but it only places the site: the depot
         // advances itself from there.
         registry.register(
             EntityTypeDef::new("architect")
@@ -5071,7 +5071,7 @@ pub fn register_orders_content(app: &mut App) {
                 .with_stat(EntityStatId::BUILD_RANGE, FixedU64::ONE)
                 .with_builder(["depot"], BuilderAttendance::Unattended),
         );
-        // Same catalogue, and the site is what becomes of it: placing a depot
+        // Same catalog, and the site is what becomes of it: placing a depot
         // spends the larva.
         registry.register(
             EntityTypeDef::new("larva")
@@ -5749,7 +5749,7 @@ pub fn register_orders_content(app: &mut App) {
                 .with_resource_source("gold", DepletionPolicy::Persist),
         );
         // A wide seam with three spots — two down its west edge and one at its
-        // south-east, so a loop has a corner to turn and a crossing has a
+        // southeast, so a loop has a corner to turn and a crossing has a
         // diagonal — seating two workers.
         registry.register(
             EntityTypeDef::new("lode")
@@ -5773,8 +5773,8 @@ pub fn register_orders_content(app: &mut App) {
                     ),
                 )]),
         );
-        // A wide seam with four spots at its corners in loop order — north-west,
-        // north-east, south-east, south-west — all seated, for the way a
+        // A wide seam with four spots at its corners in loop order — northwest,
+        // northeast, southeast, southwest — all seated, for the way a
         // circling crew spreads round it.
         registry.register(
             EntityTypeDef::new("ring")
@@ -6088,8 +6088,8 @@ pub fn net_app_with_slots(
     let net = NetSession::over_shared(Box::new(transport), Role::Peer, roster);
     assert_eq!(net.gameplay_ref().local_player(), local.player());
 
-    let mut nav_grid = NavGrid::new(32, 32, |_| LAND);
-    nav_grid.add_flat_layer(GROUND, 1);
+    let mut navgrid = NavGrid::new(32, 32, |_| LAND);
+    navgrid.add_flat_layer(GROUND, 1);
     let session = GameSession::configured(
         local,
         slots,
@@ -6107,7 +6107,7 @@ pub fn net_app_with_slots(
             "test",
             Projection::Isometric,
             MovementModel::Cell,
-            nav_grid,
+            navgrid,
             vec![],
         ),
     ));

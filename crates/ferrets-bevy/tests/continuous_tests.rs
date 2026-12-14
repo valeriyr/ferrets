@@ -245,7 +245,7 @@ fn pushing_never_commits_into_walls() {
                 assert!(
                     !world
                         .resource::<Map>()
-                        .nav_grid()
+                        .navgrid()
                         .is_statically_occupied(utils::GROUND, CellPos::new(x, y)),
                     "body at {position:?} overlaps wall cell ({x}, {y})"
                 );
@@ -517,7 +517,7 @@ fn pushed_idle_body_claims_cell_it_settles_on() {
     assert!(
         !world
             .resource::<Map>()
-            .nav_grid()
+            .navgrid()
             .is_claimed(utils::GROUND, CellPos::new(6, 5)),
         "pushed body must release the cell it was shoved off"
     );
@@ -536,7 +536,7 @@ fn pushed_idle_body_claims_cell_it_settles_on() {
         assert_eq!(
             world
                 .resource::<Map>()
-                .nav_grid()
+                .navgrid()
                 .is_claimed(utils::GROUND, cell),
             expected,
             "claim on {cell:?} must be the cell under a body's middle"
@@ -553,7 +553,7 @@ fn wide_body_claims_whole_footprint() {
     let _ = utils::create_owned(&mut app, "wagon", 5, 5, 0);
 
     let world = app.world_mut();
-    let grid = world.resource::<Map>().nav_grid();
+    let grid = world.resource::<Map>().navgrid();
     for (x, y) in [(5, 5), (6, 5), (5, 6), (6, 6)] {
         assert!(
             grid.is_claimed(utils::GROUND, CellPos::new(x, y)),
@@ -572,8 +572,8 @@ fn wide_body_claims_whole_footprint() {
 fn push_never_sets_footprint_past_map_edge() {
     // A slim wagon — its circle of radius 0.9 inside its ⌈2 × 0.9⌉ = 2-cell
     // square body — rests against the east edge of the 32-cell map, anchored
-    // at (30, 5), its middle at (31, 6). A soldier set inside its north-west
-    // quarter pushes it south-east, where its circle would still sit on the
+    // at (30, 5), its middle at (31, 6). A soldier set inside its northwest
+    // quarter pushes it southeast, where its circle would still sit on the
     // map but its body would reach past the edge: the push's east share is
     // held at x 32 − 2/2 = 31, and its south share slides the wagon along the
     // edge, its footprint still ending on column 31; a drift that would slide
@@ -769,13 +769,13 @@ fn claim_follows_walking_body() {
     assert!(
         world
             .resource::<Map>()
-            .nav_grid()
+            .navgrid()
             .is_claimed(utils::GROUND, cell)
     );
     assert!(
         !world
             .resource::<Map>()
-            .nav_grid()
+            .navgrid()
             .is_claimed(utils::GROUND, CellPos::new(2, 2))
     );
 }
@@ -1756,7 +1756,7 @@ fn walker_disabled_mid_tick_is_inert_to_contact() {
 /// A walk's heading on its last leg is the ordered spot itself, the aim its
 /// step takes: a soldier standing on its goal cell's middle, 0.45 short of
 /// a spot east of it, heads east and presses an idle ally it overlaps to its
-/// north-east, holding its line three times as hard — where a heading to the
+/// northeast, holding its line three times as hard — where a heading to the
 /// cell's middle, where it stands, would press nothing.
 #[test]
 fn last_leg_heads_where_its_step_aims() {
@@ -2374,7 +2374,7 @@ fn unmoving_body_claims_its_cells_off_static_plane() {
         let mut app = unmoving_app(model);
         let (_, sieged_id) = utils::create_owned(&mut app, "sieged", 6, 5, 0);
 
-        let grid = app.world().resource::<Map>().nav_grid();
+        let grid = app.world().resource::<Map>().navgrid();
         assert_eq!(
             grid.claim_holders(utils::GROUND, utils::cell(6, 5)),
             &[sieged_id.0]
@@ -2506,7 +2506,7 @@ fn walker_stalls_against_own_unmoving_body_never_moving_it() {
 fn unmoving_body_claims_cells_its_circle_covers() {
     let mut app = unmoving_app(MovementModel::Continuous);
     let (_, menhir_id) = utils::create_owned(&mut app, "menhir", 6, 5, 0);
-    let grid = app.world().resource::<Map>().nav_grid();
+    let grid = app.world().resource::<Map>().navgrid();
     for (x, y) in [(6, 5), (9, 5), (6, 8), (9, 8)] {
         assert_eq!(
             grid.claim_holders(utils::GROUND, utils::cell(x, y)),
@@ -2522,7 +2522,7 @@ fn unmoving_body_claims_cells_its_circle_covers() {
 
     let mut app = unmoving_app(MovementModel::Cell);
     let (_, menhir_id) = utils::create_owned(&mut app, "menhir", 6, 5, 0);
-    let grid = app.world().resource::<Map>().nav_grid();
+    let grid = app.world().resource::<Map>().navgrid();
     assert_eq!(
         grid.claim_holders(utils::GROUND, utils::cell(6, 5)),
         &[menhir_id.0]

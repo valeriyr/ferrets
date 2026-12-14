@@ -25,7 +25,7 @@ pub enum Sitting {
     },
     /// On the way from the berth it left to the berth it holds — round the
     /// group's loop or straight across, as its stance says.
-    Travelling {
+    Traveling {
         /// The berth left behind.
         from: usize,
         /// Cells traveled since leaving it.

@@ -10,7 +10,7 @@ use ferrets_bevy::{
 use ferrets_demo_content::maps::{self, build_army, skirmish};
 
 #[test]
-fn catalogue_lists_skirmish_and_build_army() {
+fn catalog_lists_skirmish_and_build_army() {
     assert_eq!(
         maps::names().collect::<Vec<_>>(),
         [skirmish::NAME, build_army::NAME]

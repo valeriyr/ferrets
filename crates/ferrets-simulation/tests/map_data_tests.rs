@@ -2,7 +2,7 @@
 //! everything stays in bounds and the terrain always covers the whole grid.
 
 use ferrets_geometry::projection::Projection;
-use ferrets_nav_grid::{
+use ferrets_navgrid::{
     relief::Relief,
     slope::{Direction, Slope},
 };

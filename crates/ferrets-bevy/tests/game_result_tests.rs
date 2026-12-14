@@ -124,7 +124,7 @@ fn local_player_is_eliminated_when_its_base_falls_while_others_fight() {
 }
 
 #[test]
-fn building_less_player_is_eliminated_from_next_tick() {
+fn player_without_buildings_is_eliminated_from_next_tick() {
     // Free-for-all: player 1's base falls while players 0 and 2 fight on. The
     // elimination is derived from the simulation itself, so from the next tick
     // on no input is required from player 1 — the survivors keep playing
@@ -261,8 +261,8 @@ fn environment_base_does_not_block_victory() {
 
 #[test]
 fn environment_without_building_is_not_eliminated() {
-    // The environment slot loses its only building; the building-less
-    // elimination sweep must pass it by, and it keeps feeding input.
+    // The environment slot loses its only building; the sweep that eliminates
+    // a player without buildings must pass it by, and it keeps feeding input.
     let (mut app, _, environment_base) = bases_app_with_environment(&[None, None]);
     let environment = environment_id(&[None, None]);
     destroy(&mut app, environment_base);
@@ -347,7 +347,7 @@ fn spectating_node_receives_shared_verdict() {
 //
 
 #[test]
-fn side_scope_keeps_building_less_teammate_in_game() {
+fn side_scope_keeps_teammate_without_buildings_in_game() {
     // Team 1 (players 0 and 1) against solo player 2, under side scope. Player
     // 1 loses its only building, but its side still holds one through player
     // 0 — player 1 stays in the game, commanding whatever it has left.
@@ -411,8 +411,8 @@ fn player_scope_defers_defeat_until_side_falls() {
 #[test]
 fn side_scope_ignores_environment_building() {
     // An environment combatant's standing base keeps no side standing: it is
-    // on no team, so a building-less player beside it is eliminated all the
-    // same under side scope.
+    // on no team, so a player without buildings beside it is eliminated all
+    // the same under side scope.
     let (mut app, bases, _) = bases_app_with_environment(&[None, None, None]);
     set_scope(&mut app, EliminationScope::Side);
     utils::run_ticks(&mut app, 1);

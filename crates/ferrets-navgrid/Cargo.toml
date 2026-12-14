@@ -1,5 +1,5 @@
 [package]
-name = "ferrets-nav-grid"
+name = "ferrets-navgrid"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true

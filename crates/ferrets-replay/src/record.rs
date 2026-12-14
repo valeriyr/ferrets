@@ -12,7 +12,7 @@ pub struct TickRecord {
     /// order. Idle players are omitted.
     pub inputs: Vec<(PlayerId, Vec<PlayerCommand>)>,
     /// Players whose drop took effect at this tick — they contribute no input
-    /// from here on. Playback re-applies these so a dropped player is excluded
+    /// from here on. Playback reapplies these so a dropped player is excluded
     /// from the game exactly as it was live, rather than replayed as idle but
     /// present. Empty on a tick where nobody dropped.
     pub dropped: Vec<PlayerId>,

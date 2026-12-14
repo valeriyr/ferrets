@@ -20,7 +20,7 @@ use ferrets_bevy::{
     input::PendingInput,
     intents::{pause::PauseIntent, speed::SpeedIntent},
     math::{FixedU64, fixed_urect::FixedURect, fixed_uvec2::FixedUVec2},
-    nav_grid::{layer_mask::LayerMask, mover_shape::MoverShape},
+    navgrid::{layer_mask::LayerMask, mover_shape::MoverShape},
     netplay::NetworkActive,
     physics::body,
     recording::playback::ReplayPlayback,
@@ -520,7 +520,7 @@ pub fn selection_input(
 
 /// Right click sends the selection to the entity under the cursor, or moves it
 /// to the clicked cell. Holding Shift appends instead of replacing orders.
-/// When nothing selected can move yet, the click re-targets the rally points
+/// When nothing selected can move yet, the click retargets the rally points
 /// of the own stationary producers and rising movers among the selection
 /// instead — whatever else stands still beside them, a larva say, takes
 /// neither an order nor a rally — and clicking anything in the selection
@@ -580,7 +580,7 @@ pub fn order_input(
     );
 }
 
-/// Issues the orders a right click on `world` asks for: re-targeting the rally
+/// Issues the orders a right click on `world` asks for: retargeting the rally
 /// points of the own stationary producers and rising movers among the
 /// selection when nothing selected can move yet, sending the selection to
 /// `target` when the click named one, and moving it to the point otherwise.
@@ -2110,7 +2110,7 @@ impl GhostView<'_> {
             size: CellSize::ONE,
             ..shape
         };
-        let grid = self.map.nav_grid();
+        let grid = self.map.navgrid();
         let level = |cell: CellPos| grid.relief(shape.layer, cell).map(|relief| relief.level);
         let known: Vec<CellPos> = footprint.cells().filter(|&cell| explored(cell)).collect();
         let one_level = match plane {

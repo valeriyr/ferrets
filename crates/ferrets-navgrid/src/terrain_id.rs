@@ -4,7 +4,7 @@ use std::{fmt::Display, ops::Deref};
 
 /// Identifies a single terrain.
 ///
-/// Each value is a non-zero power of two, so terrains union into a
+/// Each value is a nonzero power of two, so terrains union into a
 /// [`TerrainMask`](crate::terrain_mask::TerrainMask).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TerrainId(u32);
@@ -16,7 +16,7 @@ impl TerrainId {
     pub const fn new(value: u32) -> Self {
         assert!(
             value != 0 && value.is_power_of_two(),
-            "TerrainId must be a non-zero power of two"
+            "TerrainId must be a nonzero power of two"
         );
         Self(value)
     }

@@ -158,9 +158,9 @@ fn blocked_ticks_do_not_rethink() {
         let session = world.resource::<GameSession>();
         assert_eq!(session.tick(), input::SYNC_LATENCY);
         assert!(session.is_blocked());
-        // The counter thought once per tick 0..=2 despite ten re-runs at the
+        // The counter thought once per tick 0..=2 despite ten reruns at the
         // blocked tick — its third think (count 3) is what tick 4 carries. A
-        // re-think would also trip the input-immutability assertion.
+        // rethink would also trip the input-immutability assertion.
         let frames = world.resource::<InputFrames>().frames_in_range(4, 4);
         let ai_frame = frames.iter().find(|f| f.player == 2).expect("ai frame");
         assert_eq!(
@@ -205,7 +205,7 @@ fn replay_playback_gates_ai_sources_off() {
     utils::run_steps(&mut app, 1);
 
     // Neither the AI nor the unmanned source committed anything past the
-    // warmup: playback is the sole frame source.
+    // warm-up: playback is the sole frame source.
     let frames = app.world().resource::<InputFrames>();
     assert!(!frames.has_frame(1, input::SYNC_LATENCY));
     assert!(!frames.has_frame(2, input::SYNC_LATENCY));

@@ -4,7 +4,7 @@ mod utils;
 
 use ferrets_geometry::{cell_pos::CellPos, cell_size::CellSize, location::Location};
 use ferrets_math::{FixedI64, fixed_vec2::FixedVec2};
-use ferrets_nav_grid::nav_grid::NavGrid;
+use ferrets_navgrid::navgrid::NavGrid;
 use ferrets_physics::{
     body::{Body, Heading, State},
     contact::Meeting,
@@ -541,7 +541,7 @@ fn unaimed_taker_leans_nowhere() {
 
 /// A body is moved over the same ground its way is judged on: idle A
 /// touches idle C, flush against a wall on its east; a walker pressing A
-/// from the south-west pushes it north-east, and A slides along C's rim
+/// from the southwest pushes it northeast, and A slides along C's rim
 /// rather than into it, C being shut toward A.
 #[test]
 fn body_never_moved_into_shut_neighbor() {
@@ -555,12 +555,12 @@ fn body_never_moved_into_shut_neighbor() {
 
     let pushes = utils::pushes_over(&grid, &bodies, |_, _| Meeting::Both);
 
-    // A's sliver north-east makes half its way along the line; the ground is
-    // the tighter limit, so A is pushed its whole 0.09375 north-east, nudged
+    // A's sliver northeast makes half its way along the line; the ground is
+    // the tighter limit, so A is pushed its whole 0.09375 northeast, nudged
     // a quarter of that aside — pressed dead-on — and meets C at once,
     // keeping only its northward part, ≈ (0.09375 + 0.0234375) × √2 / 2 ≈
     // 0.0829, never east into it. The walker takes back 0.09375 × 0.5 =
-    // 0.046875 with its own 0.03125, 0.078125 to the south-west, and leans
+    // 0.046875 with its own 0.03125, 0.078125 to the southwest, and leans
     // clockwise by a quarter of what it took, ≈ 0.0117: (0.078125 −
     // 0.01171875) × √2 / 2 ≈ 0.0470 and (0.078125 + 0.01171875) × √2 / 2 ≈
     // 0.0635.
@@ -575,7 +575,7 @@ fn body_never_moved_into_shut_neighbor() {
 }
 
 /// A body's way keeps its ground's and its chain's parts apart: inert B,
-/// pressed north-east by a walker, has inert D east of it, sliding along a
+/// pressed northeast by a walker, has inert D east of it, sliding along a
 /// planted body, and inert C north of it, in a gap one cell wide under inert
 /// E, flush against a wall. E stands, so C, wedged, stands too; B's ground
 /// part is its slide along C's rim, and D caps its chain part to about the
@@ -603,9 +603,9 @@ fn way_keeps_its_parts_when_partner_turns_shut() {
     // chain allows 1 − cos 45° × 0.75 ≈ 0.4697, rounded up to 31/64; sliding
     // along C its ground allows ≈ 0.5. B makes 31/64 of its share along the
     // line, 0.09375 × 31/64 ≈ 0.0454: pushed (31/64) / 0.5 = 31/32 of its
-    // share, ≈ 0.0908 north-east, C's rim dropping its north part, ≈ 0.0642
+    // share, ≈ 0.0908 northeast, C's rim dropping its north part, ≈ 0.0642
     // along x. The walker takes back the rest, 0.09375 × 33/64 ≈ 0.0483, with
-    // its own, ≈ 0.0796 to the south-west, leaning past B on what it took,
+    // its own, ≈ 0.0796 to the southwest, leaning past B on what it took,
     // 45° off its heading: ≈ 0.0483 × sin 45° ≈ 0.0342 — (−(0.0796 −
     // 0.0342), −(0.0796 + 0.0342)) × √2 / 2 ≈ (−0.0321, −0.0804).
     assert_eq!(

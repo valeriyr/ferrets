@@ -21,7 +21,7 @@ fn commands_issued_while_blocked_flush_once_tick_resumes() {
     utils::run_steps(&mut app, 3);
     assert!(app.world().resource::<GameSession>().is_blocked());
 
-    // Clicks during the freeze must not re-open the already-committed target
+    // Clicks during the freeze must not reopen the already-committed target
     // frame (that used to trip the input-immutability assertion); they wait.
     utils::push_command(&mut app, PlayerCommand::Stop);
     utils::run_steps(&mut app, 5);

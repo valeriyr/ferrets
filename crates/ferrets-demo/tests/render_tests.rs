@@ -25,7 +25,7 @@ use ferrets_bevy::{
     },
     geometry::{cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize},
     math::{FixedU64, facing::Facing},
-    nav_grid::layer_mask::LayerMask,
+    navgrid::layer_mask::LayerMask,
     simulation::{
         beside::{Beside, Lean},
         command::{PlayerCommand, SkillTarget},
@@ -165,8 +165,8 @@ fn reveal_snaps_look_to_where_entity_reappeared() {
         .run_system_once(render::snap_revealed)
         .expect("the reveal snaps");
 
-    // Part way through a tick, where anything left to interpolate would show.
-    part_way_through_tick(&mut app);
+    // Partway through a tick, where anything left to interpolate would show.
+    partway_through_tick(&mut app);
     draw(&mut app);
     let nose = nose_of(rotation_of(&app, worker));
     assert!(
@@ -230,26 +230,26 @@ fn sprite_leaves_view_when_entity_goes_off_map_and_returns_once_set_down() {
 // ─── Turning ──────────────────────────────────────────────────────────────────
 //
 
-/// Between two ticks the sprite is drawn part way from the look it held to the
+/// Between two ticks the sprite is drawn partway from the look it held to the
 /// one it has. The simulation turns at the body's own rate, so the drawing has
 /// only to fill the gap between its ticks — the same job it does for position.
 #[test]
-fn drawing_puts_sprite_part_way_between_two_ticks_looks() {
+fn drawing_puts_sprite_partway_between_two_ticks_looks() {
     let mut app = utils::view_app();
     let worker = spawn_worker(&mut app, 20);
     face(&mut app, worker, Facing::NORTH);
     record_tick(&mut app);
     face(&mut app, worker, Facing::EAST);
 
-    part_way_through_tick(&mut app);
+    partway_through_tick(&mut app);
     draw(&mut app);
 
-    // Half of the quarter turn from north to east is north-east.
+    // Half of the quarter turn from north to east is northeast.
     let nose = nose_of(rotation_of(&app, worker));
     let between = Vec2::new(consts::FRAC_1_SQRT_2, consts::FRAC_1_SQRT_2);
     assert!(
         nose.distance(between) < 1e-3,
-        "drawn looking {nose} rather than half way round at {between}"
+        "drawn looking {nose} rather than halfway round at {between}"
     );
 }
 
@@ -285,9 +285,9 @@ fn unsmoothed_drawing_puts_sprite_on_tick_itself() {
     record_tick(&mut app);
     face(&mut app, worker, Facing::WEST);
 
-    // Mid-tick, where a smoothed sprite would be drawn part way from the last
-    // position and part way round toward the new look.
-    part_way_through_tick(&mut app);
+    // Mid-tick, where a smoothed sprite would be drawn partway from the last
+    // position and partway round toward the new look.
+    partway_through_tick(&mut app);
     set_position(&mut app, worker, "21.5");
     draw(&mut app);
 
@@ -313,7 +313,7 @@ fn facing_line_follows_drawn_look_not_tick() {
     face(&mut app, worker, Facing::NORTH);
     record_tick(&mut app);
     face(&mut app, worker, Facing::EAST);
-    part_way_through_tick(&mut app);
+    partway_through_tick(&mut app);
     draw(&mut app);
 
     let drawn = drawn_of(&app, worker);
@@ -392,19 +392,19 @@ fn walking_gun_draws_hull_and_gun_apart() {
     // The hull turns one way and the gun the other, within the same tick.
     face(&mut app, wagon, Facing::SOUTH);
     train(&mut app, wagon, Facing::WEST);
-    part_way_through_tick(&mut app);
+    partway_through_tick(&mut app);
     draw(&mut app);
 
-    // Half way from east to south is south-east; half way from north to west is
-    // north-west. Each look filled in from its own previous bearing.
+    // Halfway from east to south is southeast; halfway from north to west is
+    // northwest. Each look filled in from its own previous bearing.
     let hull = drawn_of(&app, wagon);
     let gun = app
         .world()
         .get::<DrawnBearings>(wagon)
         .expect("a gun of its own")
         .bearings()[0];
-    assert_eq!(hull, half_way(Facing::EAST, Facing::SOUTH), "hull {hull:?}");
-    assert_eq!(gun, half_way(Facing::NORTH, Facing::WEST), "gun {gun:?}");
+    assert_eq!(hull, halfway(Facing::EAST, Facing::SOUTH), "hull {hull:?}");
+    assert_eq!(gun, halfway(Facing::NORTH, Facing::WEST), "gun {gun:?}");
 
     // And the sprite follows the hull, not the gun.
     let nose = nose_of(rotation_of(&app, wagon));
@@ -777,7 +777,7 @@ fn glimpsed_entity_hides_body_sprite_and_shows_it_once_seen() {
 fn glimpse_center_is_ground_point_under_lifted_flier() {
     let mut app = utils::view_app();
     // Unsmoothed, the sprite stands on the tick's own position rather than
-    // part way toward it.
+    // partway toward it.
     app.world_mut().insert_resource(render::Smoothing(false));
     let wraith = spawn_at(&mut app, "wraith", 20, 20);
     let grunt = spawn_at(&mut app, "grunt", 24, 24);
@@ -1169,9 +1169,9 @@ fn drawn_of(app: &App, entity: Entity) -> Facing {
         .bearing()
 }
 
-/// Leaves the fixed clock half way to its next tick, where the drawing is half
-/// way between the two.
-fn part_way_through_tick(app: &mut App) {
+/// Leaves the fixed clock halfway to its next tick, where the drawing is
+/// halfway between the two.
+fn partway_through_tick(app: &mut App) {
     accumulate(app, 2)
 }
 
@@ -1290,8 +1290,8 @@ fn train(app: &mut App, entity: Entity, bearing: Facing) {
         .bearing = bearing;
 }
 
-/// The bearing half way from `from` to `to`, the short way round.
-fn half_way(from: Facing, to: Facing) -> Facing {
+/// The bearing halfway from `from` to `to`, the short way round.
+fn halfway(from: Facing, to: Facing) -> Facing {
     Facing::from_bits(
         from.to_bits()
             .wrapping_add((from.difference(to) / 2) as i16 as u16),

@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use bevy_ecs::prelude::*;
 use ferrets_geometry::{cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize};
 use ferrets_math::{FixedI64, FixedU64};
-use ferrets_nav_grid::{
+use ferrets_navgrid::{
     cliff_crossing::CliffCrossing, layer_id::LayerId, layer_mask::LayerMask, terrain_id::TerrainId,
     terrain_mask::TerrainMask,
 };
@@ -89,12 +89,12 @@ pub struct ContentRegistry {
     tunnels: BTreeMap<String, TunnelId>,
     tunnel_defs: Vec<TunnelDef>,
     entity_stats: BTreeMap<String, EntityStatId>,
-    /// What each entity stat is, by registration index — the builtins first,
+    /// What each entity stat is, by registration index — the built-ins first,
     /// then what content declares.
     entity_stat_defs: Vec<EntityStatDef>,
-    /// Each registered pool's handle, by name — the builtins first.
+    /// Each registered pool's handle, by name — the built-ins first.
     pools: BTreeMap<String, PoolId>,
-    /// The stats each pool is made of, by registration index — the builtins
+    /// The stats each pool is made of, by registration index — the built-ins
     /// first.
     pool_defs: Vec<PoolDef>,
     player_stats: BTreeMap<String, PlayerStatId>,
@@ -173,7 +173,7 @@ impl ContentRegistry {
     /// first. What a death leaves is *not* checked here, because a type may be
     /// registered before what it hands on; [`validate`] checks that, and that
     /// the decay chains it starts bottom out.
-    /// Production catalogues (trained/built types) are *not* checked here because
+    /// Production catalogs (trained/built types) are *not* checked here because
     /// they may legitimately reference each other cyclically (a town hall trains a
     /// worker that builds the town hall); they are validated by [`validate`] once
     /// all content is registered. Registration is final — a type cannot be
@@ -225,7 +225,7 @@ impl ContentRegistry {
     /// everything has been registered.
     ///
     /// These references cannot be checked at registration time: production
-    /// catalogues may form cycles, and a filter may name a type registered
+    /// catalogs may form cycles, and a filter may name a type registered
     /// after it — or the very type that carries it. This pass checks them
     /// against the complete registry, in any registration order.
     ///
@@ -438,7 +438,7 @@ impl ContentRegistry {
     /// pre-registered first, so their ids are the [`EntityStatId`] constants, and
     /// content-declared stats follow.
     ///
-    /// `floor` is the smallest effective value it may fold to: a non-zero one
+    /// `floor` is the smallest effective value it may fold to: a nonzero one
     /// marks a stat whose zero the consumer can never mean — a reach of
     /// nothing, a cast worked over no time — so a debuff deep enough to reach
     /// it holds there instead.
@@ -2914,7 +2914,7 @@ impl ContentRegistry {
 
         // A limit nothing reads is a limit its author believes in. Each of these is
         // read by exactly one rule, so declaring it without the thing that rule
-        // governs is an author expecting behaviour that can never happen — a gun
+        // governs is an author expecting behavior that can never happen — a gun
         // they think slews, a body they think lines up first.
         let bears_on_its_own = !def.turrets.is_empty();
         for (stat, governs, missing) in [
@@ -2962,7 +2962,7 @@ impl ContentRegistry {
             );
             // A turret that shoots while the body goes about its orders needs a
             // body that goes somewhere: on anything else the conduct is a
-            // behaviour its author expects and nothing can honour.
+            // behavior its author expects and nothing can honor.
             if matches!(turret.conduct(), WeaponConduct::OnTheMove) {
                 assert!(
                     def.can_move(),
@@ -3322,7 +3322,7 @@ impl ContentRegistry {
         }
     }
 
-    /// Checks that every type in the definition's train catalogue is a
+    /// Checks that every type in the definition's train catalog is a
     /// registered trainable type.
     fn validate_trains(&self, def: &EntityTypeDef) {
         let Some(trainer) = &def.trainer else { return };
@@ -3339,7 +3339,7 @@ impl ContentRegistry {
         }
     }
 
-    /// Checks that every type in the definition's warp-in catalogue is a
+    /// Checks that every type in the definition's warp-in catalog is a
     /// registered type with a train time to cool down for and a rise, no annex,
     /// whose own field placement neither forbids a field the warper requires
     /// nor requires one the warper forbids — see [`contradicted_field`].
@@ -3766,7 +3766,7 @@ impl ContentRegistry {
                 presences.push(
                     carrier
                         .harvest_data(kind)
-                        .expect("a carrier's kinds are the keys of its catalogue")
+                        .expect("a carrier's kinds are the keys of its catalog")
                         .presence(),
                 );
             }
@@ -3822,7 +3822,7 @@ impl ContentRegistry {
             for kind in carrier.kinds() {
                 let data = carrier
                     .harvest_data(kind)
-                    .expect("a carrier's kinds are the keys of its catalogue");
+                    .expect("a carrier's kinds are the keys of its catalog");
                 if let WorkPresence::Attached(attachment) = data.presence() {
                     // Only the sources the carrier's kind admits count: a group
                     // offered by a seam it may not work is a group it can never
@@ -3984,7 +3984,7 @@ impl ContentRegistry {
         for kind in carrier.kinds() {
             let data = carrier
                 .harvest_data(kind)
-                .expect("a carrier's kinds are the keys of its catalogue");
+                .expect("a carrier's kinds are the keys of its catalog");
             // Every name must be something this registry knows, and must
             // reach a source of the kind being carried: a type that yields it,
             // or a tag some such type wears.
@@ -4257,7 +4257,7 @@ impl ContentRegistry {
         }
     }
 
-    /// Checks that every type in the definition's build catalogue is a
+    /// Checks that every type in the definition's build catalog is a
     /// registered type that rises.
     fn validate_builds(&self, def: &EntityTypeDef) {
         let Some(builder) = &def.builder else { return };

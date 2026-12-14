@@ -40,7 +40,7 @@ use ferrets_content::{
 };
 use ferrets_geometry::{cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize};
 use ferrets_math::{FixedU64, fixed_urect::FixedURect, fixed_uvec2::FixedUVec2};
-use ferrets_nav_grid::layer_mask::LayerMask;
+use ferrets_navgrid::layer_mask::LayerMask;
 use ferrets_simulation::{
     beside::Lean,
     brood,
@@ -301,9 +301,9 @@ fn seated_broodlings_hold_no_cells() {
 
     let cell = utils::anchor_of(app.world(), grub);
     let map = app.world().resource::<Map>();
-    assert!(!map.nav_grid().is_occupied(utils::GROUND, cell));
+    assert!(!map.navgrid().is_occupied(utils::GROUND, cell));
     assert!(
-        !map.nav_grid()
+        !map.navgrid()
             .is_claimed(LayerMask::from(utils::GROUND), cell)
     );
 }
@@ -1024,7 +1024,7 @@ fn interim_form_holds_ground_its_own_solidity_says() {
     utils::run_ticks(&mut app, 1);
     let cell = utils::anchor_of(app.world(), grub);
     let map = app.world().resource::<Map>();
-    assert!(map.nav_grid().is_statically_occupied(utils::GROUND, cell));
+    assert!(map.navgrid().is_statically_occupied(utils::GROUND, cell));
 }
 
 #[test]
@@ -2430,7 +2430,7 @@ fn brood_set_down_by_interim_form_stays_off_ground_change_reserved() {
         .map(|&piglet| entity_def::location(app.world(), piglet).footprint())
         .collect();
     let held_at_start: Vec<CellPos> = {
-        let grid = app.world().resource::<Map>().nav_grid();
+        let grid = app.world().resource::<Map>().navgrid();
         CellRect::new(CellPos::new(6, 6), CellSize::new(12, 12))
             .cells()
             .filter(|&cell| grid.is_statically_occupied(utils::GROUND, cell))
@@ -2575,7 +2575,7 @@ fn lingering_broodling_changing_hands_alone_stands_free_of_its_breeder() {
     let cell = utils::cell(10, 13);
     assert_eq!(utils::anchor_of(app.world(), piglet), cell);
     let map = app.world().resource::<Map>();
-    assert!(map.nav_grid().is_statically_occupied(utils::GROUND, cell));
+    assert!(map.navgrid().is_statically_occupied(utils::GROUND, cell));
 }
 
 #[test]
@@ -2731,7 +2731,7 @@ fn free_cells(app: &mut App, origin: CellPos, size: CellSize) {
     for dy in 0..size.height {
         for dx in 0..size.width {
             let cell = CellPos::new(origin.x + dx, origin.y + dy);
-            if map.nav_grid().is_statically_occupied(utils::GROUND, cell) {
+            if map.navgrid().is_statically_occupied(utils::GROUND, cell) {
                 map.set_static_occupied(utils::GROUND, cell, false);
             }
         }

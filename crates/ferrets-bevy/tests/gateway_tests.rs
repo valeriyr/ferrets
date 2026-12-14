@@ -561,7 +561,7 @@ fn burrow_calls_beast_beyond_its_load_range_over_to_board_it() {
 }
 
 #[test]
-fn mole_takes_in_beast_part_way_across_cells_beside_it_without_walking() {
+fn mole_takes_in_beast_partway_across_cells_beside_it_without_walking() {
     let mut app = app();
     let projection = app.world().resource::<Map>().projection();
     utils::install_map(&mut app, projection, MovementModel::Continuous);

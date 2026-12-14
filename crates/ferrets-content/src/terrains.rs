@@ -1,6 +1,6 @@
 //! Which terrains a declaration names.
 
-use ferrets_nav_grid::{terrain_id::TerrainId, terrain_mask::TerrainMask};
+use ferrets_navgrid::{terrain_id::TerrainId, terrain_mask::TerrainMask};
 
 use crate::registry::ContentRegistry;
 

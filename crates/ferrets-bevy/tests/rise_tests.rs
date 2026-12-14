@@ -319,7 +319,7 @@ fn rising_entity_starts_under_maximum_its_passives_leave() {
 fn rising_entity_holds_pool_from_its_own_initial() {
     let mut app = utils::orders_app();
     app.world_mut().resource_mut::<ContentRegistry>().register(
-        EntityTypeDef::new("lamp_post")
+        EntityTypeDef::new("lamppost")
             .with_location(
                 utils::GROUND_DOMAIN,
                 CellSize::ONE,
@@ -341,7 +341,7 @@ fn rising_entity_holds_pool_from_its_own_initial() {
                 utils::rise_initial_pools(&[PoolId::HEALTH, PoolId::ENERGY]),
             ),
     );
-    let (post, _) = utils::create_crewed_rising(&mut app, "lamp_post", 8, 8, 0);
+    let (post, _) = utils::create_crewed_rising(&mut app, "lamppost", 8, 8, 0);
     // A quarter of 60.
     assert_eq!(utils::energy_as_u32(&app, post), 15);
 }

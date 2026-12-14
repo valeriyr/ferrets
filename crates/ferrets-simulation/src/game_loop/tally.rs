@@ -86,7 +86,7 @@ fn fold(
             let Some(spawned) = world.resource::<EntityIndex>().any(*entity) else {
                 return;
             };
-            // Credited to whose it was as it came out: a hand-over later in
+            // Credited to whose it was as it came out: a handover later in
             // the tick does not take the production with it.
             if let Some(player) = owner {
                 statistics.record_produced(*player, entity_def::type_id(world, spawned));

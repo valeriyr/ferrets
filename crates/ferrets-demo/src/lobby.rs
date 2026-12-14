@@ -436,7 +436,7 @@ pub fn poll_lobby_link(
     let Some(mut link) = link else { return };
     match &mut *link {
         LobbyLink::Host(host) => {
-            // Process joins/requests (re-broadcasting on change), then always
+            // Process joins/requests (rebroadcasting on change), then always
             // mirror the authoritative state so the host's own edits show too.
             let _ = host.poll();
             let state = host.state().clone();
@@ -573,7 +573,7 @@ pub fn lobby_field_input(
 }
 
 /// Parses the TCP-port field: empty means the default ([`TCP_PORT`]);
-/// anything else must be a valid non-zero port, used exactly as given.
+/// anything else must be a valid nonzero port, used exactly as given.
 pub fn parse_tcp_port(input: &str) -> Result<u16, String> {
     if input.is_empty() {
         return Ok(TCP_PORT);
@@ -1006,7 +1006,7 @@ pub fn host_rebind(
 //
 
 /// Builds the lobby UI for the current mode.
-pub fn setup_lobby(
+pub fn set_up_lobby(
     mut commands: Commands,
     mode: Res<LobbyMode>,
     config: Res<LobbyConfig>,

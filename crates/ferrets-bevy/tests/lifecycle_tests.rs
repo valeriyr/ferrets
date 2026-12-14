@@ -81,7 +81,7 @@ fn tearing_down_removes_game_state() {
     utils::create_owned(&mut app, "soldier", 10, 10, 0);
     assert_eq!(utils::count_of_type(app.world_mut(), "soldier"), 1);
 
-    ferrets_bevy::teardown_game_resources(app.world_mut());
+    ferrets_bevy::tear_down_game_resources(app.world_mut());
 
     let world = app.world_mut();
     assert_eq!(utils::count_of_type(world, "soldier"), 0, "entities gone");
@@ -109,7 +109,7 @@ fn tearing_down_clears_unconsumed_requests() {
     app.world_mut().resource_mut::<SpeedIntent>().0 =
         Some(GameSpeed::new(ferrets_math::FixedU64::from_num(4)));
 
-    ferrets_bevy::teardown_game_resources(app.world_mut());
+    ferrets_bevy::tear_down_game_resources(app.world_mut());
 
     let world = app.world();
     assert_eq!(world.resource::<PauseIntent>().0, None, "pause request");

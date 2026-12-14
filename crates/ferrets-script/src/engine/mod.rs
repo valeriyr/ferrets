@@ -26,14 +26,14 @@ pub trait ScriptEngine {
     /// returned.
     fn load_content(&self, source: &str) -> crate::Result<ContentRegistry>;
 
-    /// Evaluates an AI script against the static `content` catalogue,
+    /// Evaluates an AI script against the static `content` catalog,
     /// returning the live brain it declared.
     ///
     /// Errors if the script fails, does not declare exactly one brain, or
     /// declares an invalid one.
     fn load_ai(&self, source: &str, content: &ContentView) -> crate::Result<Box<dyn AiRuntime>>;
 
-    /// Evaluates a scenario script against the static `content` catalogue,
+    /// Evaluates a scenario script against the static `content` catalog,
     /// returning the live evaluator it declared.
     ///
     /// Errors if the script fails, does not declare exactly one scenario, or

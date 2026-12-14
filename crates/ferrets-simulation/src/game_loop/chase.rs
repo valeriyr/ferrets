@@ -134,7 +134,7 @@ pub fn bearing_to(world: &World, entity: Entity, target: FixedURect) -> Option<F
 }
 
 /// The point of `bounds` closest to `from`, clamping each axis into its span.
-/// Continuous rather than per-cell, so a unit part way across a cell turns
+/// Continuous rather than per-cell, so a unit partway across a cell turns
 /// smoothly instead of in steps.
 fn nearest_point_on(bounds: FixedURect, from: FixedVec2) -> FixedVec2 {
     let span = |low: FixedU64, high: FixedU64, value: FixedI64| {

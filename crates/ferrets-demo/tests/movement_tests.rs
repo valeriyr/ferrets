@@ -198,7 +198,7 @@ fn walk_rounds_water_corner_without_creeping_at_it() {
     // several ticks before it stalls and is put right. Re-aiming round the
     // corner instead keeps it walking at speed.
     //
-    // Simulation behaviour does not belong in the demo, and this is here on
+    // Simulation behavior does not belong in the demo, and this is here on
     // sufferance: the press needs the waypoints smoothing produces over *this*
     // geometry, and a bare wall with a gap in the plugin harness is walked
     // without ever creeping, whatever the gap's width or the body's speed. It

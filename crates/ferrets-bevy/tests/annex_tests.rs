@@ -271,7 +271,7 @@ fn landing_beside_orphan_docks_it_again() {
 }
 
 #[test]
-fn lift_off_leaves_researching_annex_to_hold_its_work() {
+fn liftoff_leaves_researching_annex_to_hold_its_work() {
     let mut app = utils::annex_app();
     let (_, keep_id) = utils::create_owned(&mut app, "keep", 10, 10, 0);
     let lookout = docked_lookout(&mut app, keep_id, 12, 10);
@@ -305,7 +305,7 @@ fn lift_off_leaves_researching_annex_to_hold_its_work() {
     assert_eq!(
         utils::count_of_type(app.world_mut(), "keep_aloft"),
         1,
-        "the lift-off was not refused"
+        "the liftoff was not refused"
     );
     assert_eq!(primary_of(&app, lookout), Docking::Alone);
     assert_eq!(

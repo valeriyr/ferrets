@@ -234,7 +234,7 @@ pub fn ground_occupied(app: &App, rect: CellRect) -> bool {
         .resource::<ContentRegistry>()
         .layer(maps::GROUND)
         .expect("the demo content declares the ground layer");
-    let grid = world.resource::<Map>().nav_grid();
+    let grid = world.resource::<Map>().navgrid();
     rect.cells().all(|cell| grid.is_occupied(ground, cell))
 }
 

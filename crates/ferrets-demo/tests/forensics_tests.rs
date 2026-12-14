@@ -238,7 +238,7 @@ fn replay_forensics() {
             if map.hierarchy().is_dirty() {
                 let mut hierarchy = map.hierarchy().clone();
                 let started = Instant::now();
-                hierarchy.refresh(map.nav_grid());
+                hierarchy.refresh(map.navgrid());
                 let took = started.elapsed();
                 println!("t{tick} refresh {took:?}");
                 refreshes.push((tick, took));
@@ -267,7 +267,7 @@ fn replay_forensics() {
                 // The veil over every cell the body occupies, and the fold the
                 // simulation makes of them by the type's own coverage rule: a
                 // covered anchor beside a marker that just went is a wide body
-                // part way out of the veil.
+                // partway out of the veil.
                 let def = registry.def(info.type_id());
                 let covered = match (veil, location) {
                     (Some(veil), Some(_)) => {

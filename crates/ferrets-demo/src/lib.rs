@@ -78,8 +78,8 @@ pub fn run() {
             render::ReadsSightings.after(render::refresh_sightings),
         )
         // Main menu.
-        .add_systems(OnEnter(GameState::Menu), menu::setup_menu)
-        .add_systems(OnExit(GameState::Menu), menu::teardown_menu)
+        .add_systems(OnEnter(GameState::Menu), menu::set_up_menu)
+        .add_systems(OnExit(GameState::Menu), menu::tear_down_menu)
         .add_systems(
             Update,
             (scenario::start_scenario, replay::start_watching)
@@ -89,7 +89,7 @@ pub fn run() {
         // Lobby.
         .add_systems(
             OnEnter(GameState::Lobby),
-            (lobby::enter_lobby, lobby::setup_lobby).chain(),
+            (lobby::enter_lobby, lobby::set_up_lobby).chain(),
         )
         .add_systems(OnExit(GameState::Lobby), lobby::exit_lobby)
         .add_systems(
@@ -110,8 +110,8 @@ pub fn run() {
         .add_systems(
             OnEnter(GameState::InGame),
             (
-                hud::setup_hud,
-                debug::setup_debug,
+                hud::set_up_hud,
+                debug::set_up_debug,
                 // Exactly one spawner runs: the scenario one when a scenario is
                 // loaded, the symmetric demo scene otherwise. The camera frames
                 // afterwards, off whichever map the spawner installed.
@@ -124,7 +124,7 @@ pub fn run() {
             )
                 .chain(),
         )
-        .add_systems(OnExit(GameState::InGame), replay::teardown_session)
+        .add_systems(OnExit(GameState::InGame), replay::tear_down_session)
         // Tick-synced time: bracket each fixed step to measure and scale it, and
         // snapshot positions before the simulation advances (for interpolation).
         .add_systems(

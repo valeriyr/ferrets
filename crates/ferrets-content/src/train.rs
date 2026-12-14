@@ -1,6 +1,6 @@
-//! Content-defined production-catalogue property struct.
+//! Content-defined production-catalog property struct.
 
-/// Content-defined production catalogue: which entity types this entity can train.
+/// Content-defined production catalog: which entity types this entity can train.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrainerDef {
     /// The types it trains, by name.

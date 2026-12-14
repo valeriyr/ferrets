@@ -72,8 +72,9 @@ fn run_playback_reports_finished_game_played_out() {
         ),
     );
     for _ in 0..8 {
-        // The building-less player has no frame source of its own; idle frames
-        // stand in for it, exactly as they would come off a real peer's wire.
+        // The player without buildings has no frame source of its own; idle
+        // frames stand in for it, exactly as they would come off a real peer's
+        // wire.
         let tick = utils::tick(&recorded);
         recorded
             .world_mut()

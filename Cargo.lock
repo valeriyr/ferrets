@@ -2633,7 +2633,7 @@ dependencies = [
  "ferrets-content",
  "ferrets-geometry",
  "ferrets-math",
- "ferrets-nav-grid",
+ "ferrets-navgrid",
  "ferrets-network",
  "ferrets-pathfinder",
  "ferrets-physics",
@@ -2659,7 +2659,7 @@ dependencies = [
  "bevy_ecs",
  "ferrets-geometry",
  "ferrets-math",
- "ferrets-nav-grid",
+ "ferrets-navgrid",
  "serde",
 ]
 
@@ -2698,7 +2698,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "ferrets-nav-grid"
+name = "ferrets-navgrid"
 version = "0.1.0"
 dependencies = [
  "ferrets-geometry",
@@ -2724,7 +2724,7 @@ name = "ferrets-pathfinder"
 version = "0.1.0"
 dependencies = [
  "ferrets-geometry",
- "ferrets-nav-grid",
+ "ferrets-navgrid",
  "pathfinding",
 ]
 
@@ -2734,7 +2734,7 @@ version = "0.1.0"
 dependencies = [
  "ferrets-geometry",
  "ferrets-math",
- "ferrets-nav-grid",
+ "ferrets-navgrid",
 ]
 
 [[package]]
@@ -2759,7 +2759,7 @@ dependencies = [
  "ferrets-content",
  "ferrets-geometry",
  "ferrets-math",
- "ferrets-nav-grid",
+ "ferrets-navgrid",
  "ferrets-simulation",
  "mlua",
  "thiserror 2.0.21",
@@ -2773,7 +2773,7 @@ dependencies = [
  "ferrets-content",
  "ferrets-geometry",
  "ferrets-math",
- "ferrets-nav-grid",
+ "ferrets-navgrid",
  "ferrets-pathfinder",
  "ferrets-physics",
  "ferrets-random",

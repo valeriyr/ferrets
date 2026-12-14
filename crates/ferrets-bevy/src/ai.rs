@@ -185,7 +185,7 @@ pub fn supply_unmanned_input(
 /// frame so lockstep stays fed.
 ///
 /// A think runs at most once per (player, tick): while the session is blocked
-/// this system reruns with the tick frozen, and re-running a think would
+/// this system reruns with the tick frozen, and rerunning a think would
 /// advance the script's persistent state a node-local number of times — the
 /// committed-frame check short-circuits the reruns. A think error is logged and
 /// treated as an idle frame; it is identical on every node that computes this

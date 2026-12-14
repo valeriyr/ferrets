@@ -17,7 +17,7 @@ use ferrets_content::{
 };
 use ferrets_geometry::{cell_pos::CellPos, cell_size::CellSize, projection::Projection};
 use ferrets_math::FixedU64;
-use ferrets_nav_grid::nav_grid::NavGrid;
+use ferrets_navgrid::navgrid::NavGrid;
 use ferrets_simulation::{
     components::field_source::FieldReach,
     control_groups::ControlGroups,
@@ -64,8 +64,8 @@ pub fn world(pools: impl IntoIterator<Item = Pool>) -> World {
     );
     registry.register(unit);
     registry.validate();
-    let mut nav_grid = NavGrid::new(16, 16, |_| land);
-    nav_grid.add_flat_layer(ground, 1);
+    let mut navgrid = NavGrid::new(16, 16, |_| land);
+    navgrid.add_flat_layer(ground, 1);
 
     let mut world = World::new();
     world.insert_resource(registry);
@@ -84,7 +84,7 @@ pub fn world(pools: impl IntoIterator<Item = Pool>) -> World {
         "test",
         Projection::Isometric,
         MovementModel::Cell,
-        nav_grid,
+        navgrid,
         vec![],
     ));
     world.insert_resource(Selection::new(PLAYERS));

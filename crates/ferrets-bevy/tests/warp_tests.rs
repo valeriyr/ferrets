@@ -316,7 +316,7 @@ fn warp_losing_its_field_to_owner_change_refunds_its_payer() {
 }
 
 #[test]
-fn relay_refuses_type_outside_its_catalogue_and_non_warper_refuses_all() {
+fn relay_refuses_type_outside_its_catalog_and_non_warper_refuses_all() {
     let mut app = app();
     let (beacon, _) = utils::create_owned(&mut app, "beacon", 10, 10, 0);
     let (watch_relay, _) = utils::create_owned(&mut app, "watch_relay", 5, 10, 0);

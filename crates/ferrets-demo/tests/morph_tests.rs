@@ -57,11 +57,11 @@ fn taking_off_swaps_occupied_layer() {
         for dx in 0..2 {
             let cell = CellPos::new(CLEAR.0 + dx, CLEAR.1 + dy);
             assert!(
-                !live.nav_grid().is_occupied(ground, cell),
+                !live.navgrid().is_occupied(ground, cell),
                 "the airborne form still holds the ground at {cell:?}"
             );
             assert!(
-                live.nav_grid().is_occupied(air, cell),
+                live.navgrid().is_occupied(air, cell),
                 "the airborne form does not hold the air at {cell:?}"
             );
         }
@@ -107,7 +107,7 @@ fn landing_is_refused_when_ground_is_taken() {
     assert!(
         world
             .resource::<Map>()
-            .nav_grid()
+            .navgrid()
             .is_occupied(air, CellPos::new(CLEAR.0, CLEAR.1)),
         "a refused landing left the unit off the map"
     );
@@ -280,7 +280,7 @@ fn ordered_change_takes_forms_morph_time() {
             None,
         );
 
-    // Part-way through the window it is still on the ground: the change is a
+    // Partway through the window it is still on the ground: the change is a
     // commitment with a duration, not an instant flip.
     utils::run_ticks(&mut app, 10);
     assert_eq!(type_name_of(&app, gryphon), "gryphon");
@@ -653,7 +653,7 @@ fn order_morph(app: &mut bevy::prelude::App, entity: bevy::prelude::Entity, type
 }
 
 #[test]
-fn take_off_draws_its_energy_cost() {
+fn takeoff_draws_its_energy_cost() {
     let mut app = utils::demo_map_app(MovementModel::Continuous);
     let (gryphon, _) = utils::create_entity(
         app.world_mut(),
@@ -668,16 +668,16 @@ fn take_off_draws_its_energy_cost() {
     );
 
     // The cost is drawn when the order starts, not when the change lands: the
-    // wing-beat is spent on the spot, well before the window runs out.
+    // wingbeat is spent on the spot, well before the window runs out.
     order_morph(&mut app, gryphon, "gryphon_aloft");
     utils::run_ticks(&mut app, 2);
     assert_eq!(type_name_of(&app, gryphon), "gryphon", "still changing");
-    // The wing-beat's 20 off the full 60 pool, plus two ticks of the 0.2
+    // The wingbeat's 20 off the full 60 pool, plus two ticks of the 0.2
     // regen in binary fixed-point.
     assert_eq!(
         entity_def::pool_value(app.world(), gryphon, PoolId::ENERGY),
         Some(FixedU64::from_bits(0x28_6666_6666)),
-        "the take-off never drew its energy cost"
+        "the takeoff never drew its energy cost"
     );
 }
 
@@ -825,7 +825,7 @@ fn landing_order_is_refused_when_ground_is_taken_at_start() {
 }
 
 #[test]
-fn contested_take_off_fizzles_and_keeps_payment() {
+fn contested_takeoff_fizzles_and_keeps_payment() {
     let mut app = utils::demo_map_app(MovementModel::Continuous);
     let (gryphon, _) = utils::create_entity(
         app.world_mut(),

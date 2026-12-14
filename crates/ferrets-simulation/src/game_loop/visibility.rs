@@ -5,7 +5,7 @@
 
 use bevy_ecs::{prelude::*, world::World};
 use ferrets_geometry::{cell_pos::CellPos, cell_rect::CellRect, projection};
-use ferrets_nav_grid::{layer_id::LayerId, layer_mask::LayerMask};
+use ferrets_navgrid::{layer_id::LayerId, layer_mask::LayerMask};
 
 use crate::{
     components::{
@@ -142,7 +142,7 @@ pub fn recompute_visibility(world: &mut World) {
     let blockers = Blockers::gather(world);
     let revealed: Vec<(PlayerId, CellPos)> = {
         let map = world.resource::<Map>();
-        let grid = map.nav_grid();
+        let grid = map.navgrid();
         let session = world.resource::<GameSession>();
         sources
             .into_iter()

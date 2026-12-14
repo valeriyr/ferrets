@@ -3,7 +3,7 @@
 
 use std::fmt::Display;
 
-use ferrets_nav_grid::layer_mask::LayerMask;
+use ferrets_navgrid::layer_mask::LayerMask;
 
 /// One layer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -4,7 +4,7 @@
 
 use bevy_ecs::{entity::Entity, world::World};
 use ferrets_geometry::{cell_pos::CellPos, cell_rect::CellRect, location::Location};
-use ferrets_nav_grid::layer_mask::LayerMask;
+use ferrets_navgrid::layer_mask::LayerMask;
 
 use crate::{
     components::{
@@ -241,7 +241,7 @@ pub(crate) fn shove_off(
     spawn::shove(world, &moves);
     for &(mover, _) in &moves {
         if let Some(mut walk) = world.entity_mut(mover).get_mut::<MoveComponent>() {
-            walk.repath_avoiding_claims();
+            walk.replan_avoiding_claims();
         }
     }
     Shoved::Cleared

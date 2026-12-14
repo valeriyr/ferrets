@@ -15,9 +15,9 @@ use crate::tick;
 /// on — the point past which playback must not advance.
 ///
 /// The tick loop otherwise re-derives blocked-or-running from what the input
-/// queue holds, and the engine pre-seeds the lockstep warmup ticks; without this
-/// a recording that covers fewer ticks than the warmup would be "played" out of
-/// frames it never recorded.
+/// queue holds, and the engine pre-seeds the lockstep warm-up ticks; without
+/// this a recording that covers fewer ticks than the warm-up would be "played"
+/// out of frames it never recorded.
 pub fn replay_exhausted(playback: Option<Res<ReplayPlayback>>, session: Res<GameSession>) -> bool {
     playback.is_some_and(|playback| !playback.holds(session.tick()))
 }
@@ -50,7 +50,7 @@ pub struct ReplayPlayback {
     /// The tick last checked against the recording. Verifying one twice cannot
     /// tell us anything new, and the tick does stand still while the session is
     /// unpaused: a recorded outcome that finished the replayed session stops the
-    /// counter without pausing, so without this the check would re-hash the
+    /// counter without pausing, so without this the check would rehash the
     /// whole world on every step, forever.
     verified: Option<u32>,
 }
@@ -100,8 +100,8 @@ pub fn install_per_game(world: &mut World, replay: Replay) {
 }
 
 /// Removes the playback when leaving a game, called from
-/// [`teardown_game_resources`](crate::teardown_game_resources): left installed,
-/// it would keep supplying the recorded frames into the next game.
+/// [`tear_down_game_resources`](crate::tear_down_game_resources): left
+/// installed, it would keep supplying the recorded frames into the next game.
 pub(crate) fn remove_per_game(world: &mut World) {
     world.remove_resource::<ReplayPlayback>();
 }
@@ -123,7 +123,7 @@ pub fn run_playback(world: &mut World) -> PlaybackReport {
 }
 
 /// The replay frame source during playback: supplies every live slot's recorded
-/// frame (or idle) `SYNC_LATENCY` ticks ahead, re-applies the drops the recording
+/// frame (or idle) `SYNC_LATENCY` ticks ahead, reapplies the drops the recording
 /// saw, and freezes the session once the final recorded tick has been played.
 pub fn supply_replay_input(
     mut playback: ResMut<ReplayPlayback>,
@@ -151,7 +151,7 @@ pub fn supply_replay_input(
         return;
     }
 
-    // Re-apply the drops that took effect at this tick before sourcing input, so
+    // Reapply the drops that took effect at this tick before sourcing input, so
     // the session's required set and the victory check exclude a dropped player
     // exactly as the live game did — not replay it as idle but present.
     for &player in playback.replay.drops_at(now) {
@@ -173,7 +173,7 @@ pub fn supply_replay_input(
         let player = slot.id();
         // A player who is out is required for no tick from its drop or
         // elimination on, so it has no recorded frame and needs none. (A drop
-        // is re-applied from the recording above; an elimination the replayed
+        // is reapplied from the recording above; an elimination the replayed
         // simulation re-derives on its own.)
         if session.is_player_out(player) {
             continue;

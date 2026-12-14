@@ -525,7 +525,7 @@ enum CastPlan {
     },
     /// Move each body to stand anchored at its cell.
     Relocate { moves: Vec<(Entity, CellPos)> },
-    /// Hand the aimed entity to the casting player, with whom the hand-over
+    /// Hand the aimed entity to the casting player, with whom the handover
     /// names.
     ChangeOwner(Handover),
 }

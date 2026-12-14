@@ -2,7 +2,7 @@
 //! strictly a query reads the grid.
 
 use ferrets_geometry::cell_pos::CellPos;
-use ferrets_nav_grid::{mover_shape::MoverShape, nav_grid::NavGrid};
+use ferrets_navgrid::{mover_shape::MoverShape, navgrid::NavGrid};
 
 /// Which blockers a navigation query honors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

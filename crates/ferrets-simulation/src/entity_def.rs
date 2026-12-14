@@ -70,7 +70,7 @@ use ferrets_content::{
     turret::TurretStats,
     warp::WarperDef,
 };
-use ferrets_nav_grid::{
+use ferrets_navgrid::{
     layer_id::LayerId, layer_mask::LayerMask, mover_shape::MoverShape, terrain_mask::TerrainMask,
 };
 
@@ -544,7 +544,7 @@ pub(crate) fn bodies_near(
     body: Shape,
     to: FixedUVec2,
 ) -> Vec<NearBody> {
-    let grid = world.resource::<Map>().nav_grid();
+    let grid = world.resource::<Map>().navgrid();
     let covered = body.cell_bounds().union(body.moved_to(to).cell_bounds());
     let near = CellRect::new(
         CellPos::new(
@@ -1314,7 +1314,7 @@ pub fn layer(world: &World, entity: Entity) -> LayerId {
 /// footprint on the map.
 pub fn level(world: &World, entity: Entity) -> u32 {
     regions::highest_level(
-        world.resource::<Map>().nav_grid(),
+        world.resource::<Map>().navgrid(),
         layer(world, entity),
         location(world, entity).footprint(),
     )
@@ -1327,7 +1327,7 @@ pub fn level(world: &World, entity: Entity) -> u32 {
 /// location, it is hidden (off the map), or a cell it occupies lies off the
 /// map — an anchor keeps a footprint on the map.
 pub fn terrains_under(world: &World, entity: Entity) -> TerrainMask {
-    let grid = world.resource::<Map>().nav_grid();
+    let grid = world.resource::<Map>().navgrid();
     location(world, entity)
         .footprint()
         .cells()

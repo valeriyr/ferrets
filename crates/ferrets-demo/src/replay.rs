@@ -161,7 +161,7 @@ pub fn start_watching(world: &mut World) {
 /// Tears the game down when returning to the menu: reports the recorded replay,
 /// despawns every simulation entity (their sprites go with them), and resets the
 /// session and replay/network state to pending. Runs on leaving the game.
-pub fn teardown_session(world: &mut World) {
+pub fn tear_down_session(world: &mut World) {
     if let Some(path) = world.get_resource::<RecordingPath>() {
         let path = path.0.clone();
         let note = match world.resource::<GameSession>().result() {
@@ -176,7 +176,7 @@ pub fn teardown_session(world: &mut World) {
     // stores, the network session, recorder/playback, runtimes — so this exit
     // path need not know its roster; what `install_game_resources` clears at
     // the next game's start stays untouched here for the same reason.
-    ferrets_bevy::teardown_game_resources(world);
+    ferrets_bevy::tear_down_game_resources(world);
 
     // Despawn the in-game HUD/overlay (sprites despawned with their sim entities).
     let ui: Vec<Entity> = world

@@ -92,7 +92,7 @@ impl LobbyHost {
 
     /// Sets how many watchers are admitted (`0` turns watching off). Gates
     /// admission only: watchers already in stay when the limit drops below
-    /// them. Re-broadcasts.
+    /// them. Rebroadcasts.
     pub fn set_observer_limit(&mut self, limit: u8) -> crate::Result<()> {
         self.state.observer_limit = limit;
         self.broadcast_state()
@@ -114,7 +114,7 @@ impl LobbyHost {
     }
 
     /// Drains control events, updating the lobby. Returns `true` if the state
-    /// changed (and was re-broadcast), so the caller can refresh its view.
+    /// changed (and was rebroadcast), so the caller can refresh its view.
     pub fn poll(&mut self) -> crate::Result<bool> {
         let mut changed = false;
         for event in self.control.poll() {
@@ -133,7 +133,7 @@ impl LobbyHost {
     }
 
     /// Sets a slot the host controls to `occupant` (e.g. opening, closing, or
-    /// making it an AI). Re-broadcasts.
+    /// making it an AI). Rebroadcasts.
     pub fn set_occupant(&mut self, slot: PlayerId, occupant: Occupant) -> crate::Result<()> {
         if let Some(info) = self.state.slots.get_mut(slot as usize) {
             info.occupant = occupant;
@@ -145,7 +145,7 @@ impl LobbyHost {
     /// Moves `peer` from playing to watching, admitted while the observer
     /// limit has room — whatever player slot it held reopens. The host's own
     /// peer moves like any other. A request that cannot be granted changes
-    /// nothing. Re-broadcasts on a move.
+    /// nothing. Rebroadcasts on a move.
     pub fn observe(&mut self, peer: PeerId) -> crate::Result<()> {
         if self.admit_watcher(peer) {
             self.broadcast_state()?;
@@ -154,7 +154,7 @@ impl LobbyHost {
     }
 
     /// Moves the watching `peer` back to the first open player slot. A
-    /// request that cannot be granted changes nothing. Re-broadcasts on a
+    /// request that cannot be granted changes nothing. Rebroadcasts on a
     /// move.
     pub fn play(&mut self, peer: PeerId) -> crate::Result<()> {
         if self.seat_watcher(peer) {
@@ -163,28 +163,28 @@ impl LobbyHost {
         Ok(())
     }
 
-    /// Changes the session mode before the game starts. Re-broadcasts so
+    /// Changes the session mode before the game starts. Rebroadcasts so
     /// clients mirror it.
     pub fn set_mode(&mut self, mode: SessionMode) -> crate::Result<()> {
         self.state.mode = mode;
         self.broadcast_state()
     }
 
-    /// Changes the drop policy before the game starts. Re-broadcasts so
+    /// Changes the drop policy before the game starts. Rebroadcasts so
     /// clients mirror it.
     pub fn set_drop_policy(&mut self, drop_policy: DropPolicy) -> crate::Result<()> {
         self.state.drop_policy = drop_policy;
         self.broadcast_state()
     }
 
-    /// Changes the finish policy before the game starts. Re-broadcasts so
+    /// Changes the finish policy before the game starts. Rebroadcasts so
     /// clients mirror it.
     pub fn set_finish_policy(&mut self, finish_policy: FinishPolicy) -> crate::Result<()> {
         self.state.finish_policy = finish_policy;
         self.broadcast_state()
     }
 
-    /// Sets a slot's race. Re-broadcasts.
+    /// Sets a slot's race. Rebroadcasts.
     pub fn set_race(&mut self, slot: PlayerId, race: &str) -> crate::Result<()> {
         if let Some(info) = self.state.slots.get_mut(slot as usize) {
             info.race = Some(race.to_string());
@@ -193,7 +193,7 @@ impl LobbyHost {
         Ok(())
     }
 
-    /// Sets a slot's team (`None` = no team). Re-broadcasts.
+    /// Sets a slot's team (`None` = no team). Rebroadcasts.
     pub fn set_team(&mut self, slot: PlayerId, team: Option<TeamId>) -> crate::Result<()> {
         if let Some(info) = self.state.slots.get_mut(slot as usize) {
             info.team = team;

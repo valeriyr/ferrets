@@ -2,7 +2,7 @@
 
 use bevy_ecs::{entity::Entity, world::World};
 use ferrets_geometry::{location::Location, shape::Shape};
-use ferrets_nav_grid::layer_mask::LayerMask;
+use ferrets_navgrid::layer_mask::LayerMask;
 
 use crate::{
     entity_def,
@@ -106,7 +106,7 @@ pub(crate) fn reserve(
         reservation
             .marks()
             .all(|mark| mark.footprint.cells().all(|cell| {
-                let grid = map.nav_grid();
+                let grid = map.navgrid();
                 match (mark.plane, model) {
                     (Plane::Claim, MovementModel::Cell) => !grid.is_claimed(mark.layers, cell),
                     (Plane::Claim, MovementModel::Continuous) => true,

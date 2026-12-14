@@ -1,11 +1,11 @@
 #![allow(dead_code)]
 
 use ferrets_geometry::{cell_pos::CellPos, cell_size::CellSize};
-use ferrets_nav_grid::{
+use ferrets_navgrid::{
     cliff_crossing::CliffCrossing,
     layer_id::LayerId,
     mover_shape::MoverShape,
-    nav_grid::NavGrid,
+    navgrid::NavGrid,
     relief::Relief,
     slope::{Direction, Slope},
     terrain_id::TerrainId,

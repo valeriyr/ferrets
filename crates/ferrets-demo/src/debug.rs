@@ -10,7 +10,7 @@ use ferrets_bevy::{
     },
     input::PendingInput,
     math::{FixedU64, fixed_uvec2::FixedUVec2},
-    nav_grid::{layer_id::LayerId, layer_mask::LayerMask, slope::Slope},
+    navgrid::{layer_id::LayerId, layer_mask::LayerMask, slope::Slope},
     physics::body::{Bearing, Precedence, Rank},
     simulation::{
         command::{PlayerCommand, SkillTarget},
@@ -45,7 +45,7 @@ use crate::{
 /// Toggleable debug options.
 #[derive(Resource)]
 pub struct DebugState {
-    /// Draw the debug overlay — nav grid and order lines.
+    /// Draw the debug overlay — navigation grid and order lines.
     pub grid: bool,
     /// Which navigation layer the occupancy fill shows, by registered name.
     /// Cycled with `F3`, because the layers hide each other: a flier's claim and
@@ -87,7 +87,7 @@ pub const FIXED_BODY: Color = Color::srgb(0.6, 0.6, 0.6);
 pub struct DebugText;
 
 /// Spawns the debug readout.
-pub fn setup_debug(mut commands: Commands) {
+pub fn set_up_debug(mut commands: Commands) {
     commands.spawn((
         InGameUi,
         DebugText,
@@ -314,7 +314,7 @@ pub fn draw_grid(world: &World, mut draw: Gizmos) {
             CellRect::new(CellPos::new(0, 0), CellSize::new(width, height))
                 .cells()
                 .filter(|&cell| {
-                    map.nav_grid().is_occupied(layer, cell)
+                    map.navgrid().is_occupied(layer, cell)
                         && seen(&cell)
                         && match marked[index(cell)] {
                             Marked::Nobody | Marked::MadeOut => true,
@@ -811,7 +811,7 @@ fn fill_cell(gizmos: &mut Gizmos, x: u32, y: u32) {
 /// What the map's ground is at `cell`: its terrain, and each layer's level
 /// there and the slope it is part of.
 fn ground_text(map: &Map, registry: &ContentRegistry, cell: CellPos) -> String {
-    let grid = map.nav_grid();
+    let grid = map.navgrid();
     let Some(terrain) = grid.terrain(cell) else {
         return "Terrain: Off the map".to_string();
     };

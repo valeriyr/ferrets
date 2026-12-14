@@ -28,15 +28,15 @@ fn first_distance_after_regained_pop_forgives_nothing() {
     );
 }
 
-/// The first distance after a shove that repaths the walk forgives nothing:
-/// a walk escalated twice, shoved and told to repath around claims, measures
+/// The first distance after a shove that replans the walk forgives nothing:
+/// a walk escalated twice, shoved and told to replan around claims, measures
 /// its target afresh — a baseline that leaves both escalations standing.
 #[test]
-fn first_distance_after_repath_forgives_nothing() {
+fn first_distance_after_replan_forgives_nothing() {
     let mut walk = escalated_twice();
     walk.measure(utils::fixed("3"));
 
-    walk.repath_avoiding_claims();
+    walk.replan_avoiding_claims();
     let measured = walk.measure(utils::fixed("2"));
 
     // 2 < 3, but the record went with the plan: a baseline, not a record.
@@ -62,7 +62,7 @@ fn handed_back_pop_forgives_nothing() {
 //
 
 /// A plan replaced outright leaves no position being regained: a walk
-/// regaining its anchor that takes a new route, or is told to repath around
+/// regaining its anchor that takes a new route, or is told to replan around
 /// claims, pursues ordinary waypoints.
 #[test]
 fn replaced_plan_leaves_regaining() {
@@ -70,12 +70,12 @@ fn replaced_plan_leaves_regaining() {
     routed.regain(CellPos::new(4, 4));
     routed.take_route(vec![CellPos::new(6, 5)]);
 
-    let mut repathed = escalated_twice();
-    repathed.regain(CellPos::new(4, 4));
-    repathed.repath_avoiding_claims();
+    let mut replanned = escalated_twice();
+    replanned.regain(CellPos::new(4, 4));
+    replanned.replan_avoiding_claims();
 
     assert_eq!(
-        (routed.pursued, repathed.pursued),
+        (routed.pursued, replanned.pursued),
         (Pursued::Ordinary, Pursued::Ordinary)
     );
 }

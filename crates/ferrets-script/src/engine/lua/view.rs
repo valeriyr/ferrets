@@ -136,7 +136,7 @@ fn entity_table(lua: &Lua, entity: &EntityView) -> mlua::Result<Table> {
     Ok(table)
 }
 
-/// Encodes the content catalogue as the read-only-by-convention `content` global.
+/// Encodes the content catalog as the read-only-by-convention `content` global.
 pub(super) fn content_table(lua: &Lua, content: &ContentView) -> mlua::Result<Table> {
     let table = lua.create_table()?;
     table.set("resources", strings_table(lua, &content.resources)?)?;

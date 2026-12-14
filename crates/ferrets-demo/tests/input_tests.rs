@@ -611,7 +611,7 @@ fn ghost_running_off_map_never_fits() {
     // A farm whose east column runs past the map's last column is refused,
     // however little of it the side has explored.
     let app = utils::demo_map_app(MovementModel::Continuous);
-    let last = app.world().resource::<Map>().nav_grid().width() - 1;
+    let last = app.world().resource::<Map>().navgrid().width() - 1;
     let farm = app
         .world()
         .resource::<ContentRegistry>()

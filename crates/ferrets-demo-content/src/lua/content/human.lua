@@ -279,9 +279,9 @@ define_entity("mortar", {
 -- shoots from inside, so the beast has no weapon of its own and the passenger
 -- is its only answer to anything.
 --
--- The take-off window, as content's own stat: the engine has no built-in
+-- The takeoff window, as content's own stat: the engine has no built-in
 -- notion of a morph-time stat — a transition's `time` may name any declared
--- stat, and this is the one the gryphon's take-off reads. A stat rather
+-- stat, and this is the one the gryphon's takeoff reads. A stat rather
 -- than a plain tick count so a buff or research could quicken it.
 define_entity_stat("morph_time", 1)
 
@@ -305,17 +305,17 @@ local function gryphon(name, domain, targetable, speed, fate, morphs, trainable)
             cargo_capacity = 1,
             load_range = 1, unload_range = 1, load_period = 0, unload_period = 0,
             -- A second to change form, during which it can do nothing else.
-            -- The window is the whole cost besides the wing-beat energy:
+            -- The window is the whole cost besides the wingbeat energy:
             -- there is no cooldown, because the commitment is what makes
             -- taking off a decision. A stat so a research could quicken it
             -- — carried by the grounded form alone, since only the
-            -- take-off reads it and a buffed dead stat on the aloft form
+            -- takeoff reads it and a buffed dead stat on the aloft form
             -- would only mislead.
             morph_time = trainable and 20 or nil,
         },
         pools = {
             health = { maximum = 180 },
-            -- The pool the take-off draws from; shared by both forms so it
+            -- The pool the takeoff draws from; shared by both forms so it
             -- carries across the change.
             energy = { maximum = 60, regen = "0.2" },
         },
@@ -355,7 +355,7 @@ gryphon("gryphon", "ground", GROUND | AIR, "0.3", "eject", {
       cost = { energy = "20" } },
 }, true)
 gryphon("gryphon_aloft", "air", AIR, "0.45", "destroy", {
-    -- A plain tick count, where the take-off reads its stat: landing pace
+    -- A plain tick count, where the takeoff reads its stat: landing pace
     -- is nothing anyone would research.
     { into = "gryphon", land_pool_carry = { health = "clamp", energy = "clamp" },
       time = 20,

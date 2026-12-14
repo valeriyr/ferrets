@@ -46,7 +46,7 @@ impl BuilderAttendance {
     }
 }
 
-/// Content-defined construction catalogue: which entity types this entity can
+/// Content-defined construction catalog: which entity types this entity can
 /// build, and how it attends the sites it raises.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BuilderDef {

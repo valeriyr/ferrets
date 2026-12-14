@@ -126,7 +126,7 @@ pub fn process_player_buffs(world: &mut World) {
 }
 
 /// Applies the player-level buff `id` to `player`. The buff's own stacking rule
-/// resolves a re-application, exactly as on an entity.
+/// resolves a reapplication, exactly as on an entity.
 pub fn apply_player_buff(world: &mut World, player: PlayerId, id: PlayerBuffId) {
     let def = world.resource::<ContentRegistry>().player_buff_def(id);
     // The content still states a lifetime as an optional tick count, where

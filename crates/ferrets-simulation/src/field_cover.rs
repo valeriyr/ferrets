@@ -65,7 +65,7 @@ pub(crate) fn apply_action_around(
 /// stays the old owner's too where it lies within the reach of another of
 /// its sources of that field, working or not. A field whose reach the old
 /// owner may have lost marks `to` as well. A source reaching nothing, an
-/// owner-less body, or a body off the map has none to hand over.
+/// ownerless body, or a body off the map has none to hand over.
 pub(crate) fn reassign_cover(world: &mut World, entity: Entity, to: PlayerId) {
     if entity_def::hidden(world, entity) {
         return;
@@ -130,7 +130,7 @@ pub(crate) fn flood(map: &Map, def: &FieldDef, footprint: CellRect, reach: u32) 
     let mut queue: VecDeque<CellPos> = VecDeque::new();
     let mut out = Vec::new();
     let lies_on = |cell: CellPos| {
-        map.nav_grid()
+        map.navgrid()
             .terrain(cell)
             .is_some_and(|terrain| def.terrains().admits(terrain))
     };

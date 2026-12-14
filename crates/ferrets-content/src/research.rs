@@ -1,5 +1,5 @@
 //! The research vocabulary: handles, the timed technologies content declares,
-//! and the catalogue of what an entity type can research.
+//! and the catalog of what an entity type can research.
 
 use serde::{Deserialize, Serialize};
 
@@ -65,7 +65,7 @@ impl ResearchDef {
     }
 }
 
-/// Content-defined research catalogue: which researches this entity can host.
+/// Content-defined research catalog: which researches this entity can host.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResearcherDef {
     researches: Vec<ResearchId>,

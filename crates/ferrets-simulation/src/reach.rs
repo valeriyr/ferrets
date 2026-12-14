@@ -4,7 +4,7 @@
 
 use bevy_ecs::{entity::Entity, world::World};
 use ferrets_geometry::{cell_rect::CellRect, cell_size::CellSize};
-use ferrets_nav_grid::mover_shape::MoverShape;
+use ferrets_navgrid::mover_shape::MoverShape;
 
 use crate::{
     berths, components::attached::Seating, entity_def, landing::ComesFrom, map::Map, regions,
@@ -153,7 +153,7 @@ impl Approach {
         match self {
             Approach::Stands { rect, shape } => reaches_from(map, *rect, *shape, goal, range),
             Approach::Walks { shape, regions } => {
-                let grid = map.nav_grid();
+                let grid = map.navgrid();
                 regions::anchors_within(grid, goal, shape.size, range).any(|anchor| {
                     grid.accepts(map.projection(), anchor, *shape, goal, range)
                         && regions::holds(map, *shape, regions, anchor)
@@ -168,6 +168,6 @@ impl Approach {
 fn reaches_from(map: &Map, from: CellRect, shape: MoverShape, goal: CellRect, range: u32) -> bool {
     map.projection().in_range_for_rects(from, goal, range)
         && map
-            .nav_grid()
+            .navgrid()
             .reaches(map.projection(), from, shape, goal, range)
 }

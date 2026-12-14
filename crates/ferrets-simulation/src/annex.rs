@@ -174,10 +174,10 @@ pub fn advance(world: &mut World) {
     // Hands change once the docks stand rebuilt: a seized annex drops its
     // orders as it changes owner, and a build or a change of form among them
     // may tear down or replace an entity the snapshot above still names. The
-    // taker is read as each hand-over runs, so an annex docked with a primary
+    // taker is read as each handover runs, so an annex docked with a primary
     // that itself changed hands this tick follows it in the same tick.
     for handover in handovers {
-        // An earlier hand-over in this same loop may have left the primary or
+        // An earlier handover in this same loop may have left the primary or
         // the annex dying: dropping a seized annex's orders can end a change
         // of form that its type declares dies when interrupted. A dying
         // primary takes nothing, and a dying annex is not handed over.
@@ -369,7 +369,7 @@ fn claim_admits(
     }
 }
 
-/// Records the primary `annex` now stands with, and returns the hand-over to
+/// Records the primary `annex` now stands with, and returns the handover to
 /// judge once every bond is settled when the claim lets that primary's owner
 /// take it.
 ///

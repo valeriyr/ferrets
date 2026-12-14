@@ -6,7 +6,7 @@ use ferrets_geometry::{
     cell_size::CellSize,
     projection::{self, Projection, Step},
 };
-use ferrets_nav_grid::nav_grid::NavGrid;
+use ferrets_navgrid::navgrid::NavGrid;
 
 use crate::mover_profile::MoverProfile;
 

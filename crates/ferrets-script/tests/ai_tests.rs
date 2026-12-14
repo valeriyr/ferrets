@@ -283,7 +283,7 @@ fn use_skill_without_caster_is_command_error() {
 }
 
 #[test]
-fn scripts_read_skill_catalogue() {
+fn scripts_read_skill_catalog() {
     let source = ai_script(
         r#"function(state, view)
             local focus = content.skills.battle_focus
@@ -376,7 +376,7 @@ fn scripts_read_every_named_requirement_kind() {
 }
 
 #[test]
-fn scripts_read_research_catalogue_and_state() {
+fn scripts_read_research_catalog_and_state() {
     let source = ai_script(
         r#"function(state, view)
             local smithing = content.researches.smithing

@@ -41,7 +41,7 @@ use ferrets_content::{
 };
 use ferrets_geometry::{cell_pos::CellPos, cell_size::CellSize, projection::Projection};
 use ferrets_math::FixedU64;
-use ferrets_nav_grid::{
+use ferrets_navgrid::{
     cliff_crossing::CliffCrossing,
     layer_id::LayerId,
     slope::{Direction, Slope},
@@ -793,7 +793,7 @@ fn solid_static_footprint_never_rises_over_mover_claiming_nothing() {
 
 #[test]
 fn solid_static_footprint_never_rises_over_any_cell_mover_claiming_nothing_stands_across() {
-    // A wisp half-way from (2, 2) to (3, 2) rounds to (3, 2) but stands
+    // A wisp halfway from (2, 2) to (3, 2) rounds to (3, 2) but stands
     // across both: a cairn is refused on either, and beside them, on (1, 2),
     // it stands.
     let mut app = hills_app(MovementModel::Continuous, Ramps::Short, Rise::One);
@@ -1340,7 +1340,7 @@ fn bred_body_cut_short_never_stands_over_what_stood_onto_its_interim_form() {
     assert!(
         app.world()
             .resource::<Map>()
-            .nav_grid()
+            .navgrid()
             .is_claimed(layers, CellPos::new(4, 4))
     );
 }

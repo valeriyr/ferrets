@@ -629,7 +629,7 @@ fn flush_canceled(entity: Entity, queue: &mut OrderQueueComponent, world: &mut W
 /// front is a sub-order it spawned — a chance to interrupt that sub-order.
 ///
 /// On an interrupt, the front is force-canceled, the replacement pushed in
-/// its place, and the prepare loop re-run so the front is `InProcessing` again
+/// its place, and the prepare loop rerun so the front is `InProcessing` again
 /// for [`process_tick`]. The watcher itself stays suspended.
 ///
 /// Watchers are only consulted while the entity rests on a cell: interrupting

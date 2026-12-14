@@ -96,7 +96,7 @@ fn attack_strikes_while_body_still_turns() {
     );
 
     // The blow does not wait for the turn: it lands on the damage point with
-    // the grunt only half way round, one bit short of east
+    // the grunt only halfway round, one bit short of east
     // (32768 − 3 × 5461 = 16385).
     let struck = utils::done_at(landed, orc::GRUNT_DAMAGE_POINT);
     utils::pin!(

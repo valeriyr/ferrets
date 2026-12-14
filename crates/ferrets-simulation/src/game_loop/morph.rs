@@ -3,7 +3,7 @@
 //!
 //! The entity survives, so everything not derived from its type comes along
 //! untouched — its id, its selection, its order queue, and whatever it was
-//! carrying. What the type owns is re-fitted: where it stands on the
+//! carrying. What the type owns is refitted: where it stands on the
 //! grid, its stat bases, its pools, its capability components, and the buffs
 //! it bears, of which those the new form cannot carry end.
 //!
@@ -681,7 +681,7 @@ enum Finish {
 
 /// Ends the change `under_way` of `from` into `into`, whose progress has run
 /// out: a reserving change lets go of its reservation and takes the ground it
-/// held, a revalidating one re-checks the destination and its fields, a nearby
+/// held, a revalidating one rechecks the destination and its fields, a nearby
 /// one searches for it. A refused landing is a fizzle: the entity meets the
 /// transition's terms for an early end — back in the form it started from, or
 /// dead in the one it wore — and a refundable transition's payment goes back
@@ -987,7 +987,7 @@ fn land(
         .collect();
     stats::recompute_stats_of(world, entity);
 
-    // The pools are re-fitted to what the destination declares: a form with
+    // The pools are refitted to what the destination declares: a form with
     // the stat fills it as `fills` names it — moved by a shift from what it
     // held, full, at the destination's initial, or put back to what it held
     // before the change — keeps one nothing names, held under its maximum,
@@ -1102,7 +1102,7 @@ fn land(
     // nothing now. The order queue stays: a unit told to go somewhere and then
     // changed form still wants to go there, by whatever way its new form travels.
     if let Some(mut movement) = world.entity_mut(entity).get_mut::<MoveComponent>() {
-        movement.repath_avoiding_claims();
+        movement.replan_avoiding_claims();
     }
 
     // Announced only once the transition has committed: a refused reoccupation

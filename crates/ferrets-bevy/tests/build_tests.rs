@@ -30,7 +30,7 @@ use ferrets_geometry::{
     cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize, projection::Projection,
 };
 use ferrets_math::{FixedU64, facing::Facing};
-use ferrets_nav_grid::nav_grid::NavGrid;
+use ferrets_navgrid::navgrid::NavGrid;
 use ferrets_simulation::{
     beside::Lean,
     command::PlayerCommand,
@@ -109,7 +109,7 @@ fn build_constructs_building() {
     utils::run_ticks(&mut app, 1);
     assert!(utils::order_queue_is_empty(app.world_mut(), worker));
 
-    // A constructible type outside the worker's catalogue is rejected.
+    // A constructible type outside the worker's catalog is rejected.
     utils::push_command(
         &mut app,
         PlayerCommand::BuildEntity {
@@ -824,7 +824,7 @@ fn site_is_refused_over_body_lying_past_its_claim() {
     assert_eq!(
         app.world()
             .resource::<Map>()
-            .nav_grid()
+            .navgrid()
             .claim_holders(utils::GROUND, CellPos::new(10, 10)),
         [] as [u32; 0]
     );
@@ -1390,7 +1390,7 @@ fn crew_shares_one_site_and_each_member_adds_own_work() {
 #[test]
 fn sending_builder_to_unfinished_site_puts_it_to_work() {
     // The way a player actually asks for help: right-click the half-built thing,
-    // rather than re-issuing the build command on its exact cell.
+    // rather than reissuing the build command on its exact cell.
     let mut app = utils::orders_app();
     let (_, first_id) = utils::create_owned(&mut app, "carpenter", 9, 10, 0);
     let (second, second_id) = utils::create_owned(&mut app, "carpenter", 12, 11, 0);
@@ -2091,7 +2091,7 @@ fn attached_builder_stands_on_site_holding_no_cells() {
         "an attached builder can be targeted"
     );
     // The cell it left is nobody's now.
-    let grid = app.world().resource::<Map>().nav_grid();
+    let grid = app.world().resource::<Map>().navgrid();
     assert!(!grid.is_claimed(utils::GROUND, CellPos::new(9, 10)));
 
     // Six ticks of work later it steps back out onto a free cell beside the depot.
@@ -2101,7 +2101,7 @@ fn attached_builder_stands_on_site_holding_no_cells() {
     let depot = depot(app.world_mut());
     utils::assert_adjacent_to_footprint(app.world_mut(), roofer, depot);
     let cell = utils::anchor_of(app.world(), roofer);
-    let grid = app.world().resource::<Map>().nav_grid();
+    let grid = app.world().resource::<Map>().navgrid();
     assert!(
         grid.is_claimed(utils::GROUND, cell),
         "back on the grid, it holds its cell"
@@ -2156,7 +2156,7 @@ fn attached_builder_that_never_walks_raises_site_it_stands_on() {
 
     assert_eq!(utils::count_of_type(app.world_mut(), "depot"), 1);
     assert!(entity_def::attached(app.world(), roofer));
-    let grid = app.world().resource::<Map>().nav_grid();
+    let grid = app.world().resource::<Map>().navgrid();
     for (x, y) in [(10, 10), (11, 10), (10, 11), (11, 11)] {
         assert!(
             grid.is_statically_occupied(utils::GROUND, CellPos::new(x, y)),
@@ -2176,15 +2176,15 @@ fn attached_builders_take_distinct_berths_of_site() {
     order_depot(&mut app, second_id);
     utils::run_ticks(&mut app, utils::APPLY + 2);
     assert_eq!(crew_of_rising(app.world_mut()), vec![first_id, second_id]);
-    // Each in the rim berth nearest to where it arrived: the north-west cell
-    // for the first, the south-east one for the second.
+    // Each in the rim berth nearest to where it arrived: the northwest cell
+    // for the first, the southeast one for the second.
     assert_eq!(utils::anchor_of(app.world(), first), CellPos::new(10, 10));
     assert_eq!(utils::anchor_of(app.world(), second), CellPos::new(11, 11));
 }
 
 #[test]
 fn attached_builder_shot_dead_on_its_site_leaves_it_halted() {
-    // The roofer sits on the depot's south-east berth, in the open; an enemy
+    // The roofer sits on the depot's southeast berth, in the open; an enemy
     // soldier standing beside it cuts it down while it works, and the site
     // stands halted with the work put in so far.
     let mut app = recording_orders_app();
@@ -2923,7 +2923,7 @@ fn hidden_builder_that_never_walks_comes_out_beside_site_in_range() {
     assert!(
         !app.world()
             .resource::<Map>()
-            .nav_grid()
+            .navgrid()
             .is_occupied(utils::GROUND, CellPos::new(4, 10))
     );
     utils::run_ticks(&mut app, 6);
@@ -2949,7 +2949,7 @@ fn attached_builder_that_never_walks_takes_berth_of_site_in_range() {
     assert!(
         !app.world()
             .resource::<Map>()
-            .nav_grid()
+            .navgrid()
             .is_occupied(utils::GROUND, CellPos::new(4, 10))
     );
     utils::run_ticks(&mut app, 6);

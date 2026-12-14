@@ -3,7 +3,7 @@
 
 use ferrets_geometry::{location::Location, shape::Shape};
 use ferrets_math::{FixedI64, fixed_uvec2::FixedUVec2, fixed_vec2::FixedVec2};
-use ferrets_nav_grid::{layer_mask::LayerMask, nav_grid::NavGrid};
+use ferrets_navgrid::{layer_mask::LayerMask, navgrid::NavGrid};
 
 use crate::{
     body::{Body, Rank},

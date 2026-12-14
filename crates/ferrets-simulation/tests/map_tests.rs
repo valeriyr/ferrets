@@ -26,12 +26,12 @@ use ferrets_geometry::{
     cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize, projection::Projection,
 };
 use ferrets_math::FixedU64;
-use ferrets_nav_grid::{
+use ferrets_navgrid::{
     cliff_crossing::CliffCrossing,
     layer_id::LayerId,
     layer_mask::LayerMask,
     mover_shape::MoverShape,
-    nav_grid::NavGrid,
+    navgrid::NavGrid,
     relief::Relief,
     slope::{Direction, Slope},
     terrain_id::TerrainId,
@@ -172,13 +172,13 @@ fn map_serves_mover_shape_per_terrains_and_occupied_layers() {
     // Each plans through different cells, so each gets its own abstraction.
     let mut registry = walker_registry();
     let air = registry.register_layer("air", LayerLevel::At(2), &[]);
-    let mut nav_grid = grid(8, 2);
-    nav_grid.add_flat_layer(air, 2);
+    let mut navgrid = grid(8, 2);
+    navgrid.add_flat_layer(air, 2);
     let mut map = Map::new(
         "test",
         Projection::Isometric,
         MovementModel::Cell,
-        nav_grid,
+        navgrid,
         vec![],
     );
     let deep_water = registry.register_terrain("deep_water");
@@ -302,8 +302,8 @@ fn footprint_step_only_writes_cells_that_change_hands() {
     );
 
     // Left column released, middle column still held, right column taken.
-    assert!(!map.nav_grid().is_claimed(GROUND_LAYER, CellPos::new(2, 0)));
-    assert!(!map.nav_grid().is_claimed(GROUND_LAYER, CellPos::new(2, 1)));
+    assert!(!map.navgrid().is_claimed(GROUND_LAYER, CellPos::new(2, 0)));
+    assert!(!map.navgrid().is_claimed(GROUND_LAYER, CellPos::new(2, 1)));
     for cell in [
         CellPos::new(3, 0),
         CellPos::new(3, 1),
@@ -311,7 +311,7 @@ fn footprint_step_only_writes_cells_that_change_hands() {
         CellPos::new(4, 1),
     ] {
         assert!(
-            map.nav_grid().is_claimed(GROUND_LAYER, cell),
+            map.navgrid().is_claimed(GROUND_LAYER, cell),
             "the stepped footprint does not hold {cell:?}"
         );
     }
@@ -366,7 +366,7 @@ fn claimed_footprint_never_reaches_hierarchy() {
         map.hierarchy()
             .same_region(CellPos::new(0, 0), ground_shape(), CellPos::new(7, 0))
     );
-    assert!(map.nav_grid().is_occupied(GROUND_LAYER, CellPos::new(3, 0)));
+    assert!(map.navgrid().is_occupied(GROUND_LAYER, CellPos::new(3, 0)));
 }
 
 //
@@ -517,9 +517,9 @@ fn from_data_gives_each_cell_its_terrain() {
     let registry = lake_registry();
     let map = Map::from_data(&lake_map(), &registry);
 
-    assert_eq!(map.nav_grid().terrain(CellPos::new(1, 1)), Some(DEEP_WATER));
-    assert_eq!(map.nav_grid().terrain(CellPos::new(0, 0)), Some(LAND));
-    assert_eq!(map.nav_grid().terrain(CellPos::new(3, 3)), Some(LAND));
+    assert_eq!(map.navgrid().terrain(CellPos::new(1, 1)), Some(DEEP_WATER));
+    assert_eq!(map.navgrid().terrain(CellPos::new(0, 0)), Some(LAND));
+    assert_eq!(map.navgrid().terrain(CellPos::new(3, 3)), Some(LAND));
 }
 
 #[test]
@@ -531,12 +531,12 @@ fn shape_fits_only_cells_on_its_terrains() {
 
     // The lake cell floats boats and refuses walkers; land is the inverse.
     let lake = CellPos::new(1, 1);
-    assert!(!map.nav_grid().fits(lake, walker));
-    assert!(map.nav_grid().fits(lake, boat));
+    assert!(!map.navgrid().fits(lake, walker));
+    assert!(map.navgrid().fits(lake, boat));
 
     let land = CellPos::new(0, 0);
-    assert!(map.nav_grid().fits(land, walker));
-    assert!(!map.nav_grid().fits(land, boat));
+    assert!(map.navgrid().fits(land, walker));
+    assert!(!map.navgrid().fits(land, boat));
 }
 
 #[test]
@@ -548,11 +548,11 @@ fn standing_footprint_leaves_cell_terrain_alone() {
     map.set_static_occupied(GROUND_LAYER, land, true);
 
     assert!(
-        !map.nav_grid().fits(land, ground_shape()),
+        !map.navgrid().fits(land, ground_shape()),
         "the footprint blocks walkers"
     );
     assert!(
-        map.nav_grid().fits_ground(land, ground_shape()),
+        map.navgrid().fits_ground(land, ground_shape()),
         "the terrain under it still takes them"
     );
 }
@@ -798,7 +798,7 @@ fn ramp_meeting_no_higher_cell_panics() {
 fn split_ramp_changes_level_once_inside_its_band() {
     let live = Map::from_data(&split_ramp_data(), &hill_registry());
 
-    let grid = live.nav_grid();
+    let grid = live.navgrid();
     assert_eq!(grid.level(GROUND_LAYER, CellPos::new(1, 1)), Some(1));
     assert_eq!(grid.level(GROUND_LAYER, CellPos::new(2, 1)), Some(2));
     assert_eq!(
@@ -857,7 +857,7 @@ fn cliff_band_may_rise_several_levels() {
     let live = Map::from_data(&data, &hill_registry());
 
     assert_eq!(
-        live.nav_grid().level(GROUND_LAYER, CellPos::new(2, 0)),
+        live.navgrid().level(GROUND_LAYER, CellPos::new(2, 0)),
         Some(3)
     );
 }
@@ -931,7 +931,7 @@ fn each_ranged_layer_takes_its_own_relief() {
 
     let live = Map::from_data(&data, &registry);
 
-    let grid = live.nav_grid();
+    let grid = live.navgrid();
     assert_eq!(grid.level(GROUND_LAYER, CellPos::new(2, 0)), Some(2));
     assert_eq!(grid.level(highland, CellPos::new(2, 0)), Some(4));
     assert_eq!(grid.slope(highland, CellPos::new(1, 0)), None);
@@ -1004,7 +1004,7 @@ fn outer_corner_cliff_rises_diagonally() {
     let live = Map::from_data(&corner_data(LowCorner::Laid), &hill_registry());
 
     assert_eq!(
-        live.nav_grid().slope(GROUND_LAYER, CellPos::new(3, 3)),
+        live.navgrid().slope(GROUND_LAYER, CellPos::new(3, 3)),
         Some(Slope::Cliff(Direction::SouthEast))
     );
 }
@@ -1014,7 +1014,7 @@ fn ringed_plateau_bands_turn_at_corners() {
     let live = Map::from_data(&ringed_plateau_data(), &hill_registry());
 
     assert_eq!(
-        live.nav_grid().slope(GROUND_LAYER, CellPos::new(4, 4)),
+        live.navgrid().slope(GROUND_LAYER, CellPos::new(4, 4)),
         Some(Slope::Cliff(Direction::NorthWest))
     );
 }
@@ -1043,7 +1043,7 @@ fn claim_lists_its_holder_on_each_cell() {
     ));
 
     for cell in [CellPos::new(2, 0), CellPos::new(3, 0)] {
-        assert_eq!(map.nav_grid().claim_holders(GROUND_LAYER, cell), [SECOND.0]);
+        assert_eq!(map.navgrid().claim_holders(GROUND_LAYER, cell), [SECOND.0]);
     }
 }
 
@@ -1084,9 +1084,9 @@ fn mark_moved_onto_another_plane_leaves_one_and_takes_other() {
         mark(FIRST, anchor, shape(CellSize::new(2, 1)), Plane::Static),
     );
 
-    assert!(!map.nav_grid().is_claimed(GROUND_LAYER, CellPos::new(2, 0)));
+    assert!(!map.navgrid().is_claimed(GROUND_LAYER, CellPos::new(2, 0)));
     for cell in [CellPos::new(2, 0), CellPos::new(3, 0)] {
-        assert!(map.nav_grid().is_statically_occupied(GROUND_LAYER, cell));
+        assert!(map.navgrid().is_statically_occupied(GROUND_LAYER, cell));
     }
 }
 
@@ -1142,19 +1142,19 @@ fn shared_cell_stays_claimed_until_its_last_body_leaves() {
     map.move_claim(first, mark(FIRST, CellPos::new(4, 0), unit, Plane::Claim));
 
     assert_eq!(
-        map.nav_grid()
+        map.navgrid()
             .claim_holders(GROUND_LAYER, CellPos::new(3, 0)),
         [SECOND.0]
     );
     assert_eq!(
-        map.nav_grid()
+        map.navgrid()
             .claim_holders(GROUND_LAYER, CellPos::new(4, 0)),
         [FIRST.0]
     );
 
     map.unclaim(second);
 
-    assert!(!map.nav_grid().is_claimed(GROUND_LAYER, CellPos::new(3, 0)));
+    assert!(!map.navgrid().is_claimed(GROUND_LAYER, CellPos::new(3, 0)));
 }
 
 //
@@ -1167,10 +1167,10 @@ fn static_write_blocks_and_frees_cell() {
     let cell = CellPos::new(3, 1);
 
     map.set_static_occupied(GROUND_LAYER, cell, true);
-    assert!(map.nav_grid().is_occupied(GROUND_LAYER, cell));
+    assert!(map.navgrid().is_occupied(GROUND_LAYER, cell));
 
     map.set_static_occupied(GROUND_LAYER, cell, false);
-    assert!(!map.nav_grid().is_occupied(GROUND_LAYER, cell));
+    assert!(!map.navgrid().is_occupied(GROUND_LAYER, cell));
 }
 
 #[test]
@@ -1185,7 +1185,7 @@ fn static_write_lands_under_mover_claim() {
 
     let cell = CellPos::new(3, 1);
     map.set_static_occupied(GROUND_LAYER, cell, true);
-    assert!(map.nav_grid().is_statically_occupied(GROUND_LAYER, cell));
+    assert!(map.navgrid().is_statically_occupied(GROUND_LAYER, cell));
 }
 
 #[test]
@@ -1265,9 +1265,9 @@ fn ground_shape() -> MoverShape {
 
 /// A `width × height` land grid with the ground layer registered.
 fn grid(width: u32, height: u32) -> NavGrid {
-    let mut nav_grid = NavGrid::new(width, height, |_| LAND);
-    nav_grid.add_flat_layer(GROUND_LAYER, 1);
-    nav_grid
+    let mut navgrid = NavGrid::new(width, height, |_| LAND);
+    navgrid.add_flat_layer(GROUND_LAYER, 1);
+    navgrid
 }
 
 /// An 8×2 map whose only cut is whatever the test places, with a hierarchy

@@ -52,7 +52,7 @@ crates/
 ├── ferrets-demo-content  The demo's races, AI brains, maps, scenarios and ruleset
 ├── ferrets-geometry      Cell-grid geometry and the projection distance metrics
 ├── ferrets-math          Fixed-point scalars, vectors, rectangles and angles
-├── ferrets-nav-grid      Navigation grid — terrain, layers with their levels and slopes, occupancy
+├── ferrets-navgrid       Navigation grid — terrain, layers with their levels and slopes, occupancy
 ├── ferrets-network       Lockstep P2P networking for deterministic multiplayer
 ├── ferrets-pathfinder    Deterministic RTS pathfinding
 ├── ferrets-physics       Contact resolution for continuous-model unit bodies

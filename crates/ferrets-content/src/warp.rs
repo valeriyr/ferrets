@@ -2,7 +2,7 @@
 
 use crate::{field::FieldPlacement, landing::Landing};
 
-/// Content-defined warp-in catalogue: which entity types this entity can warp
+/// Content-defined warp-in catalog: which entity types this entity can warp
 /// in, and onto which cells. A unit warped in comes into the world at once on
 /// a cell its player picks, rising over its own rise time, and the warper
 /// cools down for the unit's train time.

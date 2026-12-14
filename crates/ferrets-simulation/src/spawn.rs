@@ -27,7 +27,7 @@ use ferrets_content::{
 };
 use ferrets_geometry::{cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize};
 use ferrets_math::{facing::Facing, fixed_uvec2::FixedUVec2};
-use ferrets_nav_grid::layer_id::LayerId;
+use ferrets_navgrid::layer_id::LayerId;
 
 use crate::{
     berths,
@@ -108,7 +108,7 @@ pub enum Wearing {
 pub enum StandingActs {
     /// The acts lie ahead again: the entity is coming to stand as something
     /// new.
-    Rearm,
+    ReArm,
     /// Acts already performed stay performed; only a form that had none and
     /// gains some has them ahead.
     Keep,
@@ -1392,7 +1392,8 @@ fn stand_at(world: &mut World, entity: Entity, cell: CellPos) {
 /// The entity immediately leaves the alive set: it is removed from every
 /// player's selection, all queued orders are force-canceled, and a `Die` order
 /// is queued. The entity stays in the world as dying — still holding its
-/// footprint on the nav grid — until the `Die` order completes and frees it.
+/// footprint on the navigation grid — until the `Die` order completes and
+/// frees it.
 ///
 /// Takes `entity` off the map, announcing nothing — the counterpart of
 /// [`create_entity`], as [`despawn_entity`] is of the `spawn_*` functions.
@@ -2165,7 +2166,7 @@ fn fit_standing_acts(entity: &mut EntityWorldMut, acts_on_standing: bool, acts: 
         return;
     }
     match acts {
-        StandingActs::Rearm => {
+        StandingActs::ReArm => {
             entity.insert(StandComponent(Standing::Pending));
         }
         StandingActs::Keep => {
@@ -2260,7 +2261,7 @@ fn conjure(
         entity,
         type_id,
         reach,
-        StandingActs::Rearm,
+        StandingActs::ReArm,
         Wearing::Own,
     );
     // The type's passives are fitted on the pools just seeded, and the pools

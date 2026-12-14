@@ -1,4 +1,4 @@
-//! The static content catalogue a script can consult, snapshotted once per
+//! The static content catalog a script can consult, snapshotted once per
 //! session.
 
 use ferrets_content::{
@@ -11,7 +11,7 @@ use ferrets_content::{
     research::ResearchId,
     skills::{Casting, EntityCastTarget, SkillCaster, SkillId, Whom},
 };
-use ferrets_nav_grid::layer_mask::LayerMask;
+use ferrets_navgrid::layer_mask::LayerMask;
 use ferrets_simulation::{entity_def, form::Form, movement_model::MovementModel};
 
 use crate::content;
@@ -83,7 +83,7 @@ pub enum RequirementView {
     },
 }
 
-/// The static content catalogue a script can consult.
+/// The static content catalog a script can consult.
 pub struct ContentView {
     /// Registered resource kinds, in ascending order.
     pub resources: Vec<String>,

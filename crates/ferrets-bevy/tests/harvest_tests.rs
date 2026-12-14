@@ -991,7 +991,7 @@ fn carrier_that_works_alone_waits_for_source_another_holds() {
 }
 
 //
-// ─── Reach from a body part way across its cells ───────────────────────────────
+// ─── Reach from a body partway across its cells ───────────────────────────────
 //
 
 /// A carrier diagonally past a storage's corner is standing beside it and hands
@@ -999,7 +999,7 @@ fn carrier_that_works_alone_waits_for_source_another_holds() {
 /// across reads it as out of range on whichever axis that cell rounds away, so
 /// it would owe a step it is already done with.
 #[test]
-fn carrier_part_way_across_cells_delivers_from_corner_it_stands_on() {
+fn carrier_partway_across_cells_delivers_from_corner_it_stands_on() {
     let mut app = utils::continuous_orders_app();
     let (worker, worker_id) = utils::create_owned(&mut app, "worker", 12, 8, 0);
     let (_, depot_id) = utils::create_owned(&mut app, "depot", 10, 12, 0);
@@ -1630,7 +1630,7 @@ fn attached_carrier_sits_in_tree_and_banks_wood_without_felling_it() {
     assert!(!entity_def::hidden(app.world(), sylph));
     assert!(entity_def::harvesting(app.world(), sylph));
     assert_eq!(utils::anchor_of(app.world(), sylph), CellPos::new(8, 5));
-    let grid = app.world().resource::<Map>().nav_grid();
+    let grid = app.world().resource::<Map>().navgrid();
     assert!(
         !grid.is_claimed(utils::GROUND, CellPos::new(7, 5)),
         "the cell it stood on is free"
@@ -1850,7 +1850,7 @@ fn roaming_carrier_crosses_straight_to_berth_of_its_own_pick() {
     // (8.5, 5.5). Its stay starts one tick along — the first simulation id's
     // mix, 1364076727, is odd, against a two-tick dwell — so that same tick its
     // two ticks are up; of the two free berths its mix picks the second, the
-    // south-east one at (9.5, 6.5), and it sets off straight across the
+    // southeast one at (9.5, 6.5), and it sets off straight across the
     // diagonal: one cell of ground under the isometric metric, a quarter a
     // tick, so a quarter of the way on the fourth tick and there on the
     // seventh.
@@ -1896,7 +1896,7 @@ fn circling_carrier_walks_loop_to_next_berth() {
     );
     // Seated at (8.5, 5.5) on the third tick, its stay one tick along (the
     // first id's mix, 1364076727, is odd), so it sets off that tick — and the
-    // odd mix also sends it backward round the loop, to the south-east spot
+    // odd mix also sends it backward round the loop, to the southeast spot
     // (9.5, 6.5) along the diagonal closing leg: one cell of ground under the
     // isometric metric, a quarter a tick, a quarter of the way on the fourth
     // tick and there on the seventh. Two full ticks there, and its second
@@ -1984,8 +1984,8 @@ fn orbiting_carrier_circles_its_berth_without_leaving_it() {
 
 #[test]
 fn circling_crew_spreads_round_loop() {
-    // Two circlers sit down next to each other, at the north-west and
-    // north-east spots nearest their approaches. Each, when it moves on,
+    // Two circlers sit down next to each other, at the northwest and
+    // northeast spots nearest their approaches. Each, when it moves on,
     // skips the spot beside its neighbor for the one farthest from it.
     let mut app = utils::orders_app();
     let (first, first_id) = utils::create_owned(&mut app, "circler", 7, 5, 0);
@@ -2009,12 +2009,12 @@ fn circling_crew_spreads_round_loop() {
     );
 
     // The first's stay is a tick along already and its mix is odd, so it
-    // leaves that tick backward round the loop: the south-west spot, one leg
+    // leaves that tick backward round the loop: the southwest spot, one leg
     // away and two steps from its neighbor, reached on the seventh tick. The
     // second's mix, 821347078, is even: it leaves on the fourth tick forward,
-    // and of the free spots — the north-west the first vacated and the
-    // south-east — both a step from the first's new spot, takes the nearer
-    // ahead, the south-east, reached on the eighth.
+    // and of the free spots — the northwest the first vacated and the
+    // southeast — both a step from the first's new spot, takes the nearer
+    // ahead, the southeast, reached on the eighth.
     utils::run_ticks(&mut app, 4);
     assert_eq!(
         utils::position_of(app.world(), first),
@@ -2211,7 +2211,7 @@ fn stopped_attached_carrier_steps_back_beside_source() {
     assert!(!entity_def::harvesting(app.world(), sylph));
     utils::assert_adjacent_to_footprint(app.world_mut(), sylph, tree);
     let cell = utils::anchor_of(app.world(), sylph);
-    let grid = app.world().resource::<Map>().nav_grid();
+    let grid = app.world().resource::<Map>().navgrid();
     assert!(grid.is_claimed(utils::GROUND, cell));
 }
 
@@ -2261,7 +2261,7 @@ fn direct_carrier_steps_back_when_source_runs_dry() {
     assert!(
         app.world()
             .resource::<Map>()
-            .nav_grid()
+            .navgrid()
             .is_claimed(utils::GROUND, cell)
     );
 }
@@ -2399,8 +2399,8 @@ fn roaming_carrier_called_off_steps_out_by_berth_it_holds() {
             flush: true,
         },
     );
-    // Seated on the third tick at the north-west berth, its middle on (8.5, 5.5),
-    // and that same tick it takes the south-east berth at (9.5, 6.5) to cross to
+    // Seated on the third tick at the northwest berth, its middle on (8.5, 5.5),
+    // and that same tick it takes the southeast berth at (9.5, 6.5) to cross to
     // (see `roaming_carrier_crosses_straight_to_berth_of_its_own_pick`). A stop
     // sent a tick after the order lands on the fourth, before it has moved.
     utils::run_ticks(&mut app, 1);
@@ -2480,7 +2480,7 @@ fn wide_carrier_called_off_steps_out_beside_every_cell_it_sat_on() {
 
 #[test]
 fn wide_carrier_takes_berth_its_body_sits_nearest() {
-    // A 2×2 carrier arrives from the south-west to stand on (8..9, 13..14),
+    // A 2×2 carrier arrives from the southwest to stand on (8..9, 13..14),
     // with two free berths: the first at (11, 10), the second at (12, 11).
     // Seated, its body would cover (10..11, 9..10) at the first, three cells
     // off, and (11..12, 10..11) at the second, two off: it takes the second.

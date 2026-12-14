@@ -13,7 +13,7 @@ use crate::{
 use ferrets_geometry::{
     cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize, projection::Projection,
 };
-use ferrets_nav_grid::{layer_mask::LayerMask, mover_shape::MoverShape, nav_grid::NavGrid};
+use ferrets_navgrid::{layer_mask::LayerMask, mover_shape::MoverShape, navgrid::NavGrid};
 
 /// Cells per cluster side used by the live game grid.
 pub const DEFAULT_CLUSTER_SIZE: u32 = 16;

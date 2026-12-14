@@ -39,7 +39,7 @@ use ferrets_bevy::{
     geometry::cell_size::CellSize,
     input::PendingInput,
     math::FixedU64,
-    nav_grid::{layer_mask::LayerMask, terrain_mask::TerrainMask},
+    navgrid::{layer_mask::LayerMask, terrain_mask::TerrainMask},
     netplay::NetworkActive,
     simulation::{
         beside::Lean,
@@ -1210,7 +1210,7 @@ fn hovered_player_skill_names_its_price_and_cooldown() {
     let mut app = card_app();
     app.world_mut().insert_resource(Leading(None));
     app.world_mut()
-        .run_system_once(hud::setup_hud)
+        .run_system_once(hud::set_up_hud)
         .expect("the HUD sets up");
     app.world_mut()
         .resource_mut::<PlayerResources>()

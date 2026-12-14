@@ -74,7 +74,7 @@ use ferrets_content::{
 };
 use ferrets_geometry::{cell_pos::CellPos, cell_size::CellSize};
 use ferrets_math::{FixedI64, FixedU64, fixed_vec2::FixedVec2};
-use ferrets_nav_grid::{
+use ferrets_navgrid::{
     cliff_crossing::CliffCrossing, layer_id::LayerId, layer_mask::LayerMask, terrain_id::TerrainId,
     terrain_mask::TerrainMask,
 };
@@ -255,14 +255,14 @@ fn empty_resource_kind_panics() {
 }
 
 //
-// ─── Production catalogues ────────────────────────────────────────────────────
+// ─── Production catalogs ──────────────────────────────────────────────────────
 //
 
-// Production catalogues (trained/built types) are checked by `validate()`, not at
+// Production catalogs (trained/built types) are checked by `validate()`, not at
 // registration, so they may reference each other in any order — including cycles.
 
 #[test]
-fn validate_accepts_registered_production_catalogues() {
+fn validate_accepts_registered_production_catalogs() {
     let mut registry = utils::ground_registry();
 
     registry.register(utils::standing("soldier", utils::GROUND_DOMAIN).with_train_time(4));
@@ -3058,7 +3058,7 @@ fn register_rejects_summon_of_several_tunnel_ends() {
 //
 
 #[test]
-fn register_player_stat_resolves_built_in_name_to_its_constant() {
+fn register_player_stat_resolves_builtin_name_to_its_constant() {
     let mut registry = ContentRegistry::default();
 
     assert_eq!(
@@ -3073,7 +3073,7 @@ fn register_player_stat_resolves_built_in_name_to_its_constant() {
 }
 
 #[test]
-fn content_declared_player_stats_get_sequential_ids_after_built_ins() {
+fn content_declared_player_stats_get_sequential_ids_after_builtins() {
     let mut registry = ContentRegistry::default();
 
     let morale = registry.register_player_stat("morale");
@@ -3501,7 +3501,7 @@ fn research_def_rejects_zero_time() {
 
 #[test]
 #[should_panic(expected = "researches must not be empty")]
-fn researcher_def_rejects_empty_catalogue() {
+fn researcher_def_rejects_empty_catalog() {
     ResearcherDef::new([]);
 }
 
@@ -3675,7 +3675,7 @@ fn validate_rejects_harvest_source_list_that_names_nobody() {
 #[should_panic(expected = "entity type 'keep' docks entity type 'ghost', which is not registered")]
 fn validate_rejects_dock_taking_unregistered_type() {
     let mut registry = utils::ground_registry();
-    // The builder catalogue is sound, so `validate_builds` has nothing to say
+    // The builder catalog is sound, so `validate_builds` has nothing to say
     // and the dock's own unregistered name is what is left to catch.
     registry.register(
         utils::sized("keep", utils::GROUND_DOMAIN, CellSize::new(2, 2))
@@ -8522,7 +8522,7 @@ fn type_without_pool_carries_none_of_its_stats() {
 }
 
 #[test]
-fn pool_role_names_each_stat_of_built_in_pools() {
+fn pool_role_names_each_stat_of_builtin_pools() {
     let registry = utils::ground_registry();
 
     for (stat, role) in [

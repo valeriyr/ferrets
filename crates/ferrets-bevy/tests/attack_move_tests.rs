@@ -40,7 +40,7 @@ fn attack_move_destroys_enemy_near_path_and_reaches_destination() {
 }
 
 #[test]
-fn attack_move_reengages_until_path_is_clear() {
+fn attack_move_re_engages_until_path_is_clear() {
     let mut app = utils::orders_app();
     let world = app.world_mut();
     let (sentry, sentry_id) =

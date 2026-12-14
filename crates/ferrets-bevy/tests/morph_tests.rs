@@ -30,7 +30,7 @@ use ferrets_geometry::{
     cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize, projection::Projection,
 };
 use ferrets_math::FixedU64;
-use ferrets_nav_grid::{layer_mask::LayerMask, nav_grid::NavGrid};
+use ferrets_navgrid::{layer_mask::LayerMask, navgrid::NavGrid};
 use ferrets_simulation::{
     beside::Lean,
     command::PlayerCommand,
@@ -733,7 +733,7 @@ fn unrooting_swaps_static_footprint_for_claim() {
 
     assert_eq!(type_name_of(&app, shrine), "golem");
     let world = app.world();
-    let grid = world.resource::<Map>().nav_grid();
+    let grid = world.resource::<Map>().navgrid();
     for cell in [(10, 10), (11, 10), (10, 11), (11, 11)] {
         let cell = CellPos::new(cell.0, cell.1);
         assert!(
@@ -936,7 +936,7 @@ fn interim_form_settles_onto_cell_mover_stood_on() {
     let mut app = utils::morph_app(MovementModel::Continuous);
     let (whelp, _) = utils::create_owned(&mut app, "whelp", 10, 10, 0);
     utils::grant_gold(&mut app, 10);
-    // Part way across a cell boundary: the body's low edge (10.6, 10.3) rounds
+    // Partway across a cell boundary: the body's low edge (10.6, 10.3) rounds
     // onto (11, 10) and floors into (10, 10).
     utils::move_body(&mut app, whelp, utils::point("11.1", "10.8"));
 
@@ -951,12 +951,12 @@ fn interim_form_settles_onto_cell_mover_stood_on() {
     );
     let map = app.world().resource::<Map>();
     assert!(
-        map.nav_grid()
+        map.navgrid()
             .is_statically_occupied(utils::GROUND, CellPos::new(11, 10)),
         "the chrysalis holds the cell the whelp stood on"
     );
     assert!(
-        !map.nav_grid()
+        !map.navgrid()
             .is_statically_occupied(utils::GROUND, CellPos::new(10, 10)),
         "and not the cell its position floored into"
     );
@@ -1188,7 +1188,7 @@ fn rooting_puts_static_footprint_back() {
 
     assert_eq!(type_name_of(&app, golem), "shrine");
     let world = app.world();
-    let grid = world.resource::<Map>().nav_grid();
+    let grid = world.resource::<Map>().navgrid();
     for cell in [(10, 10), (11, 10), (10, 11), (11, 11)] {
         let cell = CellPos::new(cell.0, cell.1);
         assert!(
@@ -1247,9 +1247,9 @@ fn rooting_off_lattice_settles_position_onto_its_cells() {
     let mut app = utils::continuous_orders_app();
     let (shaft, shaft_id) = utils::create_owned(&mut app, "walking_shaft", 10, 10, 0);
 
-    // Where a continuous mover really stands: part way across a cell, which is
+    // Where a continuous mover really stands: partway across a cell, which is
     // legal for a claim and impossible for a footprint. Which way the
-    // quantisation goes is pinned by
+    // quantization goes is pinned by
     // `interim_form_settles_onto_cell_mover_stood_on`; what this pins is that
     // a form which stands still does not keep the fraction at all.
     app.world_mut()
@@ -1638,7 +1638,7 @@ fn reserving_change_claims_layers_its_standing_claim_lacks_under_it() {
             .is_some(),
         "the change reserves its ground"
     );
-    let grid = app.world().resource::<Map>().nav_grid();
+    let grid = app.world().resource::<Map>().navgrid();
     // One claim per layer on its own cell, both the keeper's: its standing
     // one on ground, the reservation's on air.
     assert_eq!(grid.claim_holders(utils::GROUND, own), [keeper_id.0]);
@@ -1672,7 +1672,7 @@ fn reserving_change_into_static_form_holds_its_ground_on_static_plane() {
     utils::run_ticks(&mut app, 1);
 
     assert!(entity_def::reserving(app.world(), keeper));
-    let grid = app.world().resource::<Map>().nav_grid();
+    let grid = app.world().resource::<Map>().navgrid();
     let around = CellRect::new(CellPos::new(own.x - 1, own.y - 1), CellSize::new(3, 3));
     for layer in [utils::GROUND, utils::AIR] {
         assert_eq!(
@@ -1705,7 +1705,7 @@ fn static_reservation_holds_ground_around_its_own_footprint_and_lets_go_of_it() 
     let (bastion, bastion_id) = utils::create_owned(&mut app, "bastion", 10, 10, 0);
     let around = CellRect::new(CellPos::new(8, 8), CellSize::new(6, 6));
     let held = |app: &App, layer| {
-        let grid = app.world().resource::<Map>().nav_grid();
+        let grid = app.world().resource::<Map>().navgrid();
         around
             .cells()
             .filter(|&cell| grid.is_statically_occupied(layer, cell))
@@ -1725,7 +1725,7 @@ fn static_reservation_holds_ground_around_its_own_footprint_and_lets_go_of_it() 
     assert!(!entity_def::reserving(app.world(), bastion));
     assert_eq!(held(&app, utils::GROUND), 4);
     assert_eq!(held(&app, utils::AIR), 4);
-    let grid = app.world().resource::<Map>().nav_grid();
+    let grid = app.world().resource::<Map>().navgrid();
     for cell in CellRect::new(CellPos::new(10, 10), CellSize::new(2, 2)).cells() {
         assert!(grid.is_statically_occupied(utils::GROUND, cell));
     }
@@ -1742,7 +1742,7 @@ fn static_reservation_lands_as_its_form() {
     utils::run_ticks(&mut app, 12);
 
     assert_eq!(type_name_of(&app, bastion), "citadel");
-    let grid = app.world().resource::<Map>().nav_grid();
+    let grid = app.world().resource::<Map>().navgrid();
     assert_eq!(
         CellRect::new(CellPos::new(8, 8), CellSize::new(6, 6))
             .cells()
@@ -1765,7 +1765,7 @@ fn placement_on_ground_reserved_for_change_is_refused() {
     utils::run_ticks(&mut app, 1);
 
     let world = app.world();
-    let grid = world.resource::<Map>().nav_grid();
+    let grid = world.resource::<Map>().navgrid();
     let reserved = CellRect::new(CellPos::new(own.x - 1, own.y - 1), CellSize::new(3, 3))
         .cells()
         .find(|&cell| cell != own && grid.claim_holders(utils::GROUND, cell) == [keeper_id.0])
@@ -1798,7 +1798,7 @@ fn placement_claiming_no_cells_is_refused_on_ground_reserved_for_change() {
     utils::run_ticks(&mut app, 1);
 
     let world = app.world();
-    let grid = world.resource::<Map>().nav_grid();
+    let grid = world.resource::<Map>().navgrid();
     let reserved = CellRect::new(CellPos::new(own.x - 1, own.y - 1), CellSize::new(3, 3))
         .cells()
         .find(|&cell| cell != own && grid.claim_holders(utils::GROUND, cell) == [keeper_id.0])

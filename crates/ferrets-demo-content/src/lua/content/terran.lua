@@ -134,7 +134,7 @@ define_entity("scv", {
 })
 
 -- The flying structures are pairs, as the elves' ancients are: the
--- grounded form works, the airborne one only flies. Lift-off revalidates
+-- grounded form works, the airborne one only flies. Liftoff revalidates
 -- (nothing contests the sky) and landing reserves the ground it is coming
 -- down on, so the spot cannot be built over mid-descent.
 local LIFTS = { time = 40, placement = "revalidate", cancel = "committed" }

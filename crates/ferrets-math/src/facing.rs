@@ -74,7 +74,7 @@ impl Facing {
     }
 
     /// The turn from this bearing to `other`, the short way round: positive
-    /// clockwise, negative anticlockwise, and never more than half a circle
+    /// clockwise, negative counterclockwise, and never more than half a circle
     /// either way.
     #[inline]
     pub const fn difference(self, other: Self) -> i32 {

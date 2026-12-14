@@ -83,7 +83,7 @@ fn cycle_setting(setting: Setting, settings: &mut Settings) {
 }
 
 /// Builds the main menu.
-pub fn setup_menu(mut commands: Commands, settings: Res<Settings>) {
+pub fn set_up_menu(mut commands: Commands, settings: Res<Settings>) {
     commands.spawn((
         MenuRoot,
         Node {
@@ -198,7 +198,7 @@ pub fn menu_buttons(
 }
 
 /// Removes the menu UI when leaving the menu.
-pub fn teardown_menu(mut commands: Commands, roots: Query<Entity, With<MenuRoot>>) {
+pub fn tear_down_menu(mut commands: Commands, roots: Query<Entity, With<MenuRoot>>) {
     for entity in &roots {
         commands.entity(entity).despawn();
     }

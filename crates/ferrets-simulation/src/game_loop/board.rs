@@ -94,7 +94,7 @@ pub fn survives_soft_cancel() -> bool {
 /// Walk to within the holder's `load_range` (suspending on a chase move),
 /// then go in: aboard a transporter, joining its passengers, or through a
 /// gateway, into its link or across its tunnel, a crossing body keeping the
-/// orders queued behind this one. Everything is re-checked every tick — a
+/// orders queued behind this one. Everything is rechecked every tick — a
 /// holder that filled up, changed hands or stopped operating on the way turns
 /// the boarder away, and one still on its boarding cooldown keeps it waiting
 /// in place.

@@ -783,7 +783,7 @@ fn mender_in_open_follows_patient_that_walks_away() {
 fn mender_stops_at_near_side_of_target() {
     let mut app = app();
     // The depot spans (10, 10) to (11, 11) and the worker comes at it from the
-    // east. Closing on its anchor alone would send it round to the north-west
+    // east. Closing on its anchor alone would send it round to the northwest
     // cell, the one the depot is anchored at.
     let (depot, depot_id) = utils::create_owned(&mut app, "depot", 10, 10, 0);
     let (worker, worker_id) = utils::create_owned(&mut app, "worker", 18, 11, 0);

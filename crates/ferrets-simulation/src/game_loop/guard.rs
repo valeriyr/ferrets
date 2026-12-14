@@ -53,7 +53,7 @@ pub fn prepare(entity: Entity, order: &Order, world: &mut World) -> OrderState {
 }
 
 /// Called when a Guard order resumes from `Suspended`. The catch-up marker
-/// resets so the next move re-paths from wherever the fight ended.
+/// resets so the next move replans from wherever the fight ended.
 pub fn prepare_suspended(entity: Entity, _order: &Order, world: &mut World) -> OrderState {
     if let Some(mut driver) = world.entity_mut(entity).get_mut::<GuardComponent>() {
         driver.last_chase = None;

@@ -86,14 +86,14 @@ fn passable_entities_never_claim_cells() {
     assert!(
         !world
             .resource::<Map>()
-            .nav_grid()
+            .navgrid()
             .is_occupied(utils::GROUND, CellPos::new(5, 5))
     );
     let (_, _) = utils::create_entity(world, "soldier", utils::cell(5, 5), Some(0)).unwrap();
     assert!(
         world
             .resource::<Map>()
-            .nav_grid()
+            .navgrid()
             .is_occupied(utils::GROUND, CellPos::new(5, 5))
     );
 
@@ -113,7 +113,7 @@ fn passable_entities_never_claim_cells() {
     assert!(
         !app.world_mut()
             .resource::<Map>()
-            .nav_grid()
+            .navgrid()
             .is_occupied(utils::GROUND, CellPos::new(9, 5))
     );
 }

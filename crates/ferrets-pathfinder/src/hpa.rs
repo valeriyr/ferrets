@@ -20,7 +20,7 @@ use ferrets_geometry::{
     cell_size::CellSize,
     projection::{self, Projection},
 };
-use ferrets_nav_grid::{mover_shape::MoverShape, nav_grid::NavGrid};
+use ferrets_navgrid::{mover_shape::MoverShape, navgrid::NavGrid};
 
 /// One border crossing of a planned corridor, in travel orientation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -173,7 +173,7 @@ pub fn plan_corridor(
 /// target. Pops the crossing it consumes.
 ///
 /// Returns `None` when the local window no longer connects the pieces (the
-/// map changed under the plan); the caller re-plans from scratch.
+/// map changed under the plan); the caller replans from scratch.
 #[allow(clippy::too_many_arguments)]
 pub fn refine(
     grid: &NavGrid,

@@ -4,7 +4,7 @@
 
 use ferrets_geometry::{cell_pos::CellPos, cell_rect::CellRect, location::Location, shape::Shape};
 use ferrets_math::fixed_uvec2::FixedUVec2;
-use ferrets_nav_grid::{mover_shape::MoverShape, nav_grid::NavGrid};
+use ferrets_navgrid::{mover_shape::MoverShape, navgrid::NavGrid};
 
 use crate::motion;
 

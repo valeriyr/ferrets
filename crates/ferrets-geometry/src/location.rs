@@ -170,7 +170,7 @@ impl Location {
         }
     }
 
-    /// Whether the body lies part way between its anchor's cells and
+    /// Whether the body lies partway between its anchor's cells and
     /// another's, not lined up on its cells.
     #[inline]
     pub fn is_mid_crossing(self) -> bool {

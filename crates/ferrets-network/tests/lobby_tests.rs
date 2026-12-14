@@ -110,7 +110,7 @@ fn host_keeps_client_on_matching_version() {
     host.poll().expect("host applies join");
 
     assert_eq!(host.slots()[1].occupant, human(1));
-    // The client keeps its seat: the host re-broadcasts state rather than refusing.
+    // The client keeps its seat: the host rebroadcasts state rather than refusing.
     assert_matches!(c1.poll(), PollOutcome::Waiting { .. });
 }
 

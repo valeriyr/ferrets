@@ -12,7 +12,7 @@ use ferrets_geometry::{
 use ferrets_math::{
     FixedI64, FixedU64, facing::Facing, fixed_uvec2::FixedUVec2, fixed_vec2::FixedVec2,
 };
-use ferrets_nav_grid::{layer_mask::LayerMask, mover_shape::MoverShape};
+use ferrets_navgrid::{layer_mask::LayerMask, mover_shape::MoverShape};
 use ferrets_pathfinder::{
     astar,
     hierarchy::ClusterPos,
@@ -326,7 +326,7 @@ fn process_continuous(entity: Entity, order: &Order, world: &mut World) -> Order
         MoveGoal::Within { range, .. } => {
             world
                 .resource::<Map>()
-                .nav_grid()
+                .navgrid()
                 .accepts(projection, current_cell, shape, goal, range)
         }
     };
@@ -365,7 +365,7 @@ fn process_continuous(entity: Entity, order: &Order, world: &mut World) -> Order
     let body = entity_def::shape(world, entity);
     // The terrain alone: the walls the step aims into or along.
     let slide = |to: FixedUVec2, world: &World| {
-        let grid = world.resource::<Map>().nav_grid();
+        let grid = world.resource::<Map>().navgrid();
         motion::advance(to, &Ground::new(grid, shape, body, &[])).point(position)
     };
     let mut new_point = slide(desired, world);
@@ -465,7 +465,7 @@ fn process_continuous(entity: Entity, order: &Order, world: &mut World) -> Order
         .map(|near| near.shape)
         .collect();
     if !obstacles.is_empty() {
-        let grid = world.resource::<Map>().nav_grid();
+        let grid = world.resource::<Map>().navgrid();
         new_point =
             motion::advance(new_point, &Ground::new(grid, shape, body, &obstacles)).point(position);
     }
@@ -575,8 +575,8 @@ fn process_continuous(entity: Entity, order: &Order, world: &mut World) -> Order
 /// 1. If mid-crossing (between cells), continue moving toward `path.last()`,
 ///    popping the waypoint on arrival.
 /// 2. Otherwise finish if the goal is within the order's stop distance, or
-///    calculate a path if needed, claim the next cell in the nav grid, and begin
-///    the crossing.
+///    calculate a path if needed, claim the next cell in the navigation grid,
+///    and begin the crossing.
 ///
 /// An emptied `path` is a spent corridor leg, not an arrival — only the goal
 /// check in step 2 ends the order, so a walk planned as a corridor asks for its
@@ -914,7 +914,7 @@ fn next_segment(
         let projection = map.projection();
         if move_component.corridor.is_empty()
             && map
-                .nav_grid()
+                .navgrid()
                 .accepts(projection, from, shape, plan.rect(), plan.stop)
         {
             // As close as the plan gets; the caller already checked the
@@ -922,7 +922,7 @@ fn next_segment(
             return Segment::Ended;
         }
         let refined = hpa::refine(
-            map.nav_grid(),
+            map.navgrid(),
             map.hierarchy(),
             projection,
             from,
@@ -990,7 +990,7 @@ fn next_segment(
         move_component.plan = Some(plan_target);
         let map = world.resource::<Map>();
         let refined = hpa::refine(
-            map.nav_grid(),
+            map.navgrid(),
             map.hierarchy(),
             projection,
             from,
@@ -1012,7 +1012,7 @@ fn next_segment(
     let planned = {
         let map = world.resource::<Map>();
         hpa::plan_corridor(
-            map.nav_grid(),
+            map.navgrid(),
             map.hierarchy(),
             projection,
             from,
@@ -1036,7 +1036,7 @@ fn next_segment(
     move_component.plan = Some(plan_target);
     let map = world.resource::<Map>();
     Segment::found(hpa::refine(
-        map.nav_grid(),
+        map.navgrid(),
         map.hierarchy(),
         projection,
         from,
@@ -1073,7 +1073,7 @@ fn claim_aware_route(
 ) -> Option<Vec<CellPos>> {
     let map = world.resource::<Map>();
     astar::find_path(
-        map.nav_grid(),
+        map.navgrid(),
         map.projection(),
         from,
         MoverProfile::new(shape, Blockers::AllBut(holder.0)),
@@ -1123,7 +1123,7 @@ fn cell_arrived(
                 .in_range_of_rect(cell, goal, acceptance(ordered, frustration))
         }
         MoveGoal::Within { range, .. } => {
-            map.nav_grid()
+            map.navgrid()
                 .accepts(map.projection(), cell, shape, goal, range)
         }
     }
@@ -1144,8 +1144,8 @@ enum Blocking {
 /// waypoint a settled peer sits on, ask it to step aside, route at once to
 /// another goal cell when a body that is not walking and stays holds this
 /// one, wait briefly, splice a local detour, and finally throw the plan away
-/// for a claim-aware repath. The give-up budget bounds the waits, detours and
-/// repaths; the immediate route repeats only when another body settles first
+/// for a claim-aware replan. The give-up budget bounds the waits, detours and
+/// replans; the immediate route repeats only when another body settles first
 /// on each newly chosen cell.
 #[allow(clippy::too_many_arguments)]
 fn resolve_blocked_crossing(
@@ -1324,7 +1324,7 @@ fn resolve_blocked_crossing(
         let detour = {
             let map = world.resource::<Map>();
             hpa::detour(
-                map.nav_grid(),
+                map.navgrid(),
                 map.hierarchy(),
                 projection,
                 current_cell,
@@ -1342,8 +1342,8 @@ fn resolve_blocked_crossing(
         }
     }
 
-    // Full repath: throw the plan away; the next plan honors unit claims.
-    move_component.repath_avoiding_claims();
+    // Full replan: throw the plan away; the next plan honors unit claims.
+    move_component.replan_avoiding_claims();
     world.entity_mut(entity).insert(move_component);
     OrderState::InProcessing
 }
@@ -1439,7 +1439,7 @@ fn seek_detour(world: &World, walk: &mut MoveComponent, from: CellPos, shape: Mo
     };
     let map = world.resource::<Map>();
     let cells = hpa::detour(
-        map.nav_grid(),
+        map.navgrid(),
         map.hierarchy(),
         map.projection(),
         from,

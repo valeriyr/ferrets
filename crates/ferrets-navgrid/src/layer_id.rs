@@ -11,7 +11,7 @@ use crate::layer_mask::LayerMask;
 
 /// Identifies a single navigation layer.
 ///
-/// Each value is a non-zero power of two. Use `|` to union layers into a [`LayerMask`],
+/// Each value is a nonzero power of two. Use `|` to union layers into a [`LayerMask`],
 /// or `&` to intersect them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct LayerId(u32);
@@ -23,7 +23,7 @@ impl LayerId {
     pub const fn new(value: u32) -> Self {
         assert!(
             value != 0 && value.is_power_of_two(),
-            "LayerId must be a non-zero power of two"
+            "LayerId must be a nonzero power of two"
         );
         Self(value)
     }

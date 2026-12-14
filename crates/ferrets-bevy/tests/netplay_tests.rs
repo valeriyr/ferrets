@@ -431,11 +431,11 @@ fn any_player_can_resume_pause_under_peer_authority() {
 }
 
 #[test]
-fn duplicate_pause_at_on_frozen_tick_is_not_re_learned() {
+fn duplicate_pause_at_on_frozen_tick_is_not_relearned() {
     // A mesh floods what it learns, so a duplicate of an applied change keeps
     // arriving. While paused the tick is frozen, so the entry that was applied
     // is still the current one: it must be recognized as already applied, not
-    // re-learned and re-forwarded on every step for the whole pause.
+    // relearned and re-forwarded on every step for the whole pause.
     let (a, b) = LoopbackTransport::pair();
     let roster = Roster::new((0..2).collect());
     let mut host = utils::net_app_configured(a, roster.clone(), Authority::Peers);
@@ -447,7 +447,7 @@ fn duplicate_pause_at_on_frozen_tick_is_not_re_learned() {
     assert!(is_paused(&host) && is_paused(&peer), "both paused");
     let frozen = utils::tick(&host);
 
-    // Re-deliver the very change the receiver already applied at the frozen
+    // Redeliver the very change the receiver already applied at the frozen
     // tick — a flooded duplicate. It must change nothing and, crucially, must
     // not be forwarded onward again.
     send_control(
@@ -1220,7 +1220,7 @@ fn peer_authority_pause_freezes_and_resumes_both_at_same_tick() {
 fn stale_pause_proposal_does_not_resurrect_after_its_tick_passed() {
     // Pause and resume normally, then replay a copy of the original pause —
     // a flooded duplicate arriving long after the change was applied and
-    // discarded. It must be ignored, not re-applied.
+    // discarded. It must be ignored, not reapplied.
     let (a, b) = LoopbackTransport::pair();
     let roster = Roster::new((0..2).collect());
     let mut host = utils::net_app_configured(a, roster.clone(), Authority::Peers);
@@ -1316,7 +1316,7 @@ fn game_with_mid_game_drop_records_and_replays_identically() {
     );
     assert_eq!(watched.mismatch(), None);
     assert_eq!(utils::count_of_type(viewer.world_mut(), "soldier"), 1);
-    // Playback re-applied the recorded drop, so the player is dropped here too —
+    // Playback reapplied the recorded drop, so the player is dropped here too —
     // replayed as dropped, not as idle-but-present.
     assert!(
         viewer

@@ -29,8 +29,8 @@ pub fn install_per_game(world: &mut World, recorder: Recorder) {
 }
 
 /// Removes the recorder when leaving a game, called from
-/// [`teardown_game_resources`](crate::teardown_game_resources): left installed,
-/// it would keep writing the next game into the last one's file.
+/// [`tear_down_game_resources`](crate::tear_down_game_resources): left
+/// installed, it would keep writing the next game into the last one's file.
 pub(crate) fn remove_per_game(world: &mut World) {
     world.remove_non_send::<ReplayRecorder>();
 }
@@ -90,7 +90,7 @@ fn realized_inputs(world: &World, tick: u32) -> Vec<(PlayerId, Vec<PlayerCommand
 }
 
 /// The players whose drop took effect exactly at `tick` — those playback must
-/// re-apply there so the dropped set (and the outcome that turns on it) tracks
+/// reapply there so the dropped set (and the outcome that turns on it) tracks
 /// the recorded game.
 fn dropped_at(world: &World, tick: u32) -> Vec<PlayerId> {
     let session = world.resource::<GameSession>();

@@ -86,7 +86,7 @@ fn entity_inside_link_never_changes_hands() {
 //
 
 #[test]
-fn tie_to_breeder_killed_during_hand_over_is_left_to_its_death() {
+fn tie_to_breeder_killed_during_handover_is_left_to_its_death() {
     let mut world = utils::world([Pool::health(10)]);
     seat_two_enemies(&mut world);
     register_ferry(&mut world);

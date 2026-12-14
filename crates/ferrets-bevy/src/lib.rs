@@ -190,7 +190,7 @@ pub mod tick;
 pub use ferrets_content as content;
 pub use ferrets_geometry as geometry;
 pub use ferrets_math as math;
-pub use ferrets_nav_grid as nav_grid;
+pub use ferrets_navgrid as navgrid;
 pub use ferrets_network as network;
 pub use ferrets_pathfinder as pathfinder;
 pub use ferrets_physics as physics;
@@ -370,7 +370,7 @@ pub fn start_game(world: &mut World) {
 ///
 /// The game's own state — its scene, UI, and the [`Map`] its next game installs —
 /// stays the game's to clean up.
-pub fn teardown_game_resources(world: &mut World) {
+pub fn tear_down_game_resources(world: &mut World) {
     // The mirror of installing: each subsystem removes its own.
     remove_simulation_per_game(world);
     pause::remove_per_game(world);
@@ -505,8 +505,8 @@ impl Plugin for SimulationPlugin {
                     // Not while an installed recording has nothing for this
                     // tick: the executor is what re-derives running-or-blocked
                     // from the queue, so letting it run past the recording's end
-                    // would un-block the session on the warmup frames the engine
-                    // seeded and replay ticks that were never recorded.
+                    // would unblock the session on the warm-up frames the
+                    // engine seeded and replay ticks that were never recorded.
                     command_executor::command_executor
                         .in_set(FixedUpdateSet::Execute)
                         .run_if(not(playback::replay_exhausted)),
@@ -663,7 +663,7 @@ impl Plugin for SimulationPlugin {
 fn install_simulation_per_game(world: &mut World) {
     let session = world.resource::<GameSession>();
     let player_count = session.slots().len();
-    let frames = warmup_input_frames(session.slots());
+    let frames = warm_up_input_frames(session.slots());
     world.insert_resource(Selection::new(player_count));
     world.insert_resource(ControlGroups::new(player_count));
     world.insert_resource(PlayerResources::new(player_count));
@@ -696,18 +696,18 @@ fn remove_simulation_per_game(world: &mut World) {
     for entity in entities {
         world.despawn(entity);
     }
-    // The pending session has no slots, so re-installing sizes every per-player
+    // The pending session has no slots, so reinstalling sizes every per-player
     // store to nothing and resets the rest.
     world.insert_resource(GameSession::pending());
     install_simulation_per_game(world);
 }
 
-/// Builds the input queue with the lockstep warmup pre-seeded: ticks
+/// Builds the input queue with the lockstep warm-up pre-seeded: ticks
 /// `0..SYNC_LATENCY` can never be targeted by a source scheduling `SYNC_LATENCY`
 /// ahead, so every occupied slot is recorded idle for them — otherwise the loop
 /// would block at startup. Unoccupied slots get nothing: no tick requires their
 /// input. Seeded identically on every peer, so it stays deterministic.
-fn warmup_input_frames(slots: &[PlayerSlot]) -> InputFrames {
+fn warm_up_input_frames(slots: &[PlayerSlot]) -> InputFrames {
     let mut frames = InputFrames::new(slots.len());
     for tick in 0..ferrets_simulation::input::SYNC_LATENCY {
         for slot in slots {

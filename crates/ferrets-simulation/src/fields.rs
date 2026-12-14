@@ -8,7 +8,7 @@
 use bevy_ecs::prelude::*;
 use ferrets_geometry::{cell_pos::CellPos, cell_rect::CellRect};
 
-use ferrets_nav_grid::layer_mask::LayerMask;
+use ferrets_navgrid::layer_mask::LayerMask;
 
 use crate::{
     entity_def, requirements,
@@ -254,7 +254,7 @@ impl FieldGrid {
     }
 
     /// Ticks the recession countdown of `field`: returns `true` when a step
-    /// is due and rearms the countdown to `cycle`.
+    /// is due and re-arms the countdown to `cycle`.
     pub(crate) fn decay_due(&mut self, field: FieldId, cycle: u32) -> bool {
         let cells = self.cells_of_mut(field);
         if cells.decay_countdown == 0 {

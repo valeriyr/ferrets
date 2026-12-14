@@ -53,7 +53,7 @@ use ferrets_bevy::{
     },
     geometry::{cell_pos::CellPos, cell_size::CellSize, projection::Projection},
     math::{FixedI64, FixedU64, fixed_vec2::FixedVec2},
-    nav_grid::{
+    navgrid::{
         layer_mask::LayerMask,
         mover_shape::MoverShape,
         slope::{Direction, Slope},
@@ -307,7 +307,7 @@ fn wisp_banks_where_it_sits_and_elves_store_nothing() {
     assert_eq!(entangled.overbuilds.as_deref(), Some("gold_mine"));
     let rim = entangled.berths.as_ref().unwrap().group("rim").unwrap();
     assert_eq!((rim.points().len(), rim.slots()), (12, 5));
-    // Loop order from the north-west, a fifth of a cell in from the edge.
+    // Loop order from the northwest, a fifth of a cell in from the edge.
     assert_eq!(
         rim.points()[..3].to_vec(),
         vec![
@@ -865,7 +865,7 @@ fn standing_stones_stand_on_land_map_places_them_on() {
     for stone in stones {
         let anchor = CellPos::new(stone.cell.0, stone.cell.1);
         assert!(
-            live.nav_grid()
+            live.navgrid()
                 .fits(anchor, shape_of(&registry, &live, "standing_stone")),
             "the stone at ({}, {}) stands on open land",
             anchor.x,
@@ -1100,7 +1100,7 @@ fn map_builds_against_content_with_sea_lake_rivers_and_levels() {
         &skirmish::data(Projection::Isometric, MovementModel::Cell),
         &registry,
     );
-    let grid = live.nav_grid();
+    let grid = live.navgrid();
     let ground = registry
         .layer("ground")
         .expect("the demo registers a ground");
@@ -1189,7 +1189,7 @@ fn cliff_bands_ring_plateaus_mountain_and_mesa() {
         &skirmish::data(Projection::Isometric, MovementModel::Cell),
         &registry,
     );
-    let grid = live.nav_grid();
+    let grid = live.navgrid();
     let ground = registry
         .layer("ground")
         .expect("the demo registers a ground");
@@ -1233,7 +1233,7 @@ fn soldiers_and_walkers_wade_rim_and_ships_keep_off_land() {
         &registry,
     );
     let fits = |name: &str, x, y| {
-        live.nav_grid()
+        live.navgrid()
             .fits(CellPos::new(x, y), shape_of(&registry, &live, name))
     };
     let (deep, rim, land) = ((10, 5), (10, 10), (10, 30));
@@ -1302,7 +1302,7 @@ fn only_naga_crosses_river_off_its_fords() {
         &registry,
     );
     let fits = |name: &str, x, y| {
-        live.nav_grid()
+        live.navgrid()
             .fits(CellPos::new(x, y), shape_of(&registry, &live, name))
     };
     // The vertical arm at row 30: banks at columns 46 and 50 either side of
@@ -1350,7 +1350,7 @@ fn river_channel_runs_into_lake_deep_water() {
     // out, whose 81 and 64 lie past the deep water's 49.
     for y in (0..17).chain(22..=48) {
         assert_eq!(
-            live.nav_grid().terrain(CellPos::new(48, y)),
+            live.navgrid().terrain(CellPos::new(48, y)),
             deep,
             "(48, {y}) breaks the channel"
         );
@@ -1364,7 +1364,7 @@ fn river_runs_three_deep_between_shallow_banks_and_fords_five_across() {
         &skirmish::data(Projection::Isometric, MovementModel::Cell),
         &registry,
     );
-    let terrain = |x, y| live.nav_grid().terrain(CellPos::new(x, y));
+    let terrain = |x, y| live.navgrid().terrain(CellPos::new(x, y));
     let (land, shallow, deep) = (
         registry.terrain("land"),
         registry.terrain("shallow_water"),
@@ -1399,7 +1399,7 @@ fn fliers_are_over_land_and_water_alike() {
     // over both: this is the whole of what the air buys.
     for cell in [CellPos::new(47, 47), CellPos::new(1, 1)] {
         assert!(
-            live.nav_grid().fits(cell, zeppelin),
+            live.navgrid().fits(cell, zeppelin),
             "the zeppelin is refused at ({}, {})",
             cell.x,
             cell.y
@@ -1742,7 +1742,7 @@ fn boss_placements_stand_on_water_their_domains_take() {
     {
         let anchor = CellPos::new(placement.cell.0, placement.cell.1);
         assert!(
-            live.nav_grid()
+            live.navgrid()
                 .fits(anchor, shape_of(&registry, &live, &placement.type_name)),
             "boss '{}' at ({}, {}) is off the water its domain takes",
             placement.type_name,
@@ -1779,21 +1779,21 @@ fn gryphon_edges_wear_different_terms() {
     // form's own quickenable stat; landing is free, paced by a plain tick
     // count, and reserves its ground. Both are committed.
     let grounded = registry.entity("gryphon").expect("gryphon is registered");
-    let [take_off] = grounded.morphs.as_slice() else {
+    let [takeoff] = grounded.morphs.as_slice() else {
         panic!("the grounded gryphon declares exactly one transition");
     };
     let morph_time = registry
         .entity_stat("morph_time")
         .expect("demo declares its morph_time stat");
-    assert_eq!(take_off.into_type(), "gryphon_aloft");
+    assert_eq!(takeoff.into_type(), "gryphon_aloft");
     assert_eq!(
-        take_off.time(),
+        takeoff.time(),
         Quantity::Stat(morph_time),
-        "the take-off window is not the quickenable stat"
+        "the takeoff window is not the quickenable stat"
     );
-    assert_eq!(take_off.placement(), MorphPlacement::Revalidate);
-    assert_eq!(take_off.cancel(), MorphCancel::Committed);
-    assert_eq!(take_off.costs(), [Cost::Energy(FixedU64::from_num(20))]);
+    assert_eq!(takeoff.placement(), MorphPlacement::Revalidate);
+    assert_eq!(takeoff.cancel(), MorphCancel::Committed);
+    assert_eq!(takeoff.costs(), [Cost::Energy(FixedU64::from_num(20))]);
 
     let aloft = registry
         .entity("gryphon_aloft")

@@ -5,7 +5,7 @@ mod utils;
 
 use ferrets_geometry::{cell_pos::CellPos, projection::Projection, shape::Shape};
 use ferrets_math::fixed_uvec2::FixedUVec2;
-use ferrets_nav_grid::nav_grid::NavGrid;
+use ferrets_navgrid::navgrid::NavGrid;
 use ferrets_physics::{
     ground::Ground,
     motion::{self, Advance},
@@ -196,7 +196,7 @@ fn slide_off_few_bit_way_out_stays_within_step() {
 }
 
 /// A body boxed in stands: a body under a wall, touching another flush on
-/// the wall closing the pocket east, tried a sliver north-east, stands.
+/// the wall closing the pocket east, tried a sliver northeast, stands.
 #[test]
 fn boxed_body_stands() {
     let walker = utils::resting("6.5", "5.5").shape();
@@ -457,7 +457,7 @@ fn dropped_slide_never_cuts_rim_it_slides_along() {
 }
 
 /// A touch point the ground refuses is tried with an axis dropped, each walked
-/// clear of the other bodies: a walker heading north-east at a body, its
+/// clear of the other bodies: a walker heading northeast at a body, its
 /// touch point and the slides past it in walls, would reach the touch with y
 /// dropped only through a speck, and the touch with x dropped lies in a wall,
 /// so it stops as far along its walk as the walls let it.

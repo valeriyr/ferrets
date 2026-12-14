@@ -137,7 +137,7 @@ impl HarvestData {
     }
 }
 
-/// Content-defined harvesting catalogue: which resource kinds this entity can
+/// Content-defined harvesting catalog: which resource kinds this entity can
 /// carry, and how it harvests each of them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResourceCarrierDef {

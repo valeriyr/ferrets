@@ -463,8 +463,8 @@ pub(crate) fn install_per_game(world: &mut World) {
 }
 
 /// Removes the pending step and seek requests when leaving a game, called from
-/// [`teardown_game_resources`](crate::teardown_game_resources): a request left
-/// standing would drive the next game's first frames.
+/// [`tear_down_game_resources`](crate::tear_down_game_resources): a request
+/// left standing would drive the next game's first frames.
 pub(crate) fn remove_per_game(world: &mut World) {
     world.remove_resource::<Step>();
     world.remove_resource::<Seek>();

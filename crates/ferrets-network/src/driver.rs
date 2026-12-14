@@ -130,7 +130,7 @@ impl LockstepDriver {
 
     /// Broadcasts the given frames to all connected peers. The caller selects
     /// what belongs on the wire (the local player's frames, plus other players'
-    /// on a relaying node); re-sending the window each tick gives an unreliable
+    /// on a relaying node); resending the window each tick gives an unreliable
     /// transport redundancy, and applying a frame twice is a no-op downstream.
     pub fn broadcast_frames(&mut self, frames: Vec<PlayerFrame>) -> crate::Result<()> {
         if frames.is_empty() {

@@ -109,21 +109,21 @@ pub enum LobbyMessage {
     /// rejected client acts on it; the others ignore it.
     Rejected { peer: PeerId, reason: String },
     /// Client → host: a request to set a slot's race. The host validates it and
-    /// re-broadcasts the [`State`](Self::State).
+    /// rebroadcasts the [`State`](Self::State).
     RequestRace { slot: PlayerId, race: String },
     /// Client → host: a request to set a slot's team (`None` = no team). The
-    /// host validates it and re-broadcasts the [`State`](Self::State).
+    /// host validates it and rebroadcasts the [`State`](Self::State).
     RequestTeam {
         slot: PlayerId,
         team: Option<TeamId>,
     },
     /// Client → host: a request to watch instead of play. The host admits it
     /// while the observer limit has room, vacating whatever player slot the
-    /// sender held, and re-broadcasts the [`State`](Self::State); a request
+    /// sender held, and rebroadcasts the [`State`](Self::State); a request
     /// it cannot grant changes nothing.
     RequestObserve,
     /// Client → host: a watcher's request to play instead. The host grants it
-    /// while a player slot is open and re-broadcasts the
+    /// while a player slot is open and rebroadcasts the
     /// [`State`](Self::State); a request it cannot grant changes nothing.
     RequestPlay,
     /// Host → all: lock the lobby and begin. The state is already synced, so this

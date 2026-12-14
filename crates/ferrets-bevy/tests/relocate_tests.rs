@@ -347,7 +347,7 @@ fn every_relations_gathering_takes_resource_source_with_harvester_inside() {
 }
 
 #[test]
-fn gathering_takes_body_standing_part_way_into_its_area() {
+fn gathering_takes_body_standing_partway_into_its_area() {
     let mut app = app();
     let projection = app.world().resource::<Map>().projection();
     utils::install_map(&mut app, projection, MovementModel::Continuous);

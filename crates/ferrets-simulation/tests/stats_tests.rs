@@ -199,7 +199,7 @@ fn harvest_range_folds_like_any_other_reach() {
 }
 
 #[test]
-fn built_in_stats_are_registered_under_their_content_names() {
+fn builtin_stats_are_registered_under_their_content_names() {
     // Content authors reach each stat by name, so the name has to resolve to the
     // same handle the consuming order reads.
     let registry = ContentRegistry::default();
@@ -223,7 +223,7 @@ fn built_in_stats_are_registered_under_their_content_names() {
 }
 
 #[test]
-fn built_in_player_stats_are_registered_under_their_content_names() {
+fn builtin_player_stats_are_registered_under_their_content_names() {
     let registry = ContentRegistry::default();
 
     assert_eq!(
@@ -247,7 +247,7 @@ fn stat_floored_at_zero_folds_to_nothing() {
 
 #[test]
 fn stat_floored_above_zero_holds_at_its_floor() {
-    // And one whose floor is higher holds there, as a builtin reach does.
+    // And one whose floor is higher holds there, as a built-in reach does.
     let mut registry = ContentRegistry::default();
     let ritual_time = registry.register_entity_stat("ritual_time", FixedU64::ONE);
     let mut store = store(ritual_time, "5");
@@ -324,8 +324,8 @@ fn signed_value(text: &str) -> FixedI64 {
     FixedI64::from_str(text).unwrap_or_else(|_| panic!("'{text}' is a modifier magnitude"))
 }
 
-/// The stats a registry hands the fold: the builtins, since these tests declare
-/// none of their own.
+/// The stats a registry hands the fold: the built-ins, since these tests
+/// declare none of their own.
 fn stat_defs() -> Vec<EntityStatDef> {
     ContentRegistry::default().entity_stat_defs().to_vec()
 }

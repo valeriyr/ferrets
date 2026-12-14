@@ -45,7 +45,7 @@ use ferrets_bevy::{
     content::pool::PoolInitial,
     geometry::projection::Projection,
     math::FixedU64,
-    nav_grid::slope::{Direction, Slope},
+    navgrid::slope::{Direction, Slope},
     simulation::{
         map_data::{MapData, Placement},
         movement_model::MovementModel,

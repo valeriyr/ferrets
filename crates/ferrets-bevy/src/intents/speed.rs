@@ -30,7 +30,7 @@ pub(crate) fn install_per_game(world: &mut World) {
 }
 
 /// Clears the request when leaving a game, called from
-/// [`teardown_game_resources`](crate::teardown_game_resources) — see
+/// [`tear_down_game_resources`](crate::tear_down_game_resources) — see
 /// [`pause::remove_per_game`](crate::intents::pause).
 pub(crate) fn remove_per_game(world: &mut World) {
     world.insert_resource(SpeedIntent::default());

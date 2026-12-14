@@ -3,7 +3,7 @@
 //!
 //! Run with: `cargo run -p ferrets-demo --bin replay -- replays/<stamp>.frep`
 //!
-//! Exits non-zero when the replayed simulation diverged from the recording (a
+//! Exits nonzero when the replayed simulation diverged from the recording (a
 //! determinism regression) or when it could not be played to its end.
 
 use std::{fs::File, io::BufReader, process::ExitCode};

@@ -19,7 +19,7 @@ use crate::{
     session::GameSession,
     simulation_id::SimulationId,
 };
-use ferrets_nav_grid::layer_mask::LayerMask;
+use ferrets_navgrid::layer_mask::LayerMask;
 
 /// Whether `entity` may start an AttackMove (see [`movement::may_walk`]).
 pub fn can_start(world: &World, entity: Entity, _order: &Order) -> Result<(), Refusal> {

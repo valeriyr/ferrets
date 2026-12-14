@@ -243,7 +243,7 @@ fn moving_seated_body_with_its_claim_panics() {
 fn holders_at(app: &App, x: u32, y: u32) -> Vec<u32> {
     app.world()
         .resource::<Map>()
-        .nav_grid()
+        .navgrid()
         .claim_holders(utils::GROUND, CellPos::new(x, y))
         .to_vec()
 }

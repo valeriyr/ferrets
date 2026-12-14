@@ -2,7 +2,7 @@
 //! a mover walks into and the levels a body that never walks steps onto.
 
 use ferrets_geometry::{cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize};
-use ferrets_nav_grid::{layer_id::LayerId, mover_shape::MoverShape, nav_grid::NavGrid};
+use ferrets_navgrid::{layer_id::LayerId, mover_shape::MoverShape, navgrid::NavGrid};
 
 use crate::{landing::ComesFrom, map::Map};
 
@@ -25,7 +25,7 @@ pub(crate) enum Relation {
 /// beyond — at the levels it steps onto across the footprint's edge; coming
 /// down from a layer above, the regions within that reach at any level.
 pub(crate) fn walked_into(map: &Map, shape: MoverShape, from: ComesFrom) -> Vec<u32> {
-    let grid = map.nav_grid();
+    let grid = map.navgrid();
     let hierarchy = map.hierarchy();
     let regions_of = |anchors: &mut dyn Iterator<Item = CellPos>| {
         let mut regions: Vec<u32> = Vec::new();
@@ -93,7 +93,7 @@ pub(crate) fn levels_beside(
     let mut levels: Vec<u32> = Vec::new();
     for anchor in stepped_into(map, shape, rect, 1, relation) {
         let level = highest_level(
-            map.nav_grid(),
+            map.navgrid(),
             shape.layer,
             CellRect::new(anchor, shape.size),
         )
@@ -184,7 +184,7 @@ fn stepped_into(
     reach: u32,
     relation: Relation,
 ) -> impl Iterator<Item = CellPos> + '_ {
-    let grid = map.nav_grid();
+    let grid = map.navgrid();
     let projection = map.projection();
     anchors_within(grid, rect, shape.size, reach).filter(move |&anchor| {
         let footprint = CellRect::new(anchor, shape.size);

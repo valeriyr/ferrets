@@ -337,7 +337,7 @@ fn view(world: &mut World) -> Option<(Vec2, f32, f32)> {
 /// Whether a cue at `place` is close enough to the middle of the view to be
 /// heard, given a view `view_width` wide.
 ///
-/// A cut-off rather than an ever-fainter sound: things happening a couple of
+/// A cutoff rather than an ever-fainter sound: things happening a couple of
 /// screens away are not the player's concern, and a field of barely-audible
 /// noise is worse than quiet.
 pub fn is_audible(place: Vec3, middle: Vec2, view_width: f32) -> bool {

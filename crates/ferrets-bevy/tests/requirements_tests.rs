@@ -21,7 +21,7 @@ use ferrets_content::{
 };
 use ferrets_geometry::{cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize};
 use ferrets_math::FixedU64;
-use ferrets_nav_grid::{layer_mask::LayerMask, terrain_mask::TerrainMask};
+use ferrets_navgrid::{layer_mask::LayerMask, terrain_mask::TerrainMask};
 use ferrets_simulation::{
     command::PlayerCommand,
     components::{

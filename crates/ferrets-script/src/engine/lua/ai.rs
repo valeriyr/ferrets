@@ -135,7 +135,7 @@ fn register_define_ai(lua: &Lua, sink: &Rc<RefCell<Option<AiDefinition>>>) -> ml
             }
         };
         let period = lua::parse_period(&options, ai_error)?;
-        // Fog behaviour is the AI's own choice.
+        // Fog behavior is the AI's own choice.
         let vision = match options.get::<Option<String>>("vision")?.as_deref() {
             Some("filtered") => AiVision::Filtered,
             Some("omniscient") => AiVision::Omniscient,

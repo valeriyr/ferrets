@@ -40,7 +40,7 @@ fn train_pays_at_order_and_trains_in_turn() {
 }
 
 #[test]
-fn train_outside_catalogue_is_refused_without_payment() {
+fn train_outside_catalog_is_refused_without_payment() {
     let mut app = camp_and_farm(&[(0, "gold", 50)]);
     let camp = utils::entity(&app, 0, "training_camp");
 

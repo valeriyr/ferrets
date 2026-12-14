@@ -30,9 +30,9 @@ use ferrets_geometry::{
     cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize, projection::Projection,
 };
 use ferrets_math::FixedU64;
-use ferrets_nav_grid::{
+use ferrets_navgrid::{
     cliff_crossing::CliffCrossing,
-    nav_grid::NavGrid,
+    navgrid::NavGrid,
     slope::{Direction, Slope},
 };
 use ferrets_simulation::{
@@ -1188,7 +1188,7 @@ fn cell_state(app: &App, player: PlayerId, x: u32, y: u32) -> CellVisibility {
 }
 
 /// App with fog content: a wide-eyed `scout`, a far-sighted `sniper` whose reach
-/// exceeds its vision, and a defenceless `dummy`. Session started.
+/// exceeds its vision, and a defenseless `dummy`. Session started.
 fn fog_app(slots: Vec<PlayerSlot>) -> App {
     let mut app = utils::make_app(slots);
     {

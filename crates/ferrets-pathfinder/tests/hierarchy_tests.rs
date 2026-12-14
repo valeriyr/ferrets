@@ -4,10 +4,10 @@
 mod utils;
 
 use ferrets_geometry::{cell_pos::CellPos, cell_size::CellSize};
-use ferrets_nav_grid::{
+use ferrets_navgrid::{
     layer_mask::LayerMask,
     mover_shape::MoverShape,
-    nav_grid::NavGrid,
+    navgrid::NavGrid,
     relief::Relief,
     slope::{Direction, Slope},
 };

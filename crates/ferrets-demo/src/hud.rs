@@ -19,7 +19,7 @@ use ferrets_bevy::{
         terrains::Terrains,
     },
     input::PendingInput,
-    nav_grid::layer_mask::LayerMask,
+    navgrid::layer_mask::LayerMask,
     netplay::NetworkActive,
     recording::playback::ReplayPlayback,
     scenario::ScenarioObjectives,
@@ -183,7 +183,7 @@ pub struct GroupButton {
 }
 
 /// Spawns the HUD text nodes.
-pub fn setup_hud(mut commands: Commands, registry: Res<ContentRegistry>) {
+pub fn set_up_hud(mut commands: Commands, registry: Res<ContentRegistry>) {
     // The player-cast rallying call: one persistent button atop the bottom-left
     // control cluster (help line, command card, group roster), clear of the
     // leave button in the opposite corner.
@@ -495,7 +495,7 @@ pub fn update_replay_note(
     };
 
     // Written only on change: the paused and rescaled notes stand for minutes at
-    // a time, and rewriting the text re-shapes it every frame.
+    // a time, and rewriting the text reshapes it every frame.
     if let Ok(mut text) = text.single_mut()
         && **text != message
     {

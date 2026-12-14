@@ -34,7 +34,7 @@ use ferrets_bevy::{
         fixed_urect::FixedURect,
         fixed_uvec2::FixedUVec2,
     },
-    nav_grid::{
+    navgrid::{
         layer_mask::LayerMask,
         slope::{Direction, Slope},
     },
@@ -149,7 +149,7 @@ impl PrevFacing {
     }
 }
 
-/// The look an entity is drawn at this frame: part way from the previous tick's
+/// The look an entity is drawn at this frame: partway from the previous tick's
 /// bearing to this one's.
 ///
 /// Its own value rather than the sprite's rotation, because the two are not the
@@ -933,8 +933,8 @@ pub fn attach_sprites(
                 // marks the saddle its archer fights from. The wing bar
                 // across the shoulders tells the forms apart at a glance:
                 // tucked short on the ground, spread to a full span aloft.
-                let wing_span = if aloft { radius * 3.2 } else { radius * 1.4 };
-                let wing = Vec2::new(wing_span, radius * 0.4);
+                let wingspan = if aloft { radius * 3.2 } else { radius * 1.4 };
+                let wing = Vec2::new(wingspan, radius * 0.4);
                 entity.insert((
                     Mesh2d(meshes.add(RegularPolygon::new(radius * 0.95, 3))),
                     MeshMaterial2d(materials.add(color)),
@@ -1949,8 +1949,8 @@ pub fn refresh_changed_sprites(
 
 /// A bearing as a Z rotation for a shape that points `+Y` at rest.
 ///
-/// A bearing runs clockwise from north and a Bevy rotation runs anticlockwise, so
-/// one is the other negated.
+/// A bearing runs clockwise from north and a Bevy rotation runs
+/// counterclockwise, so one is the other negated.
 pub fn facing_rotation(facing: Facing) -> Quat {
     Quat::from_rotation_z(-radians(facing))
 }
@@ -2122,7 +2122,7 @@ pub fn interpolate_sprites(
     )>,
 ) {
     // Unsmoothed, the sprite is drawn on the tick's own position rather than
-    // part way from the last one — which is what `alpha` at rest means.
+    // partway from the last one — which is what `alpha` at rest means.
     let alpha = if smoothing.0 {
         fixed.overstep_fraction().clamp(0.0, 1.0)
     } else {
@@ -3121,7 +3121,7 @@ pub fn draw_rally(
 /// color ([`LOOK_COLOR`], [`BEARING_COLOR`]).
 ///
 /// The drawn look rather than the simulation's own: between two ticks the sprite
-/// is part way from one bearing to the next, and a line taken straight from the
+/// is partway from one bearing to the next, and a line taken straight from the
 /// simulation would run ahead of the shape it is meant to belong to — which, on a
 /// placeholder shape, is the direction cue the eye actually follows. Unsmoothed
 /// the two are the same thing, so the line still reports the tick exactly when
@@ -3974,7 +3974,7 @@ pub fn draw_brood_ties(
 /// alone, the same plug in the halted color inside a halted ring.
 ///
 /// The two states read apart at a glance in one vocabulary: a lab bound to its
-/// factory is tied to it, and one a lift-off left behind is unplugged and
+/// factory is tied to it, and one a liftoff left behind is unplugged and
 /// ringed. A coupling needs both ends on screen, so an annex whose primary is
 /// under fog draws its plug alone. An annex still rising draws neither: its
 /// own rising markers have it until it stands.
@@ -4424,7 +4424,7 @@ pub fn draw_status_bars(
     }
 }
 
-/// Shades each drawn entity by its state (run in `Update`): part way through
+/// Shades each drawn entity by its state (run in `Update`): partway through
 /// while rising, barely there when concealed and made out, and solid
 /// otherwise. The parts a silhouette is drawn from shade with it. Bodies on
 /// the ground fade on their own ([`fade_remains`]) and are left alone here.

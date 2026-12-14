@@ -4,10 +4,10 @@ mod utils;
 
 use ferrets_geometry::{cell_pos::CellPos, cell_size::CellSize, shape::Shape};
 use ferrets_math::{FixedU64, fixed_urect::FixedURect, fixed_uvec2::FixedUVec2};
-use ferrets_nav_grid::{
+use ferrets_navgrid::{
     cliff_crossing::CliffCrossing,
     mover_shape::MoverShape,
-    nav_grid::NavGrid,
+    navgrid::NavGrid,
     relief::Relief,
     slope::{Direction, Slope},
     terrain_mask::TerrainMask,
@@ -330,7 +330,7 @@ fn clipped_body_walks_out_of_wall() {
 fn clipped_body_cannot_clip_deeper() {
     let grid = walled_grid(&[(5, 5), (5, 6)]);
 
-    // Clipping (5, 5) already; stepping south-east would newly overlap
+    // Clipping (5, 5) already; stepping southeast would newly overlap
     // (5, 6), so only the along-x axis (which keeps the existing clip and
     // adds nothing) commits.
     assert_eq!(

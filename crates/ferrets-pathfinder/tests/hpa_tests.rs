@@ -10,7 +10,7 @@ mod utils;
 use ferrets_geometry::{
     cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize, projection::Projection,
 };
-use ferrets_nav_grid::{mover_shape::MoverShape, nav_grid::NavGrid};
+use ferrets_navgrid::{mover_shape::MoverShape, navgrid::NavGrid};
 use ferrets_pathfinder::{
     astar,
     hierarchy::NavHierarchy,
@@ -540,7 +540,7 @@ fn refine_fails_when_crossing_gets_walled() {
         path.target,
         hpa::PathShape::CellSteps,
     );
-    assert_eq!(segment, None, "a stale crossing must force a re-plan");
+    assert_eq!(segment, None, "a stale crossing must force a replan");
 }
 
 #[test]
@@ -944,7 +944,7 @@ fn refine_fails_when_crossing_no_longer_fits_wide_shape() {
     );
     assert_eq!(
         segment, None,
-        "a crossing the footprint no longer fits must force a re-plan"
+        "a crossing the footprint no longer fits must force a replan"
     );
 }
 

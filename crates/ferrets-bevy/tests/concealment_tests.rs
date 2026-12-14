@@ -47,7 +47,7 @@ use ferrets_geometry::{
     cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize, projection::Projection,
 };
 use ferrets_math::FixedU64;
-use ferrets_nav_grid::{layer_mask::LayerMask, nav_grid::NavGrid};
+use ferrets_navgrid::{layer_mask::LayerMask, navgrid::NavGrid};
 use ferrets_simulation::{
     beside::{Beside, Lean},
     command::{PlayerCommand, SelectMode, SkillCasterRef, SkillTarget},

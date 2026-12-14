@@ -11,7 +11,7 @@ use ferrets_geometry::{
     cell_size::CellSize,
     grid_line::{self, Crossing},
 };
-use ferrets_nav_grid::layer_mask::LayerMask;
+use ferrets_navgrid::layer_mask::LayerMask;
 
 use crate::{
     components::location::LocationComponent,
@@ -36,7 +36,7 @@ impl Blockers {
     /// on each of those layers, the highest standing above the others.
     pub(crate) fn gather(world: &World) -> Self {
         let registry = world.resource::<ContentRegistry>();
-        let grid = world.resource::<Map>().nav_grid();
+        let grid = world.resource::<Map>().navgrid();
         let index = world.resource::<EntityIndex>();
         let mut cells: BTreeMap<CellPos, Vec<Obstruction>> = BTreeMap::new();
 

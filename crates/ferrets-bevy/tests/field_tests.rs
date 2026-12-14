@@ -173,7 +173,7 @@ fn lowered_area_cuts_grown_reach() {
 fn held_area_read_from_stat_is_what_disabled_source_keeps() {
     let mut app = field_app();
     let Fields { power, .. } = fields(&app);
-    let (post, _) = utils::create_owned(&mut app, "glowpost", 10, 10, 0);
+    let (post, _) = utils::create_owned(&mut app, "glow_post", 10, 10, 0);
     let brighter = utils::entity_buff_id(&app, "brighter_glow");
     utils::apply_buff(app.world_mut(), post, brighter);
     utils::run_ticks(&mut app, 2);
@@ -209,7 +209,7 @@ fn held_patch_past_growth_carries_growth_out_to_it() {
 #[test]
 fn held_area_never_reaches_past_source_area() {
     let mut app = field_app();
-    let (post, _) = utils::create_owned(&mut app, "glowpost", 10, 10, 0);
+    let (post, _) = utils::create_owned(&mut app, "glow_post", 10, 10, 0);
     let blinding = utils::entity_buff_id(&app, "blinding_glow");
     utils::apply_buff(app.world_mut(), post, blinding);
     utils::run_ticks(&mut app, 2);
@@ -222,7 +222,7 @@ fn held_area_never_reaches_past_source_area() {
 }
 
 #[test]
-fn reenabled_source_regrows_from_what_its_field_kept() {
+fn re_enabled_source_regrows_from_what_its_field_kept() {
     let mut app = field_app();
     let Fields { creep, .. } = fields(&app);
     let (warren, _) = utils::create_owned(&mut app, "warren", 10, 10, 0);
@@ -243,7 +243,7 @@ fn reenabled_source_regrows_from_what_its_field_kept() {
 }
 
 #[test]
-fn reenabled_source_regrows_from_footprint_when_its_field_went_at_once() {
+fn re_enabled_source_regrows_from_footprint_when_its_field_went_at_once() {
     let mut app = field_app();
     let (seedling, _) = utils::create_owned(&mut app, "seedling", 10, 10, 0);
     utils::run_ticks(&mut app, 4);
@@ -285,7 +285,7 @@ fn cleared_patch_of_disabled_source_is_not_covered_again_at_once() {
 }
 
 #[test]
-fn reenabled_source_keeps_reach_its_neighbor_held_up() {
+fn re_enabled_source_keeps_reach_its_neighbor_held_up() {
     let mut app = field_app();
     utils::create_owned(&mut app, "bloom", 11, 10, 0);
     let (warren, _) = utils::create_owned(&mut app, "warren", 10, 10, 0);
@@ -375,7 +375,7 @@ fn source_back_after_one_ring_receded_grows_from_ring_left() {
 }
 
 #[test]
-fn reenabled_source_ignores_rival_cover_over_its_patch() {
+fn re_enabled_source_ignores_rival_cover_over_its_patch() {
     let mut app = field_app();
     utils::create_owned(&mut app, "bloom", 11, 10, 1);
     let (warren, _) = utils::create_owned(&mut app, "warren", 10, 10, 0);
@@ -955,7 +955,7 @@ fn source_changing_into_wider_form_keeps_its_reach() {
 }
 
 #[test]
-fn reenabled_instant_source_covers_its_whole_area_at_once() {
+fn re_enabled_instant_source_covers_its_whole_area_at_once() {
     let mut app = field_app();
     let Fields { power, .. } = fields(&app);
     let (brazier, _) = utils::create_owned(&mut app, "brazier", 10, 10, 0);
@@ -1588,7 +1588,7 @@ fn effect_held_while_risen_spares_rising_entity() {
 fn landing_carries_pool_interim_lacked_under_origin_field_effects() {
     let mut app = field_app();
     utils::place(&mut app, "hive", 10, 10, 0);
-    let grub = utils::create_owned(&mut app, "glowgrub", 13, 10, 0).0;
+    let grub = utils::create_owned(&mut app, "glow_grub", 13, 10, 0).0;
     utils::run_ticks(&mut app, 1);
     // On creep: 40 + 40 = 80, then drained to 60.
     pools::drain(
@@ -1601,9 +1601,9 @@ fn landing_carries_pool_interim_lacked_under_origin_field_effects() {
     // The creep's +40 is the grub's form's own: it does not leave while the
     // pupa is worn, so the 60 stands under 80 and lands by share on the
     // moth's 100: 60 × 100 / 80 = 75.
-    utils::order_morph(&mut app, grub, "glowmoth");
+    utils::order_morph(&mut app, grub, "glow_moth");
     utils::run_ticks(&mut app, 11);
-    assert_eq!(entity_def::type_name(app.world(), grub), "glowmoth");
+    assert_eq!(entity_def::type_name(app.world(), grub), "glow_moth");
     assert_eq!(utils::energy_as_u32(&app, grub), 75);
 }
 
@@ -1621,7 +1621,7 @@ fn landing_replays_pool_interim_lacked_before_any_pool_settles() {
     );
     // 30 of 40 energy recorded; the pod enters full at 200 and is wounded
     // to 110.
-    utils::order_morph(&mut app, sporeling, "sporemoth");
+    utils::order_morph(&mut app, sporeling, "spore_moth");
     utils::run_ticks(&mut app, 1);
     utils::wound(&mut app, sporeling, "90");
 
@@ -1632,7 +1632,7 @@ fn landing_replays_pool_interim_lacked_before_any_pool_settles() {
     // 200 = 55, under the line, and the +40 leaves by difference:
     // 105 − 40 = 65 of 100.
     utils::run_ticks(&mut app, 10);
-    assert_eq!(entity_def::type_name(app.world(), sporeling), "sporemoth");
+    assert_eq!(entity_def::type_name(app.world(), sporeling), "spore_moth");
     assert_eq!(utils::health_as_u32(&app, sporeling), 55);
     assert_eq!(utils::energy_as_u32(&app, sporeling), 65);
 }
@@ -1651,7 +1651,7 @@ fn landing_judges_trades_before_its_first_fold_moves_pools() {
     );
     // 30 of 40 energy recorded; the pod enters full at 200 and is wounded
     // to 50.
-    utils::order_morph(&mut app, sporeling, "sporewing");
+    utils::order_morph(&mut app, sporeling, "spore_wing");
     utils::run_ticks(&mut app, 1);
     utils::wound(&mut app, sporeling, "150");
 
@@ -1661,7 +1661,7 @@ fn landing_judges_trades_before_its_first_fold_moves_pools() {
     // trade out, and the 30 under 40 lands by share on 100: 75. The health
     // lands by share from 50 of 200: 50 of 200.
     utils::run_ticks(&mut app, 10);
-    assert_eq!(entity_def::type_name(app.world(), sporeling), "sporewing");
+    assert_eq!(entity_def::type_name(app.world(), sporeling), "spore_wing");
     assert_eq!(utils::health_as_u32(&app, sporeling), 50);
     assert_eq!(utils::energy_as_u32(&app, sporeling), 75);
 }
@@ -1887,7 +1887,7 @@ fn form_field_effects_are_judged_on_that_form_footprint() {
     // A pylon at (3, 9) powers three cells around itself, up to the column
     // x = 6. The kiln's 2×2 on (6..7, 9..10) spans the powered column x = 6
     // and the unpowered x = 7. A one-cell ember with its middle where the
-    // kiln's is, (7, 10), lies half way between four cells and takes the one
+    // kiln's is, (7, 10), lies halfway between four cells and takes the one
     // nearest the kiln's anchor: (6, 9), powered — not (7, 10), which a half
     // rounded up would give.
     utils::place(&mut app, "pylon", 3, 9, 0);
@@ -2080,14 +2080,14 @@ fn disabled_gateway_refuses_morph_command() {
     utils::push_command(
         &mut app,
         PlayerCommand::Morph {
-            type_name: "warpgate".into(),
+            type_name: "warp_gate".into(),
             flush: true,
         },
     );
     utils::run_ticks(&mut app, utils::APPLY + 12);
 
     assert!(utils::order_queue_is_empty(app.world_mut(), gateway));
-    assert_eq!(utils::count_of_type(app.world_mut(), "warpgate"), 0);
+    assert_eq!(utils::count_of_type(app.world_mut(), "warp_gate"), 0);
 }
 
 #[test]
@@ -2100,7 +2100,7 @@ fn morphing_gateway_losing_power_still_lands() {
     utils::push_command(
         &mut app,
         PlayerCommand::Morph {
-            type_name: "warpgate".into(),
+            type_name: "warp_gate".into(),
             flush: true,
         },
     );
@@ -2110,7 +2110,7 @@ fn morphing_gateway_losing_power_still_lands() {
     utils::deplete(&mut app, pylon);
     utils::run_ticks(&mut app, 12);
 
-    assert_eq!(utils::count_of_type(app.world_mut(), "warpgate"), 1);
+    assert_eq!(utils::count_of_type(app.world_mut(), "warp_gate"), 1);
 }
 
 #[test]
@@ -2123,7 +2123,7 @@ fn disabled_changing_gateway_refuses_training() {
     utils::push_command(
         &mut app,
         PlayerCommand::Morph {
-            type_name: "warpgate".into(),
+            type_name: "warp_gate".into(),
             flush: true,
         },
     );
@@ -2155,7 +2155,7 @@ fn change_under_way_lands_while_queued_change_is_swept() {
         utils::push_command(
             &mut app,
             PlayerCommand::Morph {
-                type_name: "warpgate".into(),
+                type_name: "warp_gate".into(),
                 flush,
             },
         );
@@ -2172,7 +2172,7 @@ fn change_under_way_lands_while_queued_change_is_swept() {
     );
 
     utils::run_ticks(&mut app, 12);
-    assert_eq!(utils::count_of_type(app.world_mut(), "warpgate"), 1);
+    assert_eq!(utils::count_of_type(app.world_mut(), "warp_gate"), 1);
 }
 
 #[test]
@@ -3115,7 +3115,7 @@ fn field_app_with(slots: Vec<PlayerSlot>) -> App {
             )]),
         );
         // Sources whose areas read stats: a signal whose power reach a buff
-        // lengthens, a mound whose creep a buff shrinks, and a glowpost that
+        // lengthens, a mound whose creep a buff shrinks, and a `glow_post` that
         // holds a patch as wide as its glow while disabled.
         let signal_reach = registry.register_entity_stat("signal_reach", FixedU64::ZERO);
         let mound_spread = registry.register_entity_stat("mound_spread", FixedU64::ZERO);
@@ -3146,7 +3146,7 @@ fn field_app_with(slots: Vec<PlayerSlot>) -> App {
                 )]),
         );
         registry.register(
-            building("glowpost", 1, 2)
+            building("glow_post", 1, 2)
                 .with_stat(glow, FixedU64::from_num(2))
                 .with_field_sources([FieldSourceDef::new(
                     power,
@@ -3464,8 +3464,8 @@ fn field_app_with(slots: Vec<PlayerSlot>) -> App {
                 )]),
         );
         registry.register(building("pupa", 1, 2));
-        // A sporeling growing into a sporemoth through a pod holding no
-        // energy; the sporemoth holds 40 more energy on creep while it has at
+        // A sporeling growing into a spore moth through a pod holding no
+        // energy; the spore moth holds 40 more energy on creep while it has at
         // least 60 health.
         registry.register(
             EntityTypeDef::new("sporeling")
@@ -3480,9 +3480,9 @@ fn field_app_with(slots: Vec<PlayerSlot>) -> App {
                 .with_pool(Pool::energy(40))
                 .with_morphs([
                     MorphTransition::new(
-                        "sporemoth",
+                        "spore_moth",
                         MorphCourse::via(
-                            "sporepod",
+                            "spore_pod",
                             [(PoolId::HEALTH, PoolCarry::Shift(PoolShift::Share))],
                             ViaInterrupted::reverts([(
                                 PoolId::HEALTH,
@@ -3501,9 +3501,9 @@ fn field_app_with(slots: Vec<PlayerSlot>) -> App {
                         ],
                     ),
                     MorphTransition::new(
-                        "sporewing",
+                        "spore_wing",
                         MorphCourse::via(
-                            "sporepod",
+                            "spore_pod",
                             [(PoolId::HEALTH, PoolCarry::Shift(PoolShift::Share))],
                             ViaInterrupted::reverts([(
                                 PoolId::HEALTH,
@@ -3524,7 +3524,7 @@ fn field_app_with(slots: Vec<PlayerSlot>) -> App {
                 ]),
         );
         registry.register(
-            EntityTypeDef::new("sporepod")
+            EntityTypeDef::new("spore_pod")
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
@@ -3534,10 +3534,10 @@ fn field_app_with(slots: Vec<PlayerSlot>) -> App {
                 )
                 .with_pool(Pool::health(200)),
         );
-        // A sporewing holding its health maximum doubled by share on creep,
+        // A spore wing holding its health maximum doubled by share on creep,
         // and 40 more energy there while it has at least 60 health.
         registry.register(
-            EntityTypeDef::new("sporewing")
+            EntityTypeDef::new("spore_wing")
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
@@ -3583,7 +3583,7 @@ fn field_app_with(slots: Vec<PlayerSlot>) -> App {
                 ]),
         );
         registry.register(
-            EntityTypeDef::new("sporemoth")
+            EntityTypeDef::new("spore_moth")
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
@@ -3614,7 +3614,7 @@ fn field_app_with(slots: Vec<PlayerSlot>) -> App {
         // A grub holding twice the energy on creep, growing into a moth
         // through a pupa that holds none.
         registry.register(
-            EntityTypeDef::new("glowgrub")
+            EntityTypeDef::new("glow_grub")
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
@@ -3640,9 +3640,9 @@ fn field_app_with(slots: Vec<PlayerSlot>) -> App {
                     None,
                 )])
                 .with_morphs([MorphTransition::new(
-                    "glowmoth",
+                    "glow_moth",
                     MorphCourse::via(
-                        "glowpupa",
+                        "glow_pupa",
                         [(PoolId::HEALTH, PoolCarry::Shift(PoolShift::Share))],
                         ViaInterrupted::reverts([(
                             PoolId::HEALTH,
@@ -3662,7 +3662,7 @@ fn field_app_with(slots: Vec<PlayerSlot>) -> App {
                 )]),
         );
         registry.register(
-            EntityTypeDef::new("glowpupa")
+            EntityTypeDef::new("glow_pupa")
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
@@ -3673,7 +3673,7 @@ fn field_app_with(slots: Vec<PlayerSlot>) -> App {
                 .with_pool(Pool::health(20)),
         );
         registry.register(
-            EntityTypeDef::new("glowmoth")
+            EntityTypeDef::new("glow_moth")
                 .with_location(
                     utils::GROUND_DOMAIN,
                     CellSize::ONE,
@@ -3799,7 +3799,7 @@ fn field_app_with(slots: Vec<PlayerSlot>) -> App {
         // creep under them switches off — the relay then drops its power, the
         // lantern holds one cell of it, the beacon's own creep projects on;
         // and structures that need its owner's power under their anchor and
-        // stand disabled outside it. The gateway may turn into a warpgate; a
+        // stand disabled outside it. The gateway may turn into a warp gate; a
         // probe raises and mends them, gathers crystal, and is itself frozen
         // off its owner's power; a hangar shelters zealots.
         registry.register_tag("structure");
@@ -3964,7 +3964,7 @@ fn field_app_with(slots: Vec<PlayerSlot>) -> App {
                     coverage: Coverage::Any,
                 }])
                 .with_morphs([MorphTransition::new(
-                    "warpgate",
+                    "warp_gate",
                     MorphCourse::direct(MorphInterrupted::Reverts),
                     Quantity::from(10),
                     MorphPlacement::Revalidate,
@@ -3976,7 +3976,7 @@ fn field_app_with(slots: Vec<PlayerSlot>) -> App {
                 )])
                 .with_field_effects([unpowered_idles()]),
         );
-        registry.register(building("warpgate", 2, 4).with_field_effects([unpowered_idles()]));
+        registry.register(building("warp_gate", 2, 4).with_field_effects([unpowered_idles()]));
         // A library researches lore, a battery fights through a turret, and an
         // acolyte runs twice as fast inside its own player's power.
         let lore = registry.register_research(

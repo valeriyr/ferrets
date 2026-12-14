@@ -246,7 +246,7 @@ fn wide_walk_reaches_goal_and_reclaims_footprint() {
 
     let world = app.world_mut();
     assert_eq!(utils::anchor_of(world, wagon), CellPos::new(10, 6));
-    let grid = world.resource::<Map>().nav_grid();
+    let grid = world.resource::<Map>().navgrid();
     for (x, y) in [(10, 6), (11, 6), (10, 7), (11, 7)] {
         assert!(
             grid.is_claimed(utils::GROUND, CellPos::new(x, y)),

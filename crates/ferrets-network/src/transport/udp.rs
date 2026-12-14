@@ -5,7 +5,7 @@
 //! or the host knowing every client's). I/O runs on a `tokio` runtime on a
 //! background thread; the sim thread drives it through `SocketIo`. UDP is
 //! lossy by design — the lockstep driver's redundancy window recovers dropped
-//! datagrams, so this layer adds no acknowledgement of its own.
+//! datagrams, so this layer adds no acknowledgment of its own.
 
 use std::{collections::HashMap, net::SocketAddr};
 

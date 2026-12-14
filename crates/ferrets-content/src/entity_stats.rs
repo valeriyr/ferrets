@@ -27,8 +27,8 @@ impl EntityStatId {
     pub const ARMOR: EntityStatId = EntityStatId(2);
     /// Movement speed in grid units per tick. Fractional, and authored below `1`
     /// for most entities, so it carries no floor: zero is a meaningful value that
-    /// immobilises the entity, and a walk simply holds without advancing until the
-    /// debuff lifts.
+    /// immobilizes the entity, and a walk simply holds without advancing until
+    /// the debuff lifts.
     pub const SPEED: EntityStatId = EntityStatId(3);
     /// Map-reveal radius in cells.
     pub const SIGHT_RANGE: EntityStatId = EntityStatId(4);
@@ -249,7 +249,7 @@ impl EntityStatDef {
 
     /// The smallest effective value this stat may fold to.
     ///
-    /// A non-zero floor marks one whose zero the consumer can never mean — a
+    /// A nonzero floor marks one whose zero the consumer can never mean — a
     /// reach of nothing, a cast worked over no time — so a debuff deep enough
     /// to reach it holds there instead.
     #[inline]

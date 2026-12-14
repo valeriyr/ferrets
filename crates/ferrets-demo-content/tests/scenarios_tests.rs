@@ -66,7 +66,7 @@ fn mission_is_lost_when_everything_is_gone() {
 }
 
 #[test]
-fn catalogue_lists_build_army() {
+fn catalog_lists_build_army() {
     assert_eq!(scenarios::names().collect::<Vec<_>>(), [build_army::NAME]);
 }
 

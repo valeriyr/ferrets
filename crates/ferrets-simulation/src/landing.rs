@@ -13,7 +13,7 @@ use ferrets_content::{
     registry::ContentRegistry,
 };
 use ferrets_geometry::{cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize};
-use ferrets_nav_grid::{layer_id::LayerId, mover_shape::MoverShape, nav_grid::NavGrid};
+use ferrets_navgrid::{layer_id::LayerId, mover_shape::MoverShape, navgrid::NavGrid};
 
 use crate::{
     beside::Beside,
@@ -511,7 +511,7 @@ fn search(
         let at_level = match first {
             Levels::Any => true,
             Levels::HighestFirst(level) => {
-                regions::highest_level(map.nav_grid(), shape.layer, footprint) == Some(level)
+                regions::highest_level(map.navgrid(), shape.layer, footprint) == Some(level)
             }
         };
         in_bound
@@ -543,7 +543,7 @@ fn search(
         lander.around,
         CellRect::new(
             CellPos::new(0, 0),
-            CellSize::new(map.nav_grid().width(), map.nav_grid().height()),
+            CellSize::new(map.navgrid().width(), map.navgrid().height()),
         ),
     ));
     let scan = |first: Levels| {
@@ -556,7 +556,7 @@ fn search(
             |cell| lands(cell, first),
         )
     };
-    match first_levels(map.nav_grid(), shape.layer, lander.from) {
+    match first_levels(map.navgrid(), shape.layer, lander.from) {
         Levels::Any => scan(Levels::Any),
         first @ Levels::HighestFirst(_) => scan(first).or_else(|| scan(Levels::Any)),
     }
@@ -601,7 +601,7 @@ enum Levels {
 impl Reachability {
     /// Where a body of `def`, of `shape`, coming `from` there may land.
     fn of(map: &Map, def: &EntityTypeDef, shape: MoverShape, from: ComesFrom) -> Self {
-        let grid = map.nav_grid();
+        let grid = map.navgrid();
         if def.can_move() {
             return Reachability::Regions {
                 shape,
@@ -646,7 +646,7 @@ impl Reachability {
                 let footprint = CellRect::new(cell, shape.size);
                 // The ground it comes from is its own.
                 footprint.intersects(*came_from)
-                    || regions::highest_level(map.nav_grid(), shape.layer, footprint)
+                    || regions::highest_level(map.navgrid(), shape.layer, footprint)
                         .is_some_and(|level| levels.contains(&level))
             }
             Reachability::Regions {

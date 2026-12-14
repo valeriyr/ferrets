@@ -11,4 +11,4 @@ description = "Deterministic RTS game pathfinding."
 pathfinding = "4.17"
 
 ferrets-geometry.workspace = true
-ferrets-nav-grid.workspace = true
+ferrets-navgrid.workspace = true

@@ -87,7 +87,7 @@ pub fn tick(world: &mut World) {
 /// an axis the two share (no direction to flee) the entity steps toward higher
 /// coordinates.
 fn flee_target(world: &World, from_cell: CellPos, attacker_cell: CellPos) -> CellPos {
-    let grid = world.resource::<Map>().nav_grid();
+    let grid = world.resource::<Map>().navgrid();
     let (width, height) = (grid.width(), grid.height());
 
     let step = |own: u32, theirs: u32, limit: u32| -> u32 {

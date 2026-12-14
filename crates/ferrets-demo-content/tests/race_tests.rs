@@ -11,7 +11,7 @@ use ferrets_bevy::{
 use ferrets_demo_content::race;
 
 #[test]
-fn catalogue_lists_seven_races() {
+fn catalog_lists_seven_races() {
     assert_eq!(
         race::names().collect::<Vec<_>>(),
         [

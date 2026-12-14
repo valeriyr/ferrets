@@ -7,11 +7,11 @@ use ferrets_geometry::{
     cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize, location::Location,
     projection::Projection,
 };
-use ferrets_nav_grid::{
+use ferrets_navgrid::{
     layer_id::LayerId,
     layer_mask::LayerMask,
     mover_shape::MoverShape,
-    nav_grid::NavGrid,
+    navgrid::NavGrid,
     slope::{Direction, Slope},
     terrain_id::TerrainId,
 };
@@ -51,7 +51,7 @@ pub struct Map {
     /// How units occupy space and resolve blocking on this map.
     movement_model: MovementModel,
     /// Grid occupancy data. Dimensions define the playable area in cells.
-    nav_grid: NavGrid,
+    navgrid: NavGrid,
     /// The hierarchical view of the grid's static plane, one abstraction per
     /// mover shape.
     hierarchy: NavHierarchy,
@@ -105,7 +105,7 @@ impl Map {
             .collect();
         let cell_count = data.width() as usize * data.height() as usize;
         let width = data.width();
-        let mut nav_grid = NavGrid::new(width, data.height(), |pos| {
+        let mut navgrid = NavGrid::new(width, data.height(), |pos| {
             cells[(pos.y * width + pos.x) as usize]
         });
         for (name, _) in data.reliefs() {
@@ -123,7 +123,7 @@ impl Map {
                         "map '{}' gives a relief to layer '{name}', which is at the one level {level}",
                         data.name()
                     );
-                    nav_grid.add_flat_layer(layer, level);
+                    navgrid.add_flat_layer(layer, level);
                 }
                 levels @ LayerLevel::Range { from, to } => {
                     let relief = data.relief(name).unwrap_or_else(|| {
@@ -146,7 +146,7 @@ impl Map {
                             cell.level
                         );
                     }
-                    nav_grid.add_ranged_layer(layer, from, to, |pos| {
+                    navgrid.add_ranged_layer(layer, from, to, |pos| {
                         relief[(pos.y * width + pos.x) as usize]
                     });
                     let whose = format!("map '{}' layer '{name}'", data.name());
@@ -154,9 +154,9 @@ impl Map {
                         CellRect::new(CellPos::new(0, 0), CellSize::new(width, data.height()))
                             .cells()
                     {
-                        check_slope(&nav_grid, layer, &whose, cell);
+                        check_slope(&navgrid, layer, &whose, cell);
                         for edge in [Direction::East, Direction::South] {
-                            check_border(&nav_grid, layer, &whose, cell, edge);
+                            check_border(&navgrid, layer, &whose, cell, edge);
                         }
                     }
                 }
@@ -224,27 +224,27 @@ impl Map {
             data.name(),
             data.projection(),
             data.movement_model(),
-            nav_grid,
+            navgrid,
             start_points,
         );
         map.serve_movers(registry);
         map
     }
 
-    /// Creates a map over `nav_grid` whose hierarchy serves no mover yet.
+    /// Creates a map over `navgrid` whose hierarchy serves no mover yet.
     pub fn new(
         name: impl Into<String>,
         projection: Projection,
         movement_model: MovementModel,
-        nav_grid: NavGrid,
+        navgrid: NavGrid,
         start_points: Vec<Option<CellPos>>,
     ) -> Self {
-        let hierarchy = NavHierarchy::build(&nav_grid, DEFAULT_CLUSTER_SIZE, &[]);
+        let hierarchy = NavHierarchy::build(&navgrid, DEFAULT_CLUSTER_SIZE, &[]);
         Self {
             name: name.into(),
             projection,
             movement_model,
-            nav_grid,
+            navgrid,
             hierarchy,
             start_points,
         }
@@ -254,7 +254,7 @@ impl Map {
     /// mover shape `registry` declares.
     pub fn serve_movers(&mut self, registry: &ContentRegistry) {
         self.hierarchy = NavHierarchy::build(
-            &self.nav_grid,
+            &self.navgrid,
             DEFAULT_CLUSTER_SIZE,
             &self.mover_shapes(registry),
         );
@@ -289,7 +289,7 @@ impl Map {
     /// Folds every static occupancy change since the last call into the
     /// hierarchy. Called at one fixed point of the game tick.
     pub fn refresh_hierarchy(&mut self) {
-        self.hierarchy.refresh(&self.nav_grid);
+        self.hierarchy.refresh(&self.navgrid);
     }
 
     /// Returns the start position for the given player, or `None` if the map
@@ -315,17 +315,17 @@ impl Map {
 
     /// Returns the map width in cells.
     pub fn width(&self) -> u32 {
-        self.nav_grid.width()
+        self.navgrid.width()
     }
 
     /// Returns the map height in cells.
     pub fn height(&self) -> u32 {
-        self.nav_grid.height()
+        self.navgrid.height()
     }
 
     /// Returns the map's extent in cells.
     pub fn size(&self) -> CellSize {
-        self.nav_grid.size()
+        self.navgrid.size()
     }
 
     /// The place of a body of `size` with its middle at `middle` on this map.
@@ -376,8 +376,8 @@ impl Map {
     }
 
     /// Returns a reference to the navigation grid.
-    pub fn nav_grid(&self) -> &NavGrid {
-        &self.nav_grid
+    pub fn navgrid(&self) -> &NavGrid {
+        &self.navgrid
     }
 
     /// Returns `true` if no standing footprint holds a cell of a footprint of
@@ -398,7 +398,7 @@ impl Map {
                     Plane::Claim => layers,
                 });
             let beyond = to.layers & !static_lifted;
-            beyond == LayerMask::EMPTY || !self.nav_grid.is_statically_occupied(beyond, cell)
+            beyond == LayerMask::EMPTY || !self.navgrid.is_statically_occupied(beyond, cell)
         })
     }
 
@@ -416,7 +416,7 @@ impl Map {
         accept: impl FnMut(CellPos) -> bool,
     ) -> Option<CellPos> {
         search::find_placement_near_toward_where(
-            &self.nav_grid,
+            &self.navgrid,
             CellRect::new(origin, size),
             footprint,
             radius,
@@ -515,11 +515,11 @@ impl Map {
         // Asserted against the static plane alone: this writes only static
         // bits, and a mover's claim over the cell says nothing about them.
         debug_assert!(
-            self.nav_grid.is_statically_occupied(layers, pos) != occupied,
+            self.navgrid.is_statically_occupied(layers, pos) != occupied,
             "a static write must flip the cell: blocking needs it free, \
              freeing needs it blocked"
         );
-        self.nav_grid.set_occupied(layers, pos, occupied);
+        self.navgrid.set_occupied(layers, pos, occupied);
         self.hierarchy.mark_dirty(pos, layers);
     }
 
@@ -535,7 +535,7 @@ impl Map {
         from: CellPos,
         to: CellPos,
     ) -> bool {
-        self.nav_grid.fits_for(to, shape, holder.0) && self.nav_grid.can_step(from, to, shape)
+        self.navgrid.fits_for(to, shape, holder.0) && self.navgrid.can_step(from, to, shape)
     }
 
     /// Marks or clears every cell `mark` covers, as `occupied` says.
@@ -566,15 +566,15 @@ impl Map {
                 // each holding a claim of its own there.
                 match (self.movement_model, occupied) {
                     (MovementModel::Cell, true) => debug_assert!(
-                        !self.nav_grid.is_claimed(layers, cell),
+                        !self.navgrid.is_claimed(layers, cell),
                         "a cell-model claim takes a cell no one claims"
                     ),
                     (MovementModel::Cell, false) | (MovementModel::Continuous, _) => {}
                 }
                 if occupied {
-                    self.nav_grid.add_claim(layers, cell, holder.0);
+                    self.navgrid.add_claim(layers, cell, holder.0);
                 } else {
-                    self.nav_grid.remove_claim(layers, cell, holder.0);
+                    self.navgrid.remove_claim(layers, cell, holder.0);
                 }
             }
         }

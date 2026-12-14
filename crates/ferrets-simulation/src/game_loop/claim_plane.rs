@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use bevy_ecs::{entity::Entity, world::World};
 use ferrets_geometry::cell_pos::CellPos;
-use ferrets_nav_grid::{layer_id::LayerId, layer_mask::LayerMask, nav_grid::NavGrid};
+use ferrets_navgrid::{layer_id::LayerId, layer_mask::LayerMask, navgrid::NavGrid};
 
 use crate::{
     components::{
@@ -48,7 +48,7 @@ pub fn check(world: &mut World) {
     );
     debug_assert!(
         match world.resource::<Map>().movement_model() {
-            MovementModel::Cell => claims_at_most_one(world.resource::<Map>().nav_grid()),
+            MovementModel::Cell => claims_at_most_one(world.resource::<Map>().navgrid()),
             MovementModel::Continuous => true,
         },
         "a cell holds one claim per layer under the cell model"
@@ -185,7 +185,7 @@ fn claims_match_bodies(world: &mut World) -> bool {
     }
     // Each expected list is on the grid, and the grid holds no claim beyond
     // them: its holders add up to theirs.
-    let grid = world.resource::<Map>().nav_grid();
+    let grid = world.resource::<Map>().navgrid();
     let held: usize = holder_counts(grid).sum();
     expected
         .iter()

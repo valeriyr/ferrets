@@ -69,7 +69,7 @@ fn body_pressed_into_water_corner_rounds_it_on_land() {
         utils::run_ticks(&mut app, 1);
         let body = entity_def::shape(app.world(), landlubber);
         assert!(
-            ground::body_fits(app.world().resource::<Map>().nav_grid(), shape, body),
+            ground::body_fits(app.world().resource::<Map>().navgrid(), shape, body),
             "on tick {tick} the landlubber's {body:?} reaches over water"
         );
     }
@@ -118,7 +118,7 @@ fn body_rounding_footprint_corner_looks_where_it_steps() {
         }
         // The whole rule, exactly: the look a step is worth seeing for *is* that
         // step. The runner turns a whole circle a tick, so the look it wants is
-        // the look it reaches — a slower body would be part way round instead.
+        // the look it reaches — a slower body would be partway round instead.
         assert_eq!(
             facing,
             Facing::of(step).expect("a step worth seeing has a bearing"),
@@ -554,7 +554,7 @@ fn cell_walk_comes_round_before_it_claims() {
     assert!(
         !app.world()
             .resource::<Map>()
-            .nav_grid()
+            .navgrid()
             .is_occupied(utils::GROUND, CellPos::new(10, 9)),
         "and the cell it will cross into must be unclaimed until it sets off"
     );
@@ -673,10 +673,10 @@ fn game_whose_map_serves_no_mover_does_not_start() {
 //
 
 /// A keep at cells (8..=10, 6..=8) and a runner pushed off-lattice west of its
-/// north-east corner, so a walk west along row 5 clips corner cell (10, 6): the
+/// northeast corner, so a walk west along row 5 clips corner cell (10, 6): the
 /// wall lies across the way rather than beside it, and row 5 itself is clear the
 /// whole way. Pushed rather than placed, because placement reads claims at the
-/// rounded anchor and cannot leave a body part way across a cell.
+/// rounded anchor and cannot leave a body partway across a cell.
 fn runner_clipping_keep_corner(app: &mut App) -> Entity {
     utils::create_owned(app, "keep", 8, 6, 0);
     let (runner, _) = utils::create_owned(app, "runner", 12, 5, 0);

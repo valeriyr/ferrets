@@ -28,7 +28,7 @@ use ferrets_content::{
     turret::{TurretFire, WeaponConduct},
 };
 use ferrets_math::{FixedI64, FixedU64};
-use ferrets_nav_grid::cliff_crossing::CliffCrossing;
+use ferrets_navgrid::cliff_crossing::CliffCrossing;
 
 use crate::{engine::ScriptEngine, error::ScriptError};
 
@@ -37,7 +37,7 @@ use crate::{engine::ScriptEngine, error::ScriptError};
 ///
 /// Script and field errors (bad syntax, wrong types, malformed numbers) are
 /// returned. Content-consistency errors (an unregistered race, an invalid
-/// production catalogue) panic, matching the registry's Rust API.
+/// production catalog) panic, matching the registry's Rust API.
 pub fn load(engine: &dyn ScriptEngine, source: &str) -> crate::Result<ContentRegistry> {
     let registry = engine.load_content(source)?;
     registry.validate();

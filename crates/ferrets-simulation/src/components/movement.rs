@@ -24,7 +24,7 @@ pub struct MoveComponent {
     /// crossing stayed blocked, so the walk routes around parked units.
     pub avoid_claims: bool,
     /// Whether the current blockage already spent its local detour, so the
-    /// next escalation is a full repath.
+    /// next escalation is a full replan.
     pub detoured: bool,
     /// Consecutive blockage escalations without a completed crossing. Grows
     /// the acceptance range so crowds settle into a ring, and bounds how
@@ -41,7 +41,7 @@ pub struct MoveComponent {
     /// The body is standing still to come round toward the way it is going, and
     /// keeps standing until its look is near enough to walk on. Latched because
     /// the angle that starts the hold is wider than the one that ends it: without
-    /// it, a body between the two could not tell a turn it is part way through
+    /// it, a body between the two could not tell a turn it is partway through
     /// from a look it is merely carrying.
     pub pivoting: bool,
     /// Ticks the walk has gone without progress: the stall clock.
@@ -273,7 +273,7 @@ impl MoveComponent {
     }
 
     /// Throws the whole plan away and asks the next one to honor unit claims.
-    pub fn repath_avoiding_claims(&mut self) {
+    pub fn replan_avoiding_claims(&mut self) {
         self.path.clear();
         self.replace_plan();
         self.avoid_claims = true;

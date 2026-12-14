@@ -5,7 +5,7 @@ use ferrets_content::{
     location::{Occupancy, Outline},
 };
 use ferrets_geometry::cell_rect::CellRect;
-use ferrets_nav_grid::layer_mask::LayerMask;
+use ferrets_navgrid::layer_mask::LayerMask;
 
 use crate::simulation_id::SimulationId;
 

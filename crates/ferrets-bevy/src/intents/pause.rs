@@ -31,7 +31,7 @@ pub(crate) fn install_per_game(world: &mut World) {
 }
 
 /// Clears the request when leaving a game, called from
-/// [`teardown_game_resources`](crate::teardown_game_resources). A request the
+/// [`tear_down_game_resources`](crate::tear_down_game_resources). A request the
 /// finished game never consumed — one made in the final frames of a networked
 /// game, whose control plane had already stopped running — would otherwise be
 /// applied to the pending session between games and carry into the next one.
