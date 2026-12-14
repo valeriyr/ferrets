@@ -4,20 +4,17 @@
 // Bevy system signatures use large query/filter tuples and many params by design.
 #![allow(clippy::type_complexity, clippy::too_many_arguments)]
 
-use bevy::prelude::*;
+use bevy::{ecs::component::Mutable, prelude::*};
 
 use ferrets_bevy::{
-    GameSet, SimulationPlugin,
-    ai::AiPlugin,
-    netplay::NetworkPlugin,
-    recording::{ReplayPlugin, playback::ReplayPlayback},
-    simulation::session::GameSession,
-    tick::NominalTimestep,
+    GameSet, SimulationPlugin, ai::AiPlugin, netplay::NetworkPlugin, recording::ReplayPlugin,
+    simulation::session::GameSession, tick::NominalTimestep,
 };
 
 use crate::states::GameState;
 
 pub mod ai;
+pub mod button;
 mod camera;
 pub mod content;
 pub mod debug;
@@ -25,7 +22,7 @@ pub mod hud;
 pub mod input;
 pub mod lobby;
 pub mod map;
-mod menu;
+pub mod menu;
 pub mod minimap;
 pub mod render;
 mod replay;
@@ -35,7 +32,7 @@ pub mod settings;
 pub mod setup;
 pub mod skirmish;
 pub mod sound;
-mod states;
+pub mod states;
 pub mod time;
 pub mod view;
 
@@ -67,30 +64,13 @@ pub fn run() {
         .insert_resource(ClearColor(Color::srgb(0.09, 0.09, 0.11)))
         .init_resource::<settings::Settings>()
         .init_resource::<view::WorldView>()
-        .init_resource::<input::DragStart>()
-        .init_resource::<input::InputMode>()
-        .init_resource::<input::Yielders>()
-        .init_resource::<input::WarpClick>()
-        .init_resource::<input::WarpsSent>()
-        .init_resource::<input::AimHover>()
-        .init_resource::<input::AimVerdict>()
-        .init_resource::<input::Leading>()
-        .init_resource::<input::Inspected>()
-        .init_resource::<input::LastClick>()
-        .init_resource::<input::LastRecall>()
-        .init_resource::<render::Ghosts>()
-        .init_resource::<render::FogReveal>()
-        .init_resource::<render::ObserverPerspective>()
         .init_resource::<render::Smoothing>()
-        .init_resource::<minimap::Looking>()
-        .init_resource::<render::SkillPulses>()
-        .init_resource::<render::Puffs>()
-        .init_resource::<render::Relocated>()
         .init_resource::<debug::DebugState>()
         // Camera and content exist for every screen; the game scene is set up on
         // entering InGame once the lobby has configured the session.
         .add_systems(Startup, (camera::spawn_camera, content::register_all))
         .add_systems(Update, (view::sync_view, view::apply_view).chain())
+        .add_plugins((button::plugin, screen_buttons, per_game_resets, view_choice))
         // Stated once here rather than on every reader: whatever joins
         // ReadsSightings runs after the stamp it reads.
         .configure_sets(
@@ -102,11 +82,7 @@ pub fn run() {
         .add_systems(OnExit(GameState::Menu), menu::teardown_menu)
         .add_systems(
             Update,
-            (
-                menu::menu_buttons,
-                scenario::start_scenario,
-                replay::start_watching,
-            )
+            (scenario::start_scenario, replay::start_watching)
                 .chain()
                 .run_if(in_state(GameState::Menu)),
         )
@@ -123,8 +99,8 @@ pub fn run() {
                 lobby::host_rebind,
                 lobby::poll_lobby_link,
                 lobby::lobby_field_input,
-                lobby::lobby_buttons,
                 lobby::update_lobby_view,
+                lobby::update_lobby_buttons,
                 lobby::start_game,
             )
                 .chain()
@@ -142,28 +118,20 @@ pub fn run() {
                 setup::spawn_demo_scene.run_if(not(resource_exists::<scenario::CurrentScenario>)),
                 scenario::spawn_scenario_scene.run_if(resource_exists::<scenario::CurrentScenario>),
                 render::spawn_terrain_tiles,
-                render::reset_per_game,
                 minimap::spawn_minimap,
                 camera::frame_local_player,
                 replay::start_recording,
             )
                 .chain(),
         )
-        .add_systems(
-            OnExit(GameState::InGame),
-            (
-                replay::teardown_session,
-                minimap::teardown_minimap,
-                sound::reset_per_game,
-            ),
-        )
+        .add_systems(OnExit(GameState::InGame), replay::teardown_session)
         // Tick-synced time: bracket each fixed step to measure and scale it, and
         // snapshot positions before the simulation advances (for interpolation).
         .add_systems(
             FixedPreUpdate,
             render::record_prev.run_if(in_state(GameState::InGame)),
         )
-        // Command-producing input only when a live player is at the controls; during
+        // Command-producing input only while the local seat commands; during
         // replay playback the recorded frames are the sole input, so stray clicks
         // must not enter the queue.
         //
@@ -174,31 +142,10 @@ pub fn run() {
         .add_systems(
             Update,
             (
-                input::track_leading,
                 input::selection_input.in_set(render::ReadsSightings),
                 input::order_input.in_set(render::ReadsSightings),
                 input::stance_input,
                 input::control_group_input,
-                // HUD button clicks emit commands / set placement mode, so they
-                // belong to the live-input phase and are silenced during replay
-                // (unlike the display-only HUD systems in the viewing group).
-                (
-                    hud::train_card_input,
-                    hud::warp_card_input,
-                    hud::build_card_input,
-                    hud::research_card_input,
-                    hud::morph_card_input,
-                    hud::cancel_build_card_input,
-                    hud::cancel_morph_card_input,
-                    hud::cancel_train_card_input,
-                    hud::cancel_research_card_input,
-                    hud::select_brood_card_input,
-                    hud::skill_card_input,
-                    hud::player_skill_card_input,
-                    hud::load_card_input,
-                    hud::unload_card_input,
-                    hud::group_roster_input,
-                ),
                 minimap::order_input,
                 input::order_mode_input,
                 input::disarm_lost_caster,
@@ -214,54 +161,59 @@ pub fn run() {
                 debug::spawn_debug,
             )
                 .chain()
-                .run_if(
-                    in_state(GameState::InGame)
-                        .and(not(resource_exists::<ReplayPlayback>))
-                        .and(input::commands_live),
-                ),
+                .run_if(input::input_live),
         )
-        // A spectator's only pointer power: click an entity to read about it.
-        // Display-only and local, so it runs for replay watching too — the
-        // viewer is an observer, and reading a unit is half of watching.
+        // The leading entity follows the selection in every game, live or
+        // played back, ahead of the input it shapes and the card it fills.
+        .add_systems(
+            Update,
+            input::track_leading
+                .before(input::selection_input)
+                .before(hud::update_command_card)
+                .before(hud::update_help)
+                .run_if(in_state(GameState::InGame)),
+        )
+        // The pointer power of a seat that does not command: click an entity
+        // to read about it. Display-only and local, so it runs for replay
+        // watching too.
         .add_systems(
             Update,
             input::inspect_input
                 .in_set(render::ReadsSightings)
-                .run_if(in_state(GameState::InGame).and(not(input::commands_live))),
+                .run_if(in_state(GameState::InGame).and_then(not(input::commands_live))),
         )
         // Viewing, HUD, debug, and rendering run for both live games and playback.
         .add_systems(
             Update,
             (
                 camera::pan_zoom,
-                // Grouped: the presentation-only view toggles, and one element
-                // of a system tuple that is at its limit.
+                // Nested to stay inside Bevy's tuple size limit.
                 (
-                    render::toggle_fog_reveal,
                     render::toggle_smoothing,
-                    render::perspective_input,
-                    hud::update_spectator_note,
+                    hud::update_spectator_note.after(render::ChoosesView),
                     hud::update_roster,
                 ),
                 hud::update_resources,
                 hud::update_supply,
                 hud::update_help,
                 hud::update_command_card,
-                // Runs after the card is (re)built and after the click handlers
-                // have applied their hover tints, so its verdict wins the frame.
+                // Runs after the card is (re)built, so it judges the buttons
+                // the card shows this frame.
                 hud::update_card_availability
                     .after(hud::update_command_card)
                     .after(input::judge_aim),
                 hud::update_player_skill_cooldown,
-                hud::update_skill_cooldowns,
+                // Labels the card this frame shows, so a rebuilt one shows
+                // its leader's cooldowns on its first frame.
+                hud::update_skill_cooldowns.after(hud::update_command_card),
                 hud::update_group_roster,
+                (hud::show_player_controls, hud::stand_down_controls),
                 hud::update_selection.in_set(render::ReadsSightings),
                 hud::update_objectives,
                 // Nested so the group stays inside Bevy's tuple size limit; the
                 // tallies are shown with the banner, so they belong together.
                 (hud::update_game_over, hud::update_final_statistics),
                 hud::update_replay_note,
-                hud::leave_button,
                 debug::toggle_debug,
                 debug::debug_readout.in_set(render::ReadsSightings),
                 debug::draw_grid
@@ -339,17 +291,10 @@ pub fn run() {
         )
         // Its own group because the viewing tuple above is at Bevy's size limit.
         // Looking around the minimap steers the view rather than the game, so
-        // both systems run for playback too.
+        // the minimap's systems run for playback too.
         .add_systems(
             Update,
             (
-                // In the frame the view changes, before anything draws or the
-                // next tick collects against it.
-                render::forget_marks_on_view_change
-                    .after(render::perspective_input)
-                    .after(render::toggle_fog_reveal)
-                    .before(render::draw_puffs)
-                    .before(render::draw_skill_pulses),
                 minimap::follow_view,
                 minimap::look_input,
                 // The picture reads the remembered-buildings store that
@@ -375,4 +320,76 @@ pub fn run() {
         );
 
     app.run();
+}
+
+/// Inits the per-game resources of the demo's input, view, minimap and sound,
+/// and on leaving a game resets them, drops the minimap and silences the cues.
+pub fn per_game_resets(app: &mut App) {
+    per_game::<input::DragStart>(app);
+    per_game::<input::InputMode>(app);
+    per_game::<input::Yielders>(app);
+    per_game::<input::WarpClick>(app);
+    per_game::<input::WarpsSent>(app);
+    per_game::<input::AimHover>(app);
+    per_game::<input::AimVerdict>(app);
+    per_game::<input::Leading>(app);
+    per_game::<input::Inspected>(app);
+    per_game::<input::LastClick>(app);
+    per_game::<input::LastRecall>(app);
+    per_game::<render::Ghosts>(app);
+    per_game::<render::FogReveal>(app);
+    per_game::<render::ObserverPerspective>(app);
+    per_game::<render::SkillPulses>(app);
+    per_game::<render::Puffs>(app);
+    per_game::<render::Relocated>(app);
+    per_game::<minimap::Looking>(app);
+    per_game::<sound::FiresHeard>(app);
+    app.add_systems(
+        OnExit(GameState::InGame),
+        (minimap::reset_per_game, sound::reset_per_game),
+    );
+}
+
+/// The keys that choose what the world view shows, each ahead of the pass that
+/// stamps sightings by that choice, and the reset of the marks a change of
+/// view forgets.
+pub fn view_choice(app: &mut App) {
+    app.configure_sets(
+        Update,
+        render::ChoosesView.before(render::refresh_sightings),
+    )
+    .add_systems(
+        Update,
+        (
+            (render::toggle_fog_reveal, render::perspective_input).in_set(render::ChoosesView),
+            // In the frame the view changes, before anything draws or the next
+            // tick collects against it.
+            render::forget_marks_on_view_change
+                .after(render::ChoosesView)
+                .before(render::refresh_sightings)
+                .before(render::draw_puffs)
+                .before(render::draw_skill_pulses),
+        )
+            .run_if(in_state(GameState::InGame)),
+    );
+}
+
+/// The handlers of every screen's buttons, each live only on its screen.
+pub fn screen_buttons(app: &mut App) {
+    app.add_observer(menu::menu_buttons.run_if(in_state(GameState::Menu)))
+        .add_observer(lobby::lobby_buttons.run_if(in_state(GameState::Lobby)))
+        .add_observer(hud::card_input.run_if(input::input_live))
+        .add_observer(hud::group_roster_input.run_if(input::input_live))
+        .add_observer(hud::leave_button.run_if(in_state(GameState::InGame)));
+}
+
+/// Inits `R` and puts it back to its default on leaving a game.
+fn per_game<R: Resource<Mutability = Mutable> + Default>(app: &mut App) {
+    app.init_resource::<R>()
+        .add_systems(OnExit(GameState::InGame), reset_to_default::<R>);
+}
+
+/// Puts `R` back to its default.
+fn reset_to_default<R: Resource<Mutability = Mutable> + Default>(mut resource: ResMut<R>) {
+    *resource = R::default();
 }

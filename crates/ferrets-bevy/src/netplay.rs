@@ -211,7 +211,7 @@ impl<T: Copy + Ord> PendingChange<T> {
                 let same = (player, value) == (held.proposer, held.value);
                 let accept = if held.claimed {
                     // The tick's change was already handed out, and the entry is
-                    // kept so a flooded duplicate is recognised — but only an
+                    // kept so a flooded duplicate is recognized — but only an
                     // *identical* message is that duplicate. A different one is a
                     // new decision landing on the same tick, which happens
                     // whenever the tick is frozen: a pause and the resume that
@@ -234,7 +234,7 @@ impl<T: Copy + Ord> PendingChange<T> {
 
     /// Hands out the newest change whose tick has arrived, **once** — a later
     /// call gets nothing for it, so a flooded duplicate arriving while the tick
-    /// is frozen is recognised rather than handed out again. Each kind of change
+    /// is frozen is recognized rather than handed out again. Each kind of change
     /// is a plain overwrite, so when a node crosses several effective ticks at
     /// once only the last decision stands.
     ///
@@ -383,7 +383,7 @@ pub(crate) fn install_per_game(world: &mut World) {
 /// Installs the networked session: the `NonSend` session plus its `Send` marker.
 /// Call at game start (the lobby does this) so the net systems begin running.
 pub fn install_network_session(world: &mut World, session: NetSession) {
-    world.insert_non_send_resource(NetworkSession(session));
+    world.insert_non_send(NetworkSession(session));
     world.insert_resource(NetworkActive);
 }
 
@@ -391,7 +391,7 @@ pub fn install_network_session(world: &mut World, session: NetSession) {
 /// [`teardown_game_resources`](crate::teardown_game_resources): a session left
 /// installed would keep receiving into the menu and the next game.
 pub(crate) fn remove_per_game(world: &mut World) {
-    world.remove_non_send_resource::<NetworkSession>();
+    world.remove_non_send::<NetworkSession>();
     world.remove_resource::<NetworkActive>();
 }
 
@@ -463,29 +463,29 @@ impl Plugin for NetworkPlugin {
             FixedUpdate,
             net_receive
                 .in_set(FixedUpdateSet::Receive)
-                .run_if(session_is_active.and(resource_exists::<NetworkActive>)),
+                .run_if(session_is_active.and_then(resource_exists::<NetworkActive>)),
         );
         app.add_systems(
             FixedUpdate,
             net_control
                 .in_set(FixedUpdateSet::Receive)
                 .after(net_receive)
-                .run_if(session_is_active.and(resource_exists::<NetworkActive>)),
+                .run_if(session_is_active.and_then(resource_exists::<NetworkActive>)),
         );
         app.add_systems(
             FixedUpdate,
             detect_drops.in_set(FixedUpdateSet::Decide).run_if(
                 session_is_active
-                    .and(resource_exists::<NetworkActive>)
-                    .and(session_is_not_paused),
+                    .and_then(resource_exists::<NetworkActive>)
+                    .and_then(session_is_not_paused),
             ),
         );
         app.add_systems(
             FixedUpdate,
             net_broadcast.in_set(FixedUpdateSet::Broadcast).run_if(
                 session_is_active
-                    .and(resource_exists::<NetworkActive>)
-                    .and(session_is_not_paused),
+                    .and_then(resource_exists::<NetworkActive>)
+                    .and_then(session_is_not_paused),
             ),
         );
         app.add_systems(
@@ -493,7 +493,7 @@ impl Plugin for NetworkPlugin {
             net_checksum
                 .in_set(FixedUpdateSet::Broadcast)
                 .after(net_broadcast)
-                .run_if(session_is_advancing.and(resource_exists::<NetworkActive>)),
+                .run_if(session_is_advancing.and_then(resource_exists::<NetworkActive>)),
         );
     }
 }
@@ -1109,7 +1109,7 @@ pub fn net_checksum(world: &mut World) {
             .resource_mut::<DesyncTracker>()
             .local
             .insert(tick, hash);
-        if let Some(mut net) = world.get_non_send_resource_mut::<NetworkSession>()
+        if let Some(mut net) = world.get_non_send_mut::<NetworkSession>()
             && let Err(error) = net.0.send_checksum(tick, hash)
         {
             eprintln!("failed to broadcast checksum: {error}");

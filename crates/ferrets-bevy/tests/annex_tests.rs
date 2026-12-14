@@ -5,6 +5,8 @@
 
 mod utils;
 
+use std::assert_matches;
+
 use bevy::prelude::*;
 use ferrets_content::registry::ContentRegistry;
 use ferrets_simulation::{
@@ -401,13 +403,11 @@ fn primary_landing_back_works_annex_it_left_halted() {
     // observation the rest of the test rests on: a site that kept advancing on
     // its own would have finished during the flight, and every assertion below
     // would then hold for the wrong reason.
-    assert!(
-        matches!(
-            app.world()
-                .get::<RisingComponent>(site)
-                .map(|rising| &rising.attendance),
-            Some(RiseAttendance::Halted)
-        ),
+    assert_matches!(
+        app.world()
+            .get::<RisingComponent>(site)
+            .map(|rising| &rising.attendance),
+        Some(RiseAttendance::Halted),
         "it waited for its primary rather than raising itself"
     );
 
@@ -440,13 +440,11 @@ fn annex_site_is_finished_by_primary_that_did_not_found_it() {
     // The keep that founded it leaves for good, freeing the ground it stood on.
     utils::command_morph(&mut app, founder_id, "keep_aloft");
     utils::run_ticks(&mut app, utils::APPLY + 5);
-    assert!(
-        matches!(
-            app.world()
-                .get::<RisingComponent>(site)
-                .map(|rising| &rising.attendance),
-            Some(RiseAttendance::Halted)
-        ),
+    assert_matches!(
+        app.world()
+            .get::<RisingComponent>(site)
+            .map(|rising| &rising.attendance),
+        Some(RiseAttendance::Halted),
         "the site stands halted with nobody offering its dock"
     );
 
@@ -485,13 +483,11 @@ fn lifting_off_mid_build_leaves_annex_site_halted() {
         keep,
         "the keep lifted off mid-build"
     );
-    assert!(
-        matches!(
-            app.world()
-                .get::<RisingComponent>(site)
-                .map(|rising| &rising.attendance),
-            Some(RiseAttendance::Halted)
-        ),
+    assert_matches!(
+        app.world()
+            .get::<RisingComponent>(site)
+            .map(|rising| &rising.attendance),
+        Some(RiseAttendance::Halted),
         "its half-raised annex stands halted, for any builder to take up"
     );
 }

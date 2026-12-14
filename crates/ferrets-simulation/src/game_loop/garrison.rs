@@ -50,8 +50,7 @@ pub fn process_garrison_attacks(world: &mut World) {
         let passenger_ids: Vec<SimulationId> = world
             .entity(holder)
             .get::<TransporterComponent>()
-            .map(|transporter| transporter.passengers.iter().copied().collect())
-            .unwrap_or_default();
+            .map_or_default(|transporter| transporter.passengers.iter().copied().collect());
         for passenger_id in passenger_ids {
             let Some(passenger) = world.resource::<EntityIndex>().alive(passenger_id) else {
                 continue;

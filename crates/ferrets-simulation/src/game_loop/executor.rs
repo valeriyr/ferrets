@@ -275,17 +275,13 @@ fn execute(world: &mut World, player: PlayerId, command: &PlayerCommand) {
             // the send-to-entity rule; it may be gone again by the time a unit
             // spawns, which spawn-time resolution handles.
             match target {
-                Some(RallyTarget::Entity(id)) => {
-                    if visibility::interactable_to(world, player, *id).is_none() {
-                        return;
-                    }
+                Some(RallyTarget::Entity(id))
+                    if visibility::interactable_to(world, player, *id).is_none() =>
+                {
+                    return;
                 }
-                Some(RallyTarget::Position(point)) => {
-                    if !on_map(world, *point) {
-                        return;
-                    }
-                }
-                None => {}
+                Some(RallyTarget::Position(point)) if !on_map(world, *point) => return,
+                Some(RallyTarget::Entity(_) | RallyTarget::Position(_)) | None => {}
             }
             if let Some(mut rally) = world.entity_mut(entity).get_mut::<RallyPointComponent>() {
                 rally.0 = *target;
@@ -467,7 +463,7 @@ pub(super) fn resolve_send_to_entity(
     // Boarding comes after repair, so a worker sent to a damaged transport
     // patches it up instead of climbing in.
     candidates.push(Order::Board { target: target_id });
-    // An explicit Attack command honours any target; the smart click attacks
+    // An explicit Attack command honors any target; the smart click attacks
     // only a hostile one, and a weapon that cannot reach it falls through to
     // following, which is the honest reading of the click.
     if entity_def::relation(world, entity, target).is_enemy()

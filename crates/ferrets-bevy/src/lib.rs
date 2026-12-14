@@ -480,9 +480,9 @@ impl Plugin for SimulationPlugin {
                     // the next game (`configure` replaces the slots, not the
                     // pause or the speed).
                     pause::apply_local_pause
-                        .run_if(session_is_active.and(not(resource_exists::<NetworkActive>))),
+                        .run_if(session_is_active.and_then(not(resource_exists::<NetworkActive>))),
                     speed::apply_local_speed
-                        .run_if(session_is_active.and(not(resource_exists::<NetworkActive>))),
+                        .run_if(session_is_active.and_then(not(resource_exists::<NetworkActive>))),
                     tick::apply_step.run_if(resource_exists::<tick::Step>),
                     tick::apply_seek.run_if(resource_exists::<tick::Seek>),
                 )
@@ -511,7 +511,7 @@ impl Plugin for SimulationPlugin {
                         .in_set(FixedUpdateSet::Execute)
                         .run_if(not(playback::replay_exhausted)),
                 )
-                    .run_if(session_is_active.and(session_is_not_paused)),
+                    .run_if(session_is_active.and_then(session_is_not_paused)),
             )
             .add_systems(
                 FixedUpdate,

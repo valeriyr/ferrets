@@ -12,7 +12,7 @@
 //! skills — are progress reports, heard only on their owner's node; a node with
 //! no player of its own (an observer) hears every player's.
 
-use std::{collections::BTreeSet, sync::Arc, time::Duration};
+use std::{collections::BTreeSet, num::NonZero, sync::Arc, time::Duration};
 
 use bevy::{
     audio::{
@@ -130,7 +130,6 @@ pub struct GeneratedCue {
 }
 
 impl Decodable for GeneratedCue {
-    type DecoderItem = f32;
     type Decoder = CueSamples;
 
     fn decoder(&self) -> Self::Decoder {
@@ -158,16 +157,16 @@ impl Iterator for CueSamples {
 }
 
 impl Source for CueSamples {
-    fn current_frame_len(&self) -> Option<usize> {
+    fn current_span_len(&self) -> Option<usize> {
         Some(self.samples.len().saturating_sub(self.next))
     }
 
-    fn channels(&self) -> u16 {
-        1
+    fn channels(&self) -> NonZero<u16> {
+        const { NonZero::new(1).unwrap() }
     }
 
-    fn sample_rate(&self) -> u32 {
-        SAMPLE_RATE
+    fn sample_rate(&self) -> NonZero<u32> {
+        const { NonZero::new(SAMPLE_RATE).unwrap() }
     }
 
     fn total_duration(&self) -> Option<Duration> {
@@ -236,7 +235,7 @@ pub fn apply_mute(muted: Res<Muted>, mut volume: ResMut<GlobalVolume>) {
 /// Toggles [`Muted`] on the mute key.
 pub fn mute_input(keys: Res<ButtonInput<KeyCode>>, mut muted: ResMut<Muted>) {
     if keys.just_pressed(KeyCode::KeyM) {
-        muted.0 = !muted.0;
+        muted.0.toggle();
     }
 }
 
@@ -420,7 +419,7 @@ pub fn play_cues(world: &mut World) {
 /// The entities whose fire this node hears — its own side's and neutral ones,
 /// every side's for an observer — burning as of the last tick.
 #[derive(Resource, Default)]
-struct FiresHeard(BTreeSet<Entity>);
+pub(crate) struct FiresHeard(BTreeSet<Entity>);
 
 /// Plays the fire cue once for each entity whose fire this node hears — its
 /// own side's and neutral ones, every side's for an observer — that has caught
@@ -444,7 +443,7 @@ pub fn play_fire_cues(world: &mut World) {
             burning.push(entity);
         }
     }
-    let mut fires = world.get_resource_or_init::<FiresHeard>();
+    let mut fires = world.resource_mut::<FiresHeard>();
     fires.0.retain(|heard| burning.contains(heard));
     let lit: Vec<Entity> = burning
         .into_iter()
@@ -627,7 +626,7 @@ fn cues_for(
             let from = at(*caster).filter(|_| made_out(*caster));
             let onto = match target {
                 SkillTarget::Entity(target) => at(*target).filter(|_| made_out(*target)),
-                SkillTarget::Cell(cell) => Some(cell.middle()).filter(|_| made_out(*caster)),
+                SkillTarget::Cell(cell) => made_out(*caster).then(|| cell.middle()),
             };
             out.extend(from.map(|place| (Cue::Cast, Some(place))));
             if onto != from {
@@ -686,7 +685,7 @@ fn own_milestone(local: LocalRole, player: Option<PlayerId>) -> bool {
 /// Clears cue entities bevy has finished with, so a long game does not pile them
 /// up. [`PlaybackMode::Despawn`] handles most; this catches a finished flat or
 /// spatial sink it missed, and a cue that never received a sink at all (no audio
-/// device, for instance) — recognised by still having none a frame after it was
+/// device, for instance) — recognized by still having none a frame after it was
 /// marked.
 fn despawn_finished_cues(
     mut commands: Commands,
@@ -716,11 +715,9 @@ fn despawn_finished_cues(
     }
 }
 
-/// Drops every cue still playing when a game ends, and forgets which fires
-/// were heard, so nothing carries into the next one.
+/// Drops every cue still playing.
 pub fn reset_per_game(mut commands: Commands, cues: Query<Entity, With<PlayingCue>>) {
     for entity in cues.iter() {
         commands.entity(entity).despawn();
     }
-    commands.remove_resource::<FiresHeard>();
 }

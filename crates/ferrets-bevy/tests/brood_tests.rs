@@ -5,6 +5,8 @@
 
 mod utils;
 
+use std::assert_matches;
+
 use bevy::prelude::*;
 use ferrets_content::{
     area::Area,
@@ -287,7 +289,7 @@ fn broodlings_take_breeder_owner_and_announce_bred() {
 }
 
 //
-// ─── Seating and behaviour ─────────────────────────────────────────────────────
+// ─── Seating and behavior ──────────────────────────────────────────────────────
 //
 
 #[test]
@@ -2332,7 +2334,7 @@ fn cast_under_way_on_stranded_broodling_holds_and_resumes_when_it_stands() {
     utils::cast_self(&mut app, piglet_id, "squeal");
     utils::run_ticks(&mut app, utils::APPLY + 1);
     let orders = entity_def::orders(app.world(), piglet);
-    assert!(matches!(orders.as_slice(), [Order::Cast { .. }]));
+    assert_matches!(orders.as_slice(), [Order::Cast { .. }]);
     assert_eq!(utils::health_as_u32(&app, piglet), 20);
 
     // The change lands and the piglet, with no cell to step onto, is
@@ -2343,7 +2345,7 @@ fn cast_under_way_on_stranded_broodling_holds_and_resumes_when_it_stands() {
     assert!(entity_def::pending_reveal(app.world(), piglet));
     utils::run_ticks(&mut app, 10);
     let orders = entity_def::orders(app.world(), piglet);
-    assert!(matches!(orders.as_slice(), [Order::Cast { .. }]));
+    assert_matches!(orders.as_slice(), [Order::Cast { .. }]);
     assert_eq!(utils::health_as_u32(&app, piglet), 20);
 
     // The one cell beside its berth frees: it stands, and the cast resumes
@@ -2686,8 +2688,7 @@ fn type_id(app: &App, type_name: &str) -> ferrets_content::entity_type_def::Enti
 fn broodlings_of(app: &App, breeder: Entity) -> Vec<SimulationId> {
     app.world()
         .get::<BroodComponent>(breeder)
-        .map(|brood| brood.broodlings.clone())
-        .unwrap_or_default()
+        .map_or_default(|brood| brood.broodlings.clone())
 }
 
 /// A breeder's ticks toward its next birth.

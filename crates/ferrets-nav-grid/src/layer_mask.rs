@@ -25,7 +25,7 @@ impl LayerMask {
         let mut rest = self.0;
         std::iter::from_fn(move || {
             (rest != 0).then(|| {
-                let bit = rest & rest.wrapping_neg();
+                let bit = rest.isolate_lowest_one();
                 rest &= !bit;
                 LayerId::new(bit)
             })

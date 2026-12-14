@@ -22,7 +22,7 @@ pub struct ReplayRecorder {
 /// Installs `recorder` so the running game is recorded. Call at game start with
 /// a [`Recorder`] opened over the caller's output stream.
 pub fn install_per_game(world: &mut World, recorder: Recorder) {
-    world.insert_non_send_resource(ReplayRecorder {
+    world.insert_non_send(ReplayRecorder {
         recorder,
         next_tick: 0,
     });
@@ -32,20 +32,20 @@ pub fn install_per_game(world: &mut World, recorder: Recorder) {
 /// [`teardown_game_resources`](crate::teardown_game_resources): left installed,
 /// it would keep writing the next game into the last one's file.
 pub(crate) fn remove_per_game(world: &mut World) {
-    world.remove_non_send_resource::<ReplayRecorder>();
+    world.remove_non_send::<ReplayRecorder>();
 }
 
 /// Records every tick completed since the last call, attaching the state checksum
 /// to the most-recently-completed tick at the checksum interval. Batching keeps it
 /// correct across a blocked tick (which advances nothing until its frame arrives).
 pub fn record_input(world: &mut World) {
-    if world.get_non_send_resource::<ReplayRecorder>().is_none() {
+    if world.get_non_send::<ReplayRecorder>().is_none() {
         return;
     }
     // Ticks below the current one have executed; their input is final.
     let current = world.resource::<GameSession>().tick();
     loop {
-        let tick = world.non_send_resource::<ReplayRecorder>().next_tick;
+        let tick = world.non_send::<ReplayRecorder>().next_tick;
         if tick >= current {
             break;
         }
@@ -61,7 +61,7 @@ pub fn record_input(world: &mut World) {
             dropped,
             checksum,
         };
-        let mut recorder = world.non_send_resource_mut::<ReplayRecorder>();
+        let mut recorder = world.non_send_mut::<ReplayRecorder>();
         if let Err(error) = recorder.recorder.record(&record) {
             eprintln!("failed to record replay tick {tick}: {error}");
             break;

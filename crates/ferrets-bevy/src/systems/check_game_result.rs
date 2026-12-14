@@ -41,7 +41,7 @@ pub fn check_game_result(world: &mut World) {
 fn check_scenario(world: &mut World) {
     let tick = world.resource::<GameSession>().tick();
     let Some(period) = world
-        .get_non_send_resource::<ScenarioRuntimes>()
+        .get_non_send::<ScenarioRuntimes>()
         .map(|runtimes| runtimes.runtime.period())
     else {
         return;
@@ -52,7 +52,7 @@ fn check_scenario(world: &mut World) {
 
     // Take the runtime out so the view may borrow the world while the Lua state
     // is called into.
-    let Some(mut runtimes) = world.remove_non_send_resource::<ScenarioRuntimes>() else {
+    let Some(mut runtimes) = world.remove_non_send::<ScenarioRuntimes>() else {
         return;
     };
     let player = runtimes.player;
@@ -96,5 +96,5 @@ fn check_scenario(world: &mut World) {
             eprintln!("the scenario judges slot {player}, which is missing or unoccupied");
         }
     }
-    world.insert_non_send_resource(runtimes);
+    world.insert_non_send(runtimes);
 }

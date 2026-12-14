@@ -47,17 +47,15 @@ impl LoopbackTransport {
     /// direct link to another and must rely on a relay.
     pub fn partial_mesh(n: usize, links: impl IntoIterator<Item = (usize, usize)>) -> Vec<Self> {
         let channels: Vec<(Sender<Envelope>, Receiver<Envelope>)> =
-            (0..n).map(|_| unbounded()).collect();
+            Vec::from_fn(n, |_| unbounded());
 
-        let mut endpoints: Vec<Self> = (0..n)
-            .map(|i| Self {
-                local: i as PeerId,
-                peers: Vec::new(),
-                outboxes: BTreeMap::new(),
-                inbox: channels[i].1.clone(),
-                announced: false,
-            })
-            .collect();
+        let mut endpoints: Vec<Self> = Vec::from_fn(n, |i| Self {
+            local: i as PeerId,
+            peers: Vec::new(),
+            outboxes: BTreeMap::new(),
+            inbox: channels[i].1.clone(),
+            announced: false,
+        });
 
         for (a, b) in links {
             let (a_id, b_id) = (a as PeerId, b as PeerId);

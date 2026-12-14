@@ -79,14 +79,14 @@ pub struct AiActive;
 /// Installs the AI runtimes: the `NonSend` map plus its `Send` marker. Call at
 /// game start once the session's AI slots are known.
 pub fn install_ai_runtimes(world: &mut World, runtimes: AiRuntimes) {
-    world.insert_non_send_resource(runtimes);
+    world.insert_non_send(runtimes);
     world.insert_resource(AiActive);
 }
 
 /// Removes the AI runtimes and their marker. Call at game teardown so a stale
 /// brain never leaks into the next session.
 pub fn remove_ai_runtimes(world: &mut World) {
-    world.remove_non_send_resource::<AiRuntimes>();
+    world.remove_non_send::<AiRuntimes>();
     world.remove_resource::<AiActive>();
 }
 
@@ -94,7 +94,7 @@ pub fn remove_ai_runtimes(world: &mut World) {
 /// own host.
 pub fn is_session_host(world: &World) -> bool {
     world
-        .get_non_send_resource::<NetworkSession>()
+        .get_non_send::<NetworkSession>()
         .is_none_or(|net| net.0.is_host_node())
 }
 
@@ -136,8 +136,8 @@ impl Plugin for AiPlugin {
                 .in_set(FixedUpdateSet::Sources)
                 .run_if(
                     session_is_active
-                        .and(session_is_not_paused)
-                        .and(not(resource_exists::<ReplayPlayback>)),
+                        .and_then(session_is_not_paused)
+                        .and_then(not(resource_exists::<ReplayPlayback>)),
                 ),
         );
         app.add_systems(
@@ -147,9 +147,9 @@ impl Plugin for AiPlugin {
                 .after(supply_unmanned_input)
                 .run_if(
                     session_is_active
-                        .and(session_is_not_paused)
-                        .and(not(resource_exists::<ReplayPlayback>))
-                        .and(resource_exists::<AiActive>),
+                        .and_then(session_is_not_paused)
+                        .and_then(not(resource_exists::<ReplayPlayback>))
+                        .and_then(resource_exists::<AiActive>),
                 ),
         );
     }
@@ -198,7 +198,7 @@ pub fn supply_ai_input(world: &mut World) {
 
     // Take the runtimes out of the world so the view can borrow it while the
     // Lua state is called into.
-    let Some(mut runtimes) = world.remove_non_send_resource::<AiRuntimes>() else {
+    let Some(mut runtimes) = world.remove_non_send::<AiRuntimes>() else {
         return;
     };
     for (player, race) in ai_players {
@@ -237,7 +237,7 @@ pub fn supply_ai_input(world: &mut World) {
             commands,
         });
     }
-    world.insert_non_send_resource(runtimes);
+    world.insert_non_send(runtimes);
 }
 
 /// Whether `player`'s brain thinks on `tick`. A pure function of the tick,

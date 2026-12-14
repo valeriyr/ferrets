@@ -426,15 +426,14 @@ fn spread_pick(
         .entity(job)
         .get::<BerthsComponent>()
         .and_then(|seats| seats.seats.get(group))
-        .map(|seats| {
+        .map_or_default(|seats| {
             seats
                 .iter()
                 .enumerate()
                 .filter(|&(point, holder)| point != seat && holder.is_some())
                 .map(|(point, _)| point)
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     // Steps round the loop between two points, the short way.
     let apart = |a: usize, b: usize| {
         let ahead = (b + count - a) % count;

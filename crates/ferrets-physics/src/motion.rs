@@ -151,7 +151,7 @@ pub(crate) fn unit((x, y): (FixedI64, FixedI64)) -> Option<((FixedI64, FixedI64)
     }
     // Scaled up until the larger component has 62 bits, so the root of the
     // squares' sum keeps 61 bits or more; the squares' sum stays within 2¹²⁷.
-    let shift = larger.leading_zeros().saturating_sub(128 - 62);
+    let shift = 62u32.saturating_sub(larger.bit_width());
     let (x, y) = (x << shift, y << shift);
     let length = (x.unsigned_abs().pow(2) + y.unsigned_abs().pow(2)).isqrt();
     let length = i128::try_from(length).expect("a root of a sum up to 2¹²⁷ fits");

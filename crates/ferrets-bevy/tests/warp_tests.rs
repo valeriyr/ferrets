@@ -2,6 +2,8 @@
 
 mod utils;
 
+use std::assert_matches;
+
 use bevy::prelude::*;
 use ferrets_content::{
     area::Area,
@@ -224,8 +226,9 @@ fn builder_sent_to_blade_warping_in_follows_rather_than_builds() {
     // A unit warping in is no site to help raise, though the mason builds
     // its type: the click falls through to following it, walking up first.
     let orders = entity_def::orders(app.world(), mason);
-    assert!(
-        matches!(orders.last(), Some(Order::Follow { target }) if *target == blade_id),
+    assert_matches!(
+        orders.last(),
+        Some(Order::Follow { target }) if *target == blade_id,
         "the mason follows the blade, given {orders:?}"
     );
 }

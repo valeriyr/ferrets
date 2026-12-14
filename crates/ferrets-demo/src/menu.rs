@@ -5,15 +5,15 @@ use bevy::prelude::*;
 use ferrets_bevy::simulation::movement_model::MovementModel;
 
 use crate::{
+    button::{self, Activation, Pushed},
     replay::WatchReplayRequested,
     scenario::ScenarioRequested,
     settings::{Settings, View},
     states::{GameState, LobbyMode},
 };
 
-const NORMAL: Color = Color::srgb(0.20, 0.20, 0.24);
-const HOVERED: Color = Color::srgb(0.30, 0.30, 0.38);
-const PRESSED: Color = Color::srgb(0.35, 0.55, 0.35);
+/// A menu button label's size in pixels.
+const LABEL_SIZE: f32 = 24.0;
 
 /// Root of the menu UI, despawned when the menu closes.
 #[derive(Component)]
@@ -100,19 +100,28 @@ pub fn setup_menu(mut commands: Commands, settings: Res<Settings>) {
             (
                 Text::new("Ferrets demo"),
                 TextFont {
-                    font_size: 48.0,
+                    font_size: FontSize::Px(48.0),
                     ..default()
                 },
                 TextColor(Color::srgb(0.95, 0.95, 0.9)),
             ),
-            menu_button("Local game", MenuButton::Lobby(LobbyMode::Local)),
-            menu_button("Create network game", MenuButton::Lobby(LobbyMode::Host)),
             menu_button(
-                "Connect to network game",
-                MenuButton::Lobby(LobbyMode::Client)
+                MenuButton::Lobby(LobbyMode::Local),
+                button::label("Local game", LABEL_SIZE)
             ),
-            menu_button("Scenario", MenuButton::Scenario),
-            menu_button("Watch replay", MenuButton::WatchReplay),
+            menu_button(
+                MenuButton::Lobby(LobbyMode::Host),
+                button::label("Create network game", LABEL_SIZE)
+            ),
+            menu_button(
+                MenuButton::Lobby(LobbyMode::Client),
+                button::label("Connect to network game", LABEL_SIZE)
+            ),
+            menu_button(MenuButton::Scenario, button::label("Scenario", LABEL_SIZE)),
+            menu_button(
+                MenuButton::WatchReplay,
+                button::label("Watch replay", LABEL_SIZE)
+            ),
             // A gap separates what starts a game from what configures it.
             (Node {
                 height: px(28),
@@ -127,33 +136,20 @@ pub fn setup_menu(mut commands: Commands, settings: Res<Settings>) {
 /// A settings button: cycles its option on click, label naming the current
 /// value.
 fn setting_button(setting: Setting, settings: &Settings) -> impl Bundle {
-    (
+    menu_button(
         MenuButton::Cycle(setting),
-        Button,
-        Node {
-            width: px(380),
-            height: px(56),
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::Center,
-            ..default()
-        },
-        BackgroundColor(NORMAL),
-        children![(
+        (
             setting,
-            Text::new(setting_label(setting, settings)),
-            TextFont {
-                font_size: 24.0,
-                ..default()
-            },
-            TextColor(Color::srgb(0.9, 0.9, 0.95)),
-        )],
+            button::label(setting_label(setting, settings), LABEL_SIZE),
+        ),
     )
 }
 
-fn menu_button(label: &str, button: MenuButton) -> impl Bundle {
+/// A menu button tagged `tag`, its one child `label`.
+fn menu_button(tag: MenuButton, label: impl Bundle) -> impl Bundle {
     (
-        button,
-        Button,
+        tag,
+        button::widget(Activation::Release, button::PLAIN),
         Node {
             width: px(380),
             height: px(56),
@@ -161,55 +157,42 @@ fn menu_button(label: &str, button: MenuButton) -> impl Bundle {
             justify_content: JustifyContent::Center,
             ..default()
         },
-        BackgroundColor(NORMAL),
-        children![(
-            Text::new(label),
-            TextFont {
-                font_size: 24.0,
-                ..default()
-            },
-            TextColor(Color::srgb(0.9, 0.9, 0.95)),
-        )],
+        children![label],
     )
 }
 
-/// Highlights buttons and, on click, records the lobby mode and opens the lobby.
+/// Answers a click on a menu button: opens the lobby in the button's mode,
+/// requests a scenario or a replay, or cycles a setting.
 pub fn menu_buttons(
-    mut buttons: Query<(&Interaction, &MenuButton, &mut BackgroundColor), Changed<Interaction>>,
+    pushed: On<Pushed>,
+    buttons: Query<&MenuButton>,
     mut commands: Commands,
     mut next: ResMut<NextState<GameState>>,
     mut settings: ResMut<Settings>,
     mut labels: Query<(&mut Text, &Setting)>,
 ) {
-    for (interaction, button, mut color) in &mut buttons {
-        match interaction {
-            Interaction::Pressed => {
-                *color = BackgroundColor(PRESSED);
-                match button {
-                    MenuButton::Lobby(mode) => {
-                        commands.insert_resource(*mode);
-                        next.set(GameState::Lobby);
-                    }
-                    // The session is configured and entered by start_scenario, which
-                    // runs in the menu; staying here keeps the menu responsive if the
-                    // scenario fails to load.
-                    MenuButton::Scenario => commands.insert_resource(ScenarioRequested),
-                    // The dialog is opened (and the game entered) by start_watching,
-                    // which runs in the menu; staying here keeps the menu responsive
-                    // if the dialog is canceled.
-                    MenuButton::WatchReplay => commands.insert_resource(WatchReplayRequested),
-                    MenuButton::Cycle(setting) => {
-                        cycle_setting(*setting, &mut settings);
-                        for (mut label, &of) in &mut labels {
-                            if of == *setting {
-                                *label = Text::new(setting_label(of, &settings));
-                            }
-                        }
+    if let Ok(button) = buttons.get(pushed.entity) {
+        match button {
+            MenuButton::Lobby(mode) => {
+                commands.insert_resource(*mode);
+                next.set(GameState::Lobby);
+            }
+            // The session is configured and entered by start_scenario, which
+            // runs in the menu; staying here keeps the menu responsive if the
+            // scenario fails to load.
+            MenuButton::Scenario => commands.insert_resource(ScenarioRequested),
+            // The dialog is opened (and the game entered) by start_watching,
+            // which runs in the menu; staying here keeps the menu responsive
+            // if the dialog is canceled.
+            MenuButton::WatchReplay => commands.insert_resource(WatchReplayRequested),
+            MenuButton::Cycle(setting) => {
+                cycle_setting(*setting, &mut settings);
+                for (mut label, &of) in &mut labels {
+                    if of == *setting {
+                        *label = Text::new(setting_label(of, &settings));
                     }
                 }
             }
-            Interaction::Hovered => *color = BackgroundColor(HOVERED),
-            Interaction::None => *color = BackgroundColor(NORMAL),
         }
     }
 }

@@ -129,8 +129,7 @@ fn leave_bequests(world: &mut World, entity: Entity, passing: Passing, beside: O
     let left: Vec<(String, u32)> = entity_def::of(world, entity)
         .dying
         .as_ref()
-        .map(DyingDef::leaves)
-        .unwrap_or_default()
+        .map_or_default(DyingDef::leaves)
         .iter()
         .filter(|bequest| bequest.left_by(kind))
         .map(|bequest| (bequest.entity_type().to_string(), bequest.count()))

@@ -82,9 +82,9 @@ pub fn recompute_player_stats(world: &mut World) {
 
     let registry = world.resource::<ContentRegistry>();
     let player_buffs = world.resource::<PlayerBuffs>();
-    let derived: Vec<Vec<PlayerModifier>> = (0..player_count)
-        .map(|player| player_buff_player_modifiers(registry, player_buffs, player as PlayerId))
-        .collect();
+    let derived: Vec<Vec<PlayerModifier>> = Vec::from_fn(player_count, |player| {
+        player_buff_player_modifiers(registry, player_buffs, player as PlayerId)
+    });
 
     let mut player_stats = world.resource_mut::<PlayerStats>();
     for (player, grants) in derived.into_iter().enumerate() {

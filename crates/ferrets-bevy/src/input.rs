@@ -59,7 +59,7 @@ pub fn flush_input(
     if frames.has_frame(player, target) {
         return;
     }
-    let commands: Vec<PlayerCommand> = pending.commands.drain(..).collect();
+    let commands = std::mem::take(&mut pending.commands);
     frames.push_frame(PlayerFrame {
         player,
         tick: target,

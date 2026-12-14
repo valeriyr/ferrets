@@ -40,7 +40,9 @@ impl Plugin for ReplayPlugin {
             FixedUpdate,
             playback::supply_replay_input
                 .in_set(FixedUpdateSet::Sources)
-                .run_if(session_is_not_paused.and(resource_exists::<playback::ReplayPlayback>)),
+                .run_if(
+                    session_is_not_paused.and_then(resource_exists::<playback::ReplayPlayback>),
+                ),
         );
         // After the tick has advanced: record the tick just completed (recorder
         // present) and/or verify its checksum against the recording (playback

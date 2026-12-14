@@ -18,11 +18,9 @@ pub struct ControlGroups(Vec<[Vec<SimulationId>; CONTROL_GROUP_COUNT]>);
 impl ControlGroups {
     /// Creates empty control groups for each player.
     pub fn new(player_count: usize) -> Self {
-        Self(
-            (0..player_count)
-                .map(|_| std::array::from_fn(|_| Vec::new()))
-                .collect(),
-        )
+        Self(Vec::from_fn(player_count, |_| {
+            std::array::from_fn(|_| Vec::new())
+        }))
     }
 
     /// Returns the ids saved in `group` for `player`.

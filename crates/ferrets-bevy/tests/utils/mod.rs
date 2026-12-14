@@ -4419,8 +4419,7 @@ pub fn turning_cell_app() -> App {
 pub fn passengers_of(world: &World, holder: Entity) -> Vec<SimulationId> {
     world
         .get::<TransporterComponent>(holder)
-        .map(|transporter| transporter.passengers.iter().copied().collect())
-        .unwrap_or_default()
+        .map_or_default(|transporter| transporter.passengers.iter().copied().collect())
 }
 
 /// Runs until `holder` carries exactly `count` passengers, within `limit` ticks.

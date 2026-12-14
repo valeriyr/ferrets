@@ -1,4 +1,4 @@
-//! The demo's top-level flow, modelled as Bevy states.
+//! The demo's top-level flow, modeled as Bevy states.
 
 use bevy::prelude::*;
 
@@ -19,7 +19,7 @@ pub enum GameState {
 #[derive(Component)]
 pub struct InGameUi;
 
-/// Which flavour of lobby the player entered from the menu.
+/// Which kind of lobby the player entered from the menu.
 #[derive(Resource, Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LobbyMode {
     /// A local game against AI; no networking.

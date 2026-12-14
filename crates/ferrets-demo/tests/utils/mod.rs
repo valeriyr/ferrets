@@ -1,6 +1,19 @@
 #![allow(dead_code)]
 
-use bevy::{app::FixedMain, ecs::system::RunSystemOnce, prelude::*};
+use std::time::Duration;
+
+use bevy::{
+    app::FixedMain,
+    camera::NormalizedRenderTarget,
+    ecs::system::RunSystemOnce,
+    picking::{
+        backend::HitData,
+        events::{Pointer, PointerClick, PointerPress, PointerRelease},
+        pointer::{Location, PointerButton, PointerId},
+    },
+    prelude::*,
+    ui_widgets::ButtonPlugin,
+};
 
 use ferrets_bevy::{
     SimulationPlugin,
@@ -29,7 +42,10 @@ use ferrets_bevy::{
         spawn::{self, Arrival, At},
     },
 };
-use ferrets_demo::{minimap, render, scenario, view};
+use ferrets_demo::{
+    button::{self, Pushed},
+    input, minimap, render, scenario, view,
+};
 use ferrets_demo_content::{
     maps::{self, skirmish},
     ruleset,
@@ -241,6 +257,7 @@ pub fn view_app_as(role: LocalRole) -> App {
     world.init_resource::<render::ObserverPerspective>();
     world.init_resource::<render::Smoothing>();
     world.init_resource::<render::Ghosts>();
+    world.init_resource::<input::Inspected>();
     app
 }
 
@@ -268,6 +285,62 @@ pub fn point_minimap(app: &mut App, diamond: bool) {
 pub fn fixed(text: &str) -> FixedU64 {
     text.parse()
         .unwrap_or_else(|_| panic!("'{text}' is a value"))
+}
+
+/// Presses `pointer_button` over `entity`.
+pub fn press(app: &mut App, entity: Entity, pointer_button: PointerButton) {
+    app.world_mut().trigger(PointerPress {
+        entity,
+        pointer: pointer(),
+        button: pointer_button,
+        hit: hit(),
+        count: 1,
+    });
+    app.world_mut().flush();
+}
+
+/// Lets `pointer_button` up over `entity`: the click, then the release.
+pub fn release(app: &mut App, entity: Entity, pointer_button: PointerButton) {
+    app.world_mut().trigger(PointerClick {
+        entity,
+        pointer: pointer(),
+        button: pointer_button,
+        hit: hit(),
+        duration: Duration::from_millis(100),
+        count: 1,
+    });
+    app.world_mut().flush();
+    app.world_mut().trigger(PointerRelease {
+        entity,
+        pointer: pointer(),
+        button: pointer_button,
+        hit: hit(),
+    });
+    app.world_mut().flush();
+}
+
+/// The pointer's place: the origin of a one-pixel target.
+pub fn location() -> Location {
+    Location {
+        target: NormalizedRenderTarget::None {
+            width: 1,
+            height: 1,
+        },
+        position: Vec2::ZERO,
+    }
+}
+
+/// Adds the widget's pointer observers and the demo's buttons to `app`,
+/// counting every push.
+pub fn count_pushes(app: &mut App) {
+    app.add_plugins((ButtonPlugin, button::plugin));
+    app.init_resource::<PushCount>();
+    app.add_observer(|_: On<Pushed>, mut count: ResMut<PushCount>| count.0 += 1);
+}
+
+/// The pushes counted so far.
+pub fn pushes(app: &App) -> usize {
+    app.world().resource::<PushCount>().0
 }
 
 /// A started game on `data` with two hostile human seats, the local node
@@ -302,3 +375,17 @@ fn two_seat_app(role: LocalRole, data: MapData) -> App {
     }
     app
 }
+
+/// The mouse, at the corner of no render target.
+fn pointer() -> Pointer {
+    Pointer::new(PointerId::Mouse, location())
+}
+
+/// A hit at no depth from no camera.
+fn hit() -> HitData {
+    HitData::new(Entity::PLACEHOLDER, 0.0, None, None)
+}
+
+/// The [`Pushed`] events relayed so far.
+#[derive(Resource, Default)]
+struct PushCount(usize);

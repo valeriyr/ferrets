@@ -91,7 +91,7 @@ fn tearing_down_removes_game_state() {
     );
     assert!(!world.contains_resource::<NetworkActive>());
     assert!(
-        world.get_non_send_resource::<NetworkSession>().is_none(),
+        world.get_non_send::<NetworkSession>().is_none(),
         "network session removed",
     );
 }

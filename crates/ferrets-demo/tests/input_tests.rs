@@ -1,8 +1,13 @@
-//! What the placement ghost judges and snaps to, and what a click asks of a selection.
+//! What the demo does with a pointer on the map.
 
 mod utils;
 
-use bevy::{ecs::system::RunSystemOnce, prelude::*};
+use std::assert_matches;
+
+use bevy::{
+    ecs::system::RunSystemOnce, picking::hover::Hovered, prelude::*, state::app::StatesPlugin,
+    ui::Pressed,
+};
 
 use ferrets_bevy::{
     content::{
@@ -14,8 +19,17 @@ use ferrets_bevy::{
         relation::{Relation, Relations},
         skills::{EntityCastEffect, SkillCaster, SummonArrival},
     },
-    geometry::{cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize},
+    geometry::{
+        cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize, projection::Projection,
+    },
     input::PendingInput,
+    recording::playback,
+    replay::{
+        buffer::SharedBuffer,
+        header::{RecordedGame, ReplayHeader},
+        recorder::Recorder,
+        replay::Replay,
+    },
     simulation::{
         command::{PlayerCommand, SelectMode},
         components::{
@@ -36,7 +50,7 @@ use ferrets_bevy::{
         movement_model::MovementModel,
         resources::PlayerResources,
         selection::Selection,
-        session::GameSession,
+        session::{GameResult, GameSession, Winner, local_role::LocalRole},
         simulation_id::SimulationId,
         visibility::{Sighting, VisibilityGrid},
     },
@@ -44,6 +58,7 @@ use ferrets_bevy::{
 use ferrets_demo::{
     input,
     render::{Holds, MadeOutFootprint, Sighted},
+    states::GameState,
 };
 
 //
@@ -980,16 +995,16 @@ fn right_click_sets_rally_of_rising_mover_and_moves_standing_one() {
     utils::select(&mut app, rising_id, SelectMode::Replace);
     utils::run_ticks(&mut app, utils::APPLY);
     let commands = right_click(&mut app);
-    assert!(matches!(
+    assert_matches!(
         commands.as_slice(),
         [PlayerCommand::SetRallyPoint { entity, target: Some(RallyTarget::Position(_)) }]
             if *entity == rising_id
-    ));
+    );
 
     utils::select(&mut app, standing, SelectMode::Replace);
     utils::run_ticks(&mut app, utils::APPLY);
     let commands = right_click(&mut app);
-    assert!(matches!(commands.as_slice(), [PlayerCommand::Move { .. }]));
+    assert_matches!(commands.as_slice(), [PlayerCommand::Move { .. }]);
 }
 
 //
@@ -1012,10 +1027,10 @@ fn warp_click_goes_to_first_selected_gate_that_may_warp() {
         .set(0, vec![cooling_id, ready_id]);
 
     let commands = click_warp(&mut app, cooling_id);
-    assert!(matches!(
+    assert_matches!(
         commands.as_slice(),
         [PlayerCommand::WarpIn { warper, .. }] if *warper == ready_id
-    ));
+    );
 }
 
 #[test]
@@ -1052,10 +1067,10 @@ fn warp_click_offers_leader_first() {
         .set(0, vec![other, leader]);
 
     let commands = click_warp(&mut app, leader);
-    assert!(matches!(
+    assert_matches!(
         commands.as_slice(),
         [PlayerCommand::WarpIn { warper, .. }] if *warper == leader
-    ));
+    );
 }
 
 #[test]
@@ -1124,10 +1139,86 @@ fn warp_click_skips_rival_gate_in_selection() {
     // Only the player's own gates are offered the warp-in: the cooling leader
     // is given it.
     let commands = click_warp(&mut app, leader);
-    assert!(matches!(
+    assert_matches!(
         commands.as_slice(),
         [PlayerCommand::WarpIn { warper, .. }] if *warper == leader
-    ));
+    );
+}
+
+//
+// ─── Live input and the UI under the pointer ──────────────────────────────────
+//
+
+#[test]
+fn input_is_live_only_in_game_while_local_seat_commands() {
+    for (role, state, watching, live) in [
+        (LocalRole::Player(0), GameState::InGame, false, true),
+        (LocalRole::Observer, GameState::InGame, false, false),
+        (LocalRole::Player(0), GameState::Menu, false, false),
+        (LocalRole::Player(0), GameState::Lobby, false, false),
+        // A replay watched from a seat that played.
+        (LocalRole::Player(0), GameState::InGame, true, false),
+    ] {
+        let mut app = utils::demo_map_app_as(role, MovementModel::Cell);
+        app.add_plugins(StatesPlugin);
+        app.insert_state(state);
+        if watching {
+            playback::install_per_game(app.world_mut(), empty_replay());
+        }
+
+        let judged = app
+            .world_mut()
+            .run_system_once(input::input_live)
+            .expect("the condition runs");
+        assert_eq!(judged, live, "{role:?} in {state:?}, watching {watching}");
+    }
+}
+
+#[test]
+fn input_goes_quiet_once_game_has_result() {
+    let mut app = utils::demo_map_app(MovementModel::Cell);
+    app.add_plugins(StatesPlugin);
+    app.insert_state(GameState::InGame);
+    let judge = |app: &mut App| {
+        [
+            app.world_mut().run_system_once(input::input_live),
+            app.world_mut().run_system_once(input::commands_live),
+        ]
+        .map(|judged| judged.expect("the condition runs"))
+    };
+    assert_eq!(judge(&mut app), [true, true]);
+
+    app.world_mut()
+        .resource_mut::<GameSession>()
+        .finish(GameResult::Victory {
+            winner: Winner::Player(0),
+        });
+
+    // The winner still plays, but commands nothing.
+    assert!(app.world().resource::<GameSession>().local_plays());
+    assert_eq!(judge(&mut app), [false, false]);
+}
+
+#[test]
+fn map_click_is_left_to_hovered_or_held_ui() {
+    for (hovered, held, over_ui) in [
+        (false, false, false),
+        (true, false, true),
+        // The pointer slid off a button still held down.
+        (false, true, true),
+    ] {
+        let mut app = App::new();
+        let mut node = app.world_mut().spawn(Hovered(hovered));
+        if held {
+            node.insert(Pressed);
+        }
+
+        let judged = app
+            .world_mut()
+            .run_system_once(|pointed: input::Pointed| input::pointer_over_ui(&pointed))
+            .expect("the check runs");
+        assert_eq!(judged, over_ui, "hovered {hovered}, held {held}");
+    }
 }
 
 //
@@ -1312,4 +1403,16 @@ fn explore_east_plateau_edge(app: &mut App) {
     utils::create_entity(app.world_mut(), "grunt", utils::cell(52, 26), Some(0))
         .expect("the demo content defines a grunt");
     utils::run_ticks(app, 1);
+}
+
+/// A recording that holds its header and no tick.
+fn empty_replay() -> Replay {
+    let buffer = SharedBuffer::default();
+    let header = ReplayHeader::new(
+        RecordedGame::Scenario("empty".to_string()),
+        MovementModel::Cell,
+        Projection::Isometric,
+    );
+    Recorder::new(buffer.clone(), &header).expect("start recording");
+    Replay::read(buffer.bytes().as_slice()).expect("read replay")
 }

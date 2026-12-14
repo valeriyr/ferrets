@@ -1,6 +1,8 @@
 //! Writing a replay to a stream and reading it back: round-trips, end-of-stream
 //! handling, and the format and version guards.
 
+use std::assert_matches;
+
 use ferrets_geometry::projection::Projection;
 use ferrets_replay::{
     buffer::SharedBuffer,
@@ -164,7 +166,7 @@ fn inputs_at_is_empty_for_unrecorded_or_idle_ticks() {
 fn rejects_stream_without_magic_prelude() {
     let error = Replay::read(b"not a replay at all".as_slice()).expect_err("must reject");
 
-    assert!(matches!(error, ReplayError::BadMagic));
+    assert_matches!(error, ReplayError::BadMagic);
 }
 
 #[test]
@@ -177,11 +179,11 @@ fn rejects_unsupported_format_version() {
 
     let error = Replay::read(bytes.as_slice()).expect_err("must reject");
 
-    assert!(matches!(
+    assert_matches!(
         error,
         ReplayError::UnsupportedVersion { found, expected }
             if found == FORMAT_VERSION + 1 && expected == FORMAT_VERSION
-    ));
+    );
 }
 
 //

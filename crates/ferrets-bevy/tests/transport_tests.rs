@@ -3,6 +3,8 @@
 
 mod utils;
 
+use std::assert_matches;
+
 use bevy::prelude::*;
 
 use ferrets_content::{
@@ -159,7 +161,7 @@ fn riding_trainer_keeps_paid_production_across_ride() {
     // Aboard, the production holds: nothing is trained and nothing refunded.
     utils::run_ticks(&mut app, 20);
     let orders = entity_def::orders(app.world(), drillmaster);
-    assert!(matches!(orders.as_slice(), [Order::Train]));
+    assert_matches!(orders.as_slice(), [Order::Train]);
     assert_eq!(utils::count_of_type(app.world_mut(), "rifleman"), 0);
 
     // Set down, the trainer finishes what it was paid for.
@@ -204,7 +206,7 @@ fn loaded_trainer_keeps_paid_production_across_ride() {
     utils::run_until_aboard(&mut app, wagon, 1, 10);
     assert_eq!(utils::gold(app.world()), 0);
     let orders = entity_def::orders(app.world(), drillmaster);
-    assert!(matches!(orders.as_slice(), [Order::Train]));
+    assert_matches!(orders.as_slice(), [Order::Train]);
     utils::run_ticks(&mut app, 20);
     assert_eq!(utils::count_of_type(app.world_mut(), "rifleman"), 0);
 

@@ -1,7 +1,8 @@
-//! The minimap: one texture holding a pixel per map cell, recomposed each
-//! simulation tick from the terrain, the local team's knowledge of it, live
-//! entity blips, and the camera's viewport outline — and clickable both to look
-//! somewhere and to order the selection there.
+//! The minimap: one texture holding a pixel per map cell, recomposed when the
+//! view, the highlighted blips or the camera change, from the terrain, the
+//! local team's knowledge of it, live entity blips, and the camera's viewport
+//! outline — and clickable both to look somewhere and to order the selection
+//! there.
 //!
 //! The pixel arithmetic and the widget's cell hit-test are pure functions kept
 //! clear of Bevy and simulation types, so they can be exercised on their own;
@@ -12,6 +13,7 @@ use std::f32::consts;
 use bevy::{
     asset::RenderAssetUsages,
     image::ImageSampler,
+    picking::hover::Hovered,
     prelude::*,
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
     ui::{RelativeCursorPosition, Val2, widget::NodeImageMode},
@@ -30,7 +32,7 @@ use ferrets_bevy::{
         fields::FieldGrid,
         map::Map,
         selection::Selection,
-        session::GameSession,
+        session::{GameSession, player_id::PlayerId},
         visibility::{CellVisibility, VisibilityGrid},
     },
 };
@@ -57,7 +59,7 @@ const FRAME_PX: f32 = 192.0;
 const EXPLORED_DIM: f32 = 0.45;
 
 /// A building the local team remembers but cannot currently see, matching the
-/// grey the world view outlines its ghost in.
+/// gray the world view outlines its ghost in.
 const GHOST: [u8; 4] = [140, 140, 158, 255];
 
 /// What a cell reads as before the local team has ever seen it — the void the
@@ -101,7 +103,8 @@ const VIEWPORT: [u8; 4] = [235, 235, 235, 255];
 /// A blip whose entity was hurt a moment ago.
 const HURT: [u8; 4] = [255, 60, 50, 255];
 
-/// A blip belonging to the current selection.
+/// A blip belonging to the commanding seat's selection, or to what a watching
+/// seat inspects.
 const SELECTED: [u8; 4] = [255, 255, 255, 255];
 
 /// Ticks a blip keeps answering for a hit — seven seconds at the nominal
@@ -331,11 +334,11 @@ pub struct Minimap {
     base: Canvas,
     /// The buffer a refresh composes into before it reaches the texture.
     canvas: Canvas,
-    /// The tick the texture was last composed for.
-    composed: Option<u32>,
+    /// What the texture was last composed from.
+    composed: Option<Composed>,
     /// The viewport outline the texture was last composed with. The camera
     /// moves between ticks — panning a paused game is the whole point of the
-    /// drag — so the tick alone does not say whether the picture is current.
+    /// drag — so the stamp alone does not say whether the picture is current.
     viewport: Option<[IVec2; 4]>,
 }
 
@@ -349,6 +352,24 @@ impl Minimap {
     fn cells(&self) -> (u32, u32) {
         (self.canvas.width(), self.canvas.height())
     }
+}
+
+/// What a minimap picture is composed from besides the camera.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Composed {
+    /// The view the picture shows.
+    view: render::ViewKey,
+    /// The blips the picture highlights.
+    marks: Marks,
+}
+
+/// Which blips a minimap picture highlights.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Marks {
+    /// The selection of the commanding local player.
+    Selection(PlayerId),
+    /// What a seat that does not command inspects.
+    Inspected,
 }
 
 /// Marks the widget drawing the minimap texture.
@@ -441,12 +462,12 @@ pub fn spawn_minimap(
                     image_mode: NodeImageMode::Stretch,
                     ..default()
                 },
-                // Interaction is what keeps a click on the minimap from also
+                // The hover state is what keeps a click on the minimap from also
                 // reaching the map beneath it, and the relative position is
                 // what says which cell was clicked. Both are read through the
                 // node's own transform, so a turned picture is hit-tested as
                 // the diamond it looks like rather than as its bounding box.
-                Interaction::default(),
+                Hovered::default(),
                 RelativeCursorPosition::default(),
                 Node {
                     width: Val::Percent(100.0),
@@ -465,9 +486,8 @@ pub fn spawn_minimap(
     });
 }
 
-/// Drops the minimap's texture and state when the game ends; the widget itself
-/// goes with the rest of the in-game overlay.
-pub fn teardown_minimap(mut commands: Commands) {
+/// Drops the minimap's texture and state.
+pub fn reset_per_game(mut commands: Commands) {
     commands.remove_resource::<Minimap>();
 }
 
@@ -534,6 +554,7 @@ pub fn refresh_minimap(
     registry: Res<ContentRegistry>,
     map: Res<Map>,
     selection: Res<Selection>,
+    inspected: Res<input::Inspected>,
     fog: Res<VisibilityGrid>,
     fields: Res<FieldGrid>,
     watch: Res<render::ObserverPerspective>,
@@ -564,18 +585,31 @@ pub fn refresh_minimap(
         }
         _ => None,
     };
+    // A commanding seat marks its selection; a seat that does not command
+    // marks what it inspects.
+    let marks = match session.local_player() {
+        Some(local) if input::seat_commands(&session) => Marks::Selection(local),
+        Some(_) | None => Marks::Inspected,
+    };
+    let composed = Composed {
+        view: render::ViewKey::of(&session, &watch, *reveal),
+        marks,
+    };
     // Entities only move on ticks, so composing more often than that would
-    // redraw and re-upload the same picture. The fog reveal is a view toggle
-    // between ticks, so it forces a compose of its own, as does a camera that
-    // has moved since the last one.
-    if minimap.composed == Some(tick) && !reveal.is_changed() && minimap.viewport == viewport {
+    // redraw and re-upload the same picture. A game decided between ticks, a
+    // change of view and the inspected picks all change between ticks, so
+    // each forces a compose of its own, as does a camera that has moved since
+    // the last one.
+    if minimap.composed == Some(composed) && !inspected.is_changed() && minimap.viewport == viewport
+    {
         return;
     }
-    minimap.composed = Some(tick);
+    minimap.composed = Some(composed);
     minimap.viewport = viewport;
 
     let (width, height) = minimap.cells();
     let local = session.local_player();
+    let viewed = render::viewed_player(&session, &watch);
 
     let Minimap { base, canvas, .. } = &mut *minimap;
     canvas.restore(base);
@@ -585,7 +619,6 @@ pub fn refresh_minimap(
     // it is the viewed player's own; true sight and the veil where they are
     // the viewed side's, allies included; all of them to an observer watching
     // the whole map.
-    let viewed = render::viewed_player(&session, &watch);
     if let Some(creep) = registry.field("creep") {
         for (cell, mask) in fields.cells(creep) {
             if !mask.is_empty() {
@@ -660,7 +693,10 @@ pub fn refresh_minimap(
 
     // Live blips, painted in ascending significance so nothing that matters is
     // buried: strangers first, then the local team, then what is selected.
-    let selected = local.map_or(&[][..], |local| selection.get(local));
+    let selected = match marks {
+        Marks::Selection(local) => selection.get(local),
+        Marks::Inspected => &inspected.0[..],
+    };
     let mut blips: Vec<_> = entities
         .iter()
         .filter_map(|(info, location, owner, last_hit, sighted)| {
@@ -712,7 +748,7 @@ pub fn refresh_minimap(
         canvas.outline(corners, VIEWPORT);
     }
 
-    if let Some(image) = images.get_mut(&minimap.image)
+    if let Some(mut image) = images.get_mut(&minimap.image)
         && let Some(data) = image.data.as_mut()
     {
         data.copy_from_slice(minimap.canvas.bytes());

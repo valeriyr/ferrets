@@ -6,6 +6,8 @@
 
 mod utils;
 
+use std::assert_matches;
+
 use bevy::prelude::*;
 
 use ferrets_bevy::{ai, map};
@@ -2163,11 +2165,9 @@ fn change_under_way_lands_while_queued_change_is_swept() {
 
     utils::deplete(&mut app, pylon);
     utils::run_ticks(&mut app, 1);
-    assert!(
-        matches!(
-            entity_def::orders(app.world(), gateway).as_slice(),
-            [Order::Morph { .. }]
-        ),
+    assert_matches!(
+        entity_def::orders(app.world(), gateway).as_slice(),
+        [Order::Morph { .. }],
         "the queued change is swept and leaves the one under way alone"
     );
 
@@ -2284,11 +2284,9 @@ fn build_under_way_completes_while_queued_build_is_swept() {
 
     utils::deplete(&mut app, pylon);
     utils::run_ticks(&mut app, 1);
-    assert!(
-        matches!(
-            entity_def::orders(app.world(), probe).as_slice(),
-            [Order::Build { .. }]
-        ),
+    assert_matches!(
+        entity_def::orders(app.world(), probe).as_slice(),
+        [Order::Build { .. }],
         "the queued build, with nothing raised, is swept; the one under way stays"
     );
 

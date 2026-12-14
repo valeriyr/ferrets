@@ -4,6 +4,8 @@
 
 mod utils;
 
+use std::assert_matches;
+
 use ferrets_content::{
     annex::{AloneConduct, AnnexClaim, AnnexLife, AnnexWork},
     build::BuilderAttendance,
@@ -196,9 +198,8 @@ fn unknown_research_name_is_command_error() {
 
     let error = runtime.think(&empty_view()).expect_err("must fail");
 
-    assert!(
-        matches!(&error, ScriptError::CommandError(m) if m.contains("unknown research 'alchemy'")),
-        "got {error:?}"
+    assert_matches!(
+        &error, ScriptError::CommandError(m) if m.contains("unknown research 'alchemy'")
     );
 }
 
@@ -259,9 +260,8 @@ fn unknown_skill_name_is_command_error() {
 
     let error = runtime.think(&empty_view()).expect_err("must fail");
 
-    assert!(
-        matches!(&error, ScriptError::CommandError(m) if m.contains("unknown skill 'meteor'")),
-        "got {error:?}"
+    assert_matches!(
+        &error, ScriptError::CommandError(m) if m.contains("unknown skill 'meteor'")
     );
 }
 
@@ -277,9 +277,8 @@ fn use_skill_without_caster_is_command_error() {
 
     let error = runtime.think(&empty_view()).expect_err("must fail");
 
-    assert!(
-        matches!(&error, ScriptError::CommandError(m) if m.contains("field 'caster': missing")),
-        "got {error:?}"
+    assert_matches!(
+        &error, ScriptError::CommandError(m) if m.contains("field 'caster': missing")
     );
 }
 
@@ -500,9 +499,8 @@ fn reports_missing_define_ai_as_ai_error() {
         panic!("must reject");
     };
 
-    assert!(
-        matches!(&error, ScriptError::AiError(m) if m == "script must call define_ai"),
-        "got {error:?}"
+    assert_matches!(
+        &error, ScriptError::AiError(m) if m == "script must call define_ai"
     );
 }
 
@@ -517,9 +515,8 @@ fn reports_second_define_ai_as_ai_error() {
         panic!("must reject");
     };
 
-    assert!(
-        matches!(&error, ScriptError::AiError(m) if m == "define_ai must be called exactly once"),
-        "got {error:?}"
+    assert_matches!(
+        &error, ScriptError::AiError(m) if m == "define_ai must be called exactly once"
     );
 }
 
@@ -551,9 +548,8 @@ fn requires_explicit_vision_and_reads_declaration() {
     let Err(error) = load_ai(missing, &empty_content()) else {
         panic!("must reject a definition with no vision");
     };
-    assert!(
-        matches!(&error, ScriptError::AiError(m) if m.contains("must declare 'vision'")),
-        "got {error:?}"
+    assert_matches!(
+        &error, ScriptError::AiError(m) if m.contains("must declare 'vision'")
     );
     assert_eq!(
         load_ai(filtered, &empty_content())
@@ -586,9 +582,8 @@ fn requires_explicit_detection_and_reads_declaration() {
     let Err(error) = load_ai(missing, &empty_content()) else {
         panic!("must reject a definition with no detection");
     };
-    assert!(
-        matches!(&error, ScriptError::AiError(m) if m.contains("must declare 'detection'")),
-        "got {error:?}"
+    assert_matches!(
+        &error, ScriptError::AiError(m) if m.contains("must declare 'detection'")
     );
     assert_eq!(
         load_ai(detectors, &empty_content())
@@ -614,9 +609,8 @@ fn reports_invalid_detection_as_ai_error() {
         panic!("must reject");
     };
 
-    assert!(
-        matches!(&error, ScriptError::AiError(m) if m.contains("'detection' must be 'detectors' or 'everywhere'")),
-        "got {error:?}"
+    assert_matches!(
+        &error, ScriptError::AiError(m) if m.contains("'detection' must be 'detectors' or 'everywhere'")
     );
 }
 
@@ -630,9 +624,8 @@ fn reports_invalid_vision_as_ai_error() {
         panic!("must reject");
     };
 
-    assert!(
-        matches!(&error, ScriptError::AiError(m) if m.contains("'vision' must be 'filtered' or 'omniscient'")),
-        "got {error:?}"
+    assert_matches!(
+        &error, ScriptError::AiError(m) if m.contains("'vision' must be 'filtered' or 'omniscient'")
     );
 }
 
@@ -646,9 +639,8 @@ fn reports_invalid_period_as_ai_error() {
         panic!("must reject");
     };
 
-    assert!(
-        matches!(&error, ScriptError::AiError(m) if m.contains("'period' must be a positive integer")),
-        "got {error:?}"
+    assert_matches!(
+        &error, ScriptError::AiError(m) if m.contains("'period' must be a positive integer")
     );
 }
 
@@ -662,9 +654,8 @@ fn reports_non_function_think_as_ai_error() {
         panic!("must reject");
     };
 
-    assert!(
-        matches!(&error, ScriptError::AiError(m) if m.contains("'think' must be a function")),
-        "got {error:?}"
+    assert_matches!(
+        &error, ScriptError::AiError(m) if m.contains("'think' must be a function")
     );
 }
 
@@ -688,9 +679,8 @@ fn exposes_name_and_period() {
 fn reports_unknown_kind_as_command_error() {
     let error = think_error(r#"return { { kind = "dance" } }"#);
 
-    assert!(
-        matches!(&error, ScriptError::CommandError(m) if m == "element 1: unknown kind 'dance'"),
-        "got {error:?}"
+    assert_matches!(
+        &error, ScriptError::CommandError(m) if m == "element 1: unknown kind 'dance'"
     );
 }
 
@@ -698,9 +688,8 @@ fn reports_unknown_kind_as_command_error() {
 fn reports_missing_field_as_command_error() {
     let error = think_error(r#"return { { kind = "train", trainer = 3 } }"#);
 
-    assert!(
-        matches!(&error, ScriptError::CommandError(m) if m.contains("field 'type_name'")),
-        "got {error:?}"
+    assert_matches!(
+        &error, ScriptError::CommandError(m) if m.contains("field 'type_name'")
     );
 }
 
@@ -708,9 +697,8 @@ fn reports_missing_field_as_command_error() {
 fn reports_fractional_number_as_command_error() {
     let error = think_error(r#"return { { kind = "move", x = 1.5, y = 0 } }"#);
 
-    assert!(
-        matches!(&error, ScriptError::CommandError(m) if m.contains("1.5 is not a whole number")),
-        "got {error:?}"
+    assert_matches!(
+        &error, ScriptError::CommandError(m) if m.contains("1.5 is not a whole number")
     );
 }
 
@@ -718,9 +706,8 @@ fn reports_fractional_number_as_command_error() {
 fn reports_unknown_stance_as_command_error() {
     let error = think_error(r#"return { { kind = "stance", stance = "berserk" } }"#);
 
-    assert!(
-        matches!(&error, ScriptError::CommandError(m) if m == "element 1: field 'stance': unknown stance 'berserk'"),
-        "got {error:?}"
+    assert_matches!(
+        &error, ScriptError::CommandError(m) if m == "element 1: field 'stance': unknown stance 'berserk'"
     );
 }
 
@@ -729,9 +716,8 @@ fn reports_rally_with_target_and_cell_as_command_error() {
     let error =
         think_error(r#"return { { kind = "rally", entity = 1, target = 2, x = 3, y = 4 } }"#);
 
-    assert!(
-        matches!(&error, ScriptError::CommandError(m) if m == "element 1: rally takes either a target or a cell, not both"),
-        "got {error:?}"
+    assert_matches!(
+        &error, ScriptError::CommandError(m) if m == "element 1: rally takes either a target or a cell, not both"
     );
 }
 
@@ -739,9 +725,8 @@ fn reports_rally_with_target_and_cell_as_command_error() {
 fn reports_rally_with_half_cell_as_command_error() {
     let error = think_error(r#"return { { kind = "rally", entity = 1, x = 3 } }"#);
 
-    assert!(
-        matches!(&error, ScriptError::CommandError(m) if m == "element 1: rally cell needs both x and y"),
-        "got {error:?}"
+    assert_matches!(
+        &error, ScriptError::CommandError(m) if m == "element 1: rally cell needs both x and y"
     );
 }
 
@@ -757,9 +742,8 @@ fn malformed_element_fails_whole_batch() {
 
     let error = runtime.think(&empty_view()).expect_err("must reject");
 
-    assert!(
-        matches!(&error, ScriptError::CommandError(m) if m == "element 2: unknown kind 'nope'"),
-        "got {error:?}"
+    assert_matches!(
+        &error, ScriptError::CommandError(m) if m == "element 2: unknown kind 'nope'"
     );
 }
 
@@ -767,9 +751,8 @@ fn malformed_element_fails_whole_batch() {
 fn returning_non_table_is_command_error() {
     let error = think_error("return 42");
 
-    assert!(
-        matches!(&error, ScriptError::CommandError(m) if m.contains("think must return a command array or nil")),
-        "got {error:?}"
+    assert_matches!(
+        &error, ScriptError::CommandError(m) if m.contains("think must return a command array or nil")
     );
 }
 
@@ -790,9 +773,8 @@ fn think_error_surfaces_and_runtime_stays_usable() {
     let error = runtime.think(&view_at_tick(1)).expect_err("must fail");
     let recovered = runtime.think(&view_at_tick(2));
 
-    assert!(
-        matches!(&error, ScriptError::EngineError(m) if m.contains("boom")),
-        "got {error:?}"
+    assert_matches!(
+        &error, ScriptError::EngineError(m) if m.contains("boom")
     );
     assert!(recovered.is_ok(), "got {recovered:?}");
 }
@@ -1039,7 +1021,7 @@ fn load_ai(source: &str, content: &ContentView) -> ferrets_script::Result<Box<dy
 
 /// A loadable one-brain script wrapping `think` (a Lua `function(state, view) …
 /// end` literal) with a fixed name, period, and filtered vision, so a test
-/// states only the behaviour it exercises. Tests that pin a specific period,
+/// states only the behavior it exercises. Tests that pin a specific period,
 /// name, or vision spell out their own `define_ai`.
 fn ai_script(think: &str) -> String {
     format!(

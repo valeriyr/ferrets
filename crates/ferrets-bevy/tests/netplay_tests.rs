@@ -3,6 +3,8 @@
 
 mod utils;
 
+use std::assert_matches;
+
 use bevy::prelude::*;
 
 use ferrets_bevy::{
@@ -332,7 +334,7 @@ fn frame_for_player_without_slot_is_ignored() {
     // A tick still ahead of both nodes, so the frame would be recorded rather
     // than dismissed as late.
     peer.world_mut()
-        .get_non_send_resource_mut::<NetworkSession>()
+        .get_non_send_mut::<NetworkSession>()
         .expect("network session")
         .0
         .broadcast_frames(vec![PlayerFrame::idle(200, 8)])
@@ -432,7 +434,7 @@ fn any_player_can_resume_pause_under_peer_authority() {
 fn duplicate_pause_at_on_frozen_tick_is_not_re_learned() {
     // A mesh floods what it learns, so a duplicate of an applied change keeps
     // arriving. While paused the tick is frozen, so the entry that was applied
-    // is still the current one: it must be recognised as already applied, not
+    // is still the current one: it must be recognized as already applied, not
     // re-learned and re-forwarded on every step for the whole pause.
     let (a, b) = LoopbackTransport::pair();
     let roster = Roster::new((0..2).collect());
@@ -803,11 +805,9 @@ fn diverging_one_peer_trips_desync() {
     // Run past the next checksum interval plus delivery latency.
     step_both(&mut host, &mut peer, 20);
 
-    assert!(
-        matches!(
-            host.world().resource::<GameSession>().result(),
-            Some(GameResult::Desynchronization { .. })
-        ),
+    assert_matches!(
+        host.world().resource::<GameSession>().result(),
+        Some(GameResult::Desynchronization { .. }),
         "the host should detect the divergence",
     );
 }
@@ -2179,7 +2179,7 @@ fn align_ticks(a: &mut App, b: &mut App) {
 
 fn send_control(app: &mut App, message: ControlMessage) {
     app.world_mut()
-        .get_non_send_resource_mut::<NetworkSession>()
+        .get_non_send_mut::<NetworkSession>()
         .expect("network session")
         .0
         .send_control(&message)

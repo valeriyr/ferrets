@@ -1,5 +1,7 @@
 //! The in-process loopback transport: byte exchange between a connected pair.
 
+use std::assert_matches;
+
 use ferrets_network::transport::{NetworkTransport, TransportEvent, loopback::LoopbackTransport};
 
 //
@@ -16,7 +18,7 @@ fn pair_exchanges_bytes_with_peer_ids() {
 
     let events = b.poll();
     // First poll announces the peer, then delivers the message.
-    assert!(matches!(events[0], TransportEvent::PeerConnected(0)));
+    assert_matches!(events[0], TransportEvent::PeerConnected(0));
     match &events[1] {
         TransportEvent::Message { from, bytes } => {
             assert_eq!(*from, 0);

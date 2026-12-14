@@ -93,7 +93,7 @@ pub fn setup_debug(mut commands: Commands) {
         DebugText,
         Text::new(""),
         TextFont {
-            font_size: 14.0,
+            font_size: FontSize::Px(14.0),
             ..default()
         },
         TextColor(Color::srgb(0.6, 0.9, 1.0)),
@@ -115,7 +115,7 @@ pub fn toggle_debug(
     mut debug: ResMut<DebugState>,
 ) {
     if keys.just_pressed(KeyCode::F1) {
-        debug.grid = !debug.grid;
+        debug.grid.toggle();
     }
     if keys.just_pressed(KeyCode::F3) {
         // Registered layers in name order, so the cycle is stable across runs.

@@ -137,11 +137,7 @@ pub fn process(entity: Entity, _order: &Order, world: &mut World) -> Processing 
     // The last body this tick that nothing it may stand on took: it waits
     // inside, and the bodies after it go first.
     let mut waiting = None;
-    loop {
-        let Some(passenger_id) = next_out(world, entity, waiting) else {
-            break;
-        };
-
+    while let Some(passenger_id) = next_out(world, entity, waiting) {
         let Some(passenger) = world.resource::<EntityIndex>().alive(passenger_id) else {
             // A passenger that died aboard left a stale entry; drop it and move on.
             drop_stale(world, entity, passenger_id);

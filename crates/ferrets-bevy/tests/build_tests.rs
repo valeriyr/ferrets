@@ -3,6 +3,8 @@
 
 mod utils;
 
+use std::assert_matches;
+
 use bevy::prelude::*;
 
 use ferrets_bevy::map;
@@ -1861,18 +1863,18 @@ fn consumed_builder_changing_owner_with_its_site_keeps_only_its_build() {
         },
     );
     utils::run_ticks(&mut app, 12);
-    assert!(matches!(
+    assert_matches!(
         entity_def::orders(app.world(), larva).as_slice(),
         [Order::Build { .. }, Order::Move { .. }]
-    ));
+    );
     let site = depot(app.world_mut());
     let site_id = entity_def::simulation_id(app.world(), site);
 
     owner_change::hand_over(app.world_mut(), site, 1, larva_id, Lean::Nothing);
-    assert!(matches!(
+    assert_matches!(
         entity_def::orders(app.world(), larva).as_slice(),
         [Order::Build { .. }]
-    ));
+    );
 
     // Player 1's cancel, carried on this tick's frame: three ticks see the
     // site gone and the larva set down, the fewest that do.
@@ -2053,10 +2055,10 @@ fn builder_that_leaves_sites_to_themselves_takes_up_halted_one_on_its_own_terms(
     // order is done the moment it has taken the site up.
     order_depot(&mut app, architect_id);
     utils::run_ticks(&mut app, utils::APPLY);
-    assert!(matches!(
+    assert_matches!(
         rising_attendance(app.world_mut()),
         Some(RiseAttendance::Unattended { .. })
-    ));
+    );
     assert!(utils::order_queue_is_empty(app.world_mut(), architect));
     assert_eq!(utils::gold(app.world_mut()), 30, "nobody paid twice");
 

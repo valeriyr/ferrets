@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use bevy::prelude::*;
+use bevy::{picking::hover::Hovered, prelude::*, ui::Pressed};
 
 use ferrets_bevy::{
     content::{
@@ -20,6 +20,7 @@ use ferrets_bevy::{
     },
     input::PendingInput,
     nav_grid::layer_mask::LayerMask,
+    netplay::NetworkActive,
     recording::playback::ReplayPlayback,
     scenario::ScenarioObjectives,
     simulation::{
@@ -69,28 +70,13 @@ use ferrets_bevy::{
 };
 
 use crate::{
+    button::{self, Activation, ButtonLabel, Pushed, Tint},
     input::{self, AimVerdict, InputMode, Inspected, Leading, TargetedOrder},
     render::{self, Sighted},
     states::{GameState, InGameUi},
     time::{self, SpeedStep},
 };
 
-/// A raised card button at rest.
-pub const BUTTON_NORMAL: Color = Color::srgb(0.20, 0.20, 0.24);
-const BUTTON_HOVERED: Color = Color::srgb(0.30, 0.30, 0.38);
-// Build buttons get a cooler tint so they stay distinct from train buttons on an
-// entity that can do both.
-const BUILD_NORMAL: Color = Color::srgb(0.16, 0.22, 0.30);
-const BUILD_HOVERED: Color = Color::srgb(0.24, 0.32, 0.44);
-// Skill buttons get a warm violet tint so abilities read apart from train/build.
-const SKILL_NORMAL: Color = Color::srgb(0.26, 0.18, 0.30);
-const SKILL_HOVERED: Color = Color::srgb(0.38, 0.26, 0.44);
-// Research buttons get a teal tint so upgrades read apart from everything else.
-const RESEARCH_NORMAL: Color = Color::srgb(0.14, 0.28, 0.26);
-const RESEARCH_HOVERED: Color = Color::srgb(0.20, 0.40, 0.38);
-/// A card button whose action the executor would refuse right now:
-/// requirements unmet, the research done or under way, nothing to call off.
-pub const CARD_DISABLED: Color = Color::srgb(0.12, 0.12, 0.13);
 // The supply readout turns red the moment there is no headroom left.
 const SUPPLY_NORMAL: Color = Color::srgb(0.85, 0.9, 0.85);
 const SUPPLY_BLOCKED: Color = Color::srgb(1.0, 0.35, 0.3);
@@ -133,120 +119,67 @@ pub struct ReplayNote;
 #[derive(Component)]
 pub struct LeaveButton;
 
-/// The command-card container; train buttons for the leading producer are its children.
+/// The command-card container; its children are the leading entity's card buttons.
 #[derive(Component)]
 pub struct CommandCard;
 
 /// The line above the command card that says what the hovered button costs,
-/// or, for a grayed one, why it is grayed and what would light it.
+/// or, for a refused one, why it is refused and what would allow it.
 #[derive(Component)]
 pub struct CardHint;
 
-/// A command-card button that trains an entity type on the leading producer.
+/// The holder of the player-cast buttons.
 #[derive(Component)]
-pub struct TrainButton {
-    /// The entity type this button trains.
-    type_name: String,
+pub struct PlayerSkillBar;
+
+/// A command-card button: what a click on it does.
+#[derive(Component, Clone, Debug, PartialEq)]
+pub enum CardButton {
+    /// Trains a unit of the type on the leading producer.
+    Train(String),
+    /// Arms placing a unit of the type the leading warper, or another selected
+    /// warper of its type, warps in.
+    Warp(String),
+    /// Starts placing a building of the type with the leading builder.
+    Build(String),
+    /// Starts the research on the leading researcher.
+    Research(ResearchId),
+    /// Casts the skill from the selection.
+    Skill(SkillId),
+    /// Casts the skill as the player.
+    PlayerSkill(SkillId),
+    /// Changes the selection into the type.
+    Morph(String),
+    /// Tears down the leading entity while it rises: a founded site, or a unit
+    /// warping in.
+    CancelBuild,
+    /// Calls off the change of form the leading entity is under.
+    CancelMorph,
+    /// Drops the unit the leading trainer is producing.
+    CancelTrain,
+    /// Calls off the topic the leading researcher works.
+    CancelResearch,
+    /// Replaces the selection with every living broodling the local player
+    /// has.
+    SelectBrood,
+    /// Arms the click naming the unit the leading holder takes in.
+    Load,
+    /// Lets the leading holder's passengers out where it stands.
+    Unload,
+    /// Arms the click naming where the leading holder lets its passengers
+    /// out.
+    UnloadTo,
 }
-
-/// A command-card button that arms placing a unit the leading warper, or
-/// another selected warper of its type, warps in.
-#[derive(Component)]
-pub struct WarpButton {
-    /// The entity type this button warps in.
-    type_name: String,
-}
-
-/// A command-card button that starts placing a building with the leading builder.
-#[derive(Component)]
-pub struct BuildButton {
-    /// The building type this button starts placing.
-    type_name: String,
-}
-
-/// A command-card button that starts a research on the leading researcher.
-#[derive(Component)]
-pub struct ResearchButton {
-    /// The research this button starts.
-    research: ResearchId,
-}
-
-/// A command-card button that starts one of the selection's declared
-/// transitions.
-#[derive(Component)]
-pub struct MorphButton {
-    /// The type the button changes into.
-    type_name: String,
-}
-
-/// A command-card button that tears down the leading entity while it rises: a
-/// founded site, or a unit warping in.
-#[derive(Component)]
-pub struct CancelBuildButton;
-
-/// A command-card button that calls off the change of form the leading entity
-/// is under.
-#[derive(Component)]
-pub struct CancelMorphButton;
-
-/// A command-card button that drops the unit the leading trainer is producing.
-#[derive(Component)]
-pub struct CancelTrainButton;
-
-/// A command-card button that calls off the topic the leading researcher works.
-#[derive(Component)]
-pub struct CancelResearchButton;
-
-/// Replaces the selection with every living broodling the local player has.
-#[derive(Component)]
-pub struct SelectBroodButton;
-
-/// A command-card button that casts a skill on the selection.
-#[derive(Component)]
-pub struct PlayerSkillButton {
-    /// The player-cast skill this button casts.
-    skill: SkillId,
-}
-
-/// A command-card button that casts a skill on the selection.
-#[derive(Component)]
-pub struct SkillButton {
-    /// The skill this button casts.
-    skill: SkillId,
-}
-
-/// Whether a gated command-card button acts on a click, as the last
-/// availability pass judged it.
-#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CardGate {
-    /// Lit: a click issues what the button does.
-    Open,
-    /// Grayed: a click does nothing.
-    Shut,
-}
-
-/// A command-card button that lets out the leading holder's passengers.
-#[derive(Component)]
-pub struct UnloadButton {
-    /// `false` unloads in place; `true` arms a click that names the
-    /// destination.
-    at_point: bool,
-}
-
-/// A command-card button that arms a click naming the unit the leading
-/// holder takes in.
-#[derive(Component)]
-pub struct LoadButton;
 
 /// The control-group roster container; a chip per non-empty group is a child.
 #[derive(Component)]
 pub struct GroupRoster;
 
-/// A roster chip that recalls a control group when clicked.
+/// A roster chip that recalls a control group when pushed.
 #[derive(Component)]
 pub struct GroupButton {
     /// The control group this chip recalls.
-    group: u8,
+    pub group: u8,
 }
 
 /// Spawns the HUD text nodes.
@@ -258,6 +191,7 @@ pub fn setup_hud(mut commands: Commands, registry: Res<ContentRegistry>) {
         commands
             .spawn((
                 InGameUi,
+                PlayerSkillBar,
                 Node {
                     position_type: PositionType::Absolute,
                     bottom: Val::Px(140.0),
@@ -267,8 +201,8 @@ pub fn setup_hud(mut commands: Commands, registry: Res<ContentRegistry>) {
             ))
             .with_children(|parent| {
                 parent.spawn((
-                    PlayerSkillButton { skill: war_drums },
-                    card_button(&pretty_name("war_drums"), SKILL_NORMAL),
+                    CardButton::PlayerSkill(war_drums),
+                    card_button(&pretty_name("war_drums"), button::SKILL),
                 ));
             });
     }
@@ -278,7 +212,7 @@ pub fn setup_hud(mut commands: Commands, registry: Res<ContentRegistry>) {
         ResourceText,
         Text::new("Gold: 0   Wood: 0"),
         TextFont {
-            font_size: 22.0,
+            font_size: FontSize::Px(22.0),
             ..default()
         },
         TextColor(Color::srgb(1.0, 0.95, 0.6)),
@@ -294,7 +228,7 @@ pub fn setup_hud(mut commands: Commands, registry: Res<ContentRegistry>) {
         SupplyText,
         Text::new("Supply: 0/0"),
         TextFont {
-            font_size: 18.0,
+            font_size: FontSize::Px(18.0),
             ..default()
         },
         TextColor(SUPPLY_NORMAL),
@@ -310,7 +244,7 @@ pub fn setup_hud(mut commands: Commands, registry: Res<ContentRegistry>) {
         HelpText,
         Text::new(""),
         TextFont {
-            font_size: 15.0,
+            font_size: FontSize::Px(15.0),
             ..default()
         },
         TextColor(Color::srgb(0.85, 0.9, 0.85)),
@@ -329,13 +263,13 @@ pub fn setup_hud(mut commands: Commands, registry: Res<ContentRegistry>) {
         SelectionText,
         Text::new(""),
         TextFont {
-            font_size: 18.0,
+            font_size: FontSize::Px(18.0),
             ..default()
         },
         TextColor(Color::srgb(0.9, 0.95, 1.0)),
         // Each line set against the right edge, so a line that changes length
         // moves nothing else.
-        TextLayout::new_with_justify(Justify::Right),
+        TextLayout::justify(Justify::Right),
         Node {
             position_type: PositionType::Absolute,
             top: Val::Px(8.0),
@@ -351,7 +285,7 @@ pub fn setup_hud(mut commands: Commands, registry: Res<ContentRegistry>) {
         ObjectivesText,
         Text::new(""),
         TextFont {
-            font_size: 17.0,
+            font_size: FontSize::Px(17.0),
             ..default()
         },
         TextColor(Color::srgb(0.9, 0.95, 0.85)),
@@ -376,7 +310,7 @@ pub fn setup_hud(mut commands: Commands, registry: Res<ContentRegistry>) {
             GameOverText,
             Text::new(""),
             TextFont {
-                font_size: 64.0,
+                font_size: FontSize::Px(64.0),
                 ..default()
             },
             TextColor(Color::srgb(1.0, 0.95, 0.7)),
@@ -396,7 +330,7 @@ pub fn setup_hud(mut commands: Commands, registry: Res<ContentRegistry>) {
             FinalStatsText,
             Text::new(""),
             TextFont {
-                font_size: 15.0,
+                font_size: FontSize::Px(15.0),
                 ..default()
             },
             TextColor(Color::srgb(0.85, 0.88, 0.9)),
@@ -420,7 +354,7 @@ pub fn setup_hud(mut commands: Commands, registry: Res<ContentRegistry>) {
             SpectatorText,
             Text::new(""),
             TextFont {
-                font_size: 22.0,
+                font_size: FontSize::Px(22.0),
                 ..default()
             },
             TextColor(Color::srgb(0.95, 0.85, 0.6)),
@@ -433,7 +367,7 @@ pub fn setup_hud(mut commands: Commands, registry: Res<ContentRegistry>) {
         RosterText,
         Text::new(""),
         TextFont {
-            font_size: 15.0,
+            font_size: FontSize::Px(15.0),
             ..default()
         },
         TextColor(Color::srgb(0.75, 0.8, 0.85)),
@@ -450,7 +384,7 @@ pub fn setup_hud(mut commands: Commands, registry: Res<ContentRegistry>) {
         ReplayNote,
         Text::new(""),
         TextFont {
-            font_size: 20.0,
+            font_size: FontSize::Px(20.0),
             ..default()
         },
         TextColor(Color::srgb(0.85, 0.9, 1.0)),
@@ -490,7 +424,7 @@ pub fn setup_hud(mut commands: Commands, registry: Res<ContentRegistry>) {
             ..default()
         },
     ));
-    // What the hovered card button costs, or why a grayed one is grayed: the
+    // What the hovered card button costs, or why a refused one is refused: the
     // top of the bottom-left cluster, above the War Drums button (140 to 174),
     // so it covers nothing.
     commands.spawn((
@@ -498,7 +432,7 @@ pub fn setup_hud(mut commands: Commands, registry: Res<ContentRegistry>) {
         CardHint,
         Text::new(""),
         TextFont {
-            font_size: 14.0,
+            font_size: FontSize::Px(14.0),
             ..default()
         },
         TextColor(Color::srgb(0.95, 0.85, 0.55)),
@@ -513,7 +447,7 @@ pub fn setup_hud(mut commands: Commands, registry: Res<ContentRegistry>) {
     commands.spawn((
         InGameUi,
         LeaveButton,
-        Button,
+        button::widget(Activation::Release, button::PLAIN),
         Node {
             position_type: PositionType::Absolute,
             bottom: Val::Px(8.0),
@@ -524,32 +458,18 @@ pub fn setup_hud(mut commands: Commands, registry: Res<ContentRegistry>) {
             justify_content: JustifyContent::Center,
             ..default()
         },
-        BackgroundColor(BUTTON_NORMAL),
-        children![(
-            Text::new("Leave"),
-            TextFont {
-                font_size: 18.0,
-                ..default()
-            },
-            TextColor(Color::srgb(0.9, 0.9, 0.95)),
-        )],
+        children![button::label("Leave", 18.0)],
     ));
 }
 
-/// Highlights the Leave button and returns to the menu when it is pressed.
+/// Returns to the menu when the Leave button is pushed.
 pub fn leave_button(
-    mut buttons: Query<
-        (&Interaction, &mut BackgroundColor),
-        (Changed<Interaction>, With<LeaveButton>),
-    >,
+    pushed: On<Pushed>,
+    buttons: Query<(), With<LeaveButton>>,
     mut next: ResMut<NextState<GameState>>,
 ) {
-    for (interaction, mut color) in &mut buttons {
-        match interaction {
-            Interaction::Pressed => next.set(GameState::Menu),
-            Interaction::Hovered => *color = BackgroundColor(BUTTON_HOVERED),
-            Interaction::None => *color = BackgroundColor(BUTTON_NORMAL),
-        }
+    if buttons.contains(pushed.entity) {
+        next.set(GameState::Menu);
     }
 }
 
@@ -565,8 +485,8 @@ pub fn update_replay_note(
     // touched this node's keys — reads the same as one made here.
     let speed = SpeedStep::of(session.speed());
     let message = match playback {
-        Some(playback) if playback.mismatch().is_some() => {
-            format!("Replay diverged at tick {}", playback.mismatch().unwrap())
+        Some(playback) if let Some(tick) = playback.mismatch() => {
+            format!("Replay diverged at tick {tick}")
         }
         Some(playback) if playback.is_done() => String::from("Replay ended"),
         _ if session.is_paused() => String::from("Paused"),
@@ -639,58 +559,72 @@ pub fn update_supply(world: &mut World) {
     }
 }
 
-/// Updates the context line with the selection's train/build options. The
-/// options only appear for the local player's own producers — a selected
-/// enemy building shows what it is, not orders it would refuse.
+/// Writes the help line: for a seat that does not command, how to inspect and
+/// steer the view; for a commanding seat, the order keys, or what the leading
+/// entity's card offers when it is the local player's own. The session keys
+/// leave out what a networked session refuses.
 pub fn update_help(
     session: Res<GameSession>,
-    selection: Res<Selection>,
+    networked: Option<Res<NetworkActive>>,
+    leading: Res<Leading>,
     registry: Res<ContentRegistry>,
     producers: Query<(&EntityInfoComponent, Option<&OwnerComponent>)>,
     mut text: Query<&mut Text, With<HelpText>>,
 ) {
-    let mut message = String::from(
-        "LMB select (Shift add, dbl-click all of type) | RMB move/harvest/attack | A/R/G/T/B/Q orders | X stance | 1-0 groups (Ctrl set)\nMinimap: LMB look (drag pans), RMB order | V reveal | P pause | -/= speed | . step | ] seek | M sound | F1 debug | F2 spawn | F3 layer",
+    let session_keys = match networked {
+        Some(_) => "P pause | -/= speed",
+        None => "P pause | -/= speed | . step | ] seek",
+    };
+    let player = match session.local_player() {
+        Some(player) if input::seat_commands(&session) => player,
+        Some(_) | None => {
+            write_help(
+                &mut text,
+                &format!(
+                    "LMB inspect (Shift toggle, drag box)\nMinimap: LMB look (drag pans) | V reveal | {session_keys} | I smoothing | M sound | F1 debug | F3 layer"
+                ),
+            );
+            return;
+        }
+    };
+    let orders = format!(
+        "LMB select (Shift add, dbl-click all of type) | RMB move/harvest/attack | A/R/G/T/B/Q orders | X stance | 1-0 groups (Ctrl set)\nMinimap: LMB look (drag pans), RMB order | V reveal | {session_keys} | I smoothing | M sound | F1 debug | F2 spawn | F3 layer"
     );
+    let mut message = orders.as_str();
 
-    if let Some(local) = session.local_player()
-        && let Some(&id) = selection.get(local).first()
+    if let Some(id) = leading.0
         && let Some((info, _)) = producers.iter().find(|(info, owner)| {
-            info.id() == id && owner.is_some_and(|owner| owner.player() == local)
+            info.id() == id && owner.is_some_and(|owner| owner.player() == player)
         })
     {
         let def = registry.def(info.type_id());
         if def.trainer.is_some() {
-            message =
-                String::from("Train: Click a command-card button | RMB set rally (on self clears)");
+            message = "Train: Click a command-card button | RMB set rally (on self clears)";
         }
         if def.breeder.is_some() {
-            message =
-                String::from("Brood: Click to select every larva | RMB set rally (on self clears)");
+            message = "Brood: Click to select every larva | RMB set rally (on self clears)";
         }
         if !def.morphs.is_empty() {
-            message = String::from("Change: Click a command-card button");
+            message = "Change: Click a command-card button";
         }
         if def.holder.is_some() {
-            message = String::from(
-                "Load: Click a unit to take in | Unload: Let everyone out (Unload to: Click where)",
-            );
+            message =
+                "Load: Click a unit to take in | Unload: Let everyone out (Unload to: Click where)";
         }
         if def.builder.is_some() {
-            message = String::from("Build: Click a command-card button | Click the map to place");
+            message = "Build: Click a command-card button | Click the map to place";
         }
         if !def.skills.is_empty() {
-            message = String::from("Skill: Click a command-card button");
+            message = "Skill: Click a command-card button";
         }
     }
 
-    if let Ok(mut text) = text.single_mut() {
-        **text = message;
-    }
+    write_help(&mut text, message);
 }
 
-/// Shows details about the current selection: name, health, and resource amounts
-/// for the single selected entity, or a count when several are selected.
+/// Shows details about the commanding seat's selection, or what a seat that
+/// does not command picked to inspect: name, health, and resource amounts for
+/// a single entity, or a count when there are several.
 pub fn update_selection(world: &mut World) {
     let mut entities = world.query::<(
         Entity,
@@ -711,11 +645,12 @@ pub fn update_selection(world: &mut World) {
     let selection = world_ref.resource::<Selection>();
     let registry = world_ref.resource::<ContentRegistry>();
     let inspected = world_ref.resource::<Inspected>();
-    // A playing node's panel shows its live selection; a watching one's —
-    // by role, or a player whose defeat took effect — shows what it picked
-    // to look at. One slice either way, so the readout below serves both.
+    // A commanding node's panel shows its live selection; a watching one's —
+    // by role, a player whose defeat took effect, or any seat once the game
+    // has a result — shows what it picked to look at. One slice either way,
+    // so the readout below serves both.
     let selected: &[SimulationId] = match session.local_role() {
-        LocalRole::Player(local) if session.is_player_live(local) => selection.get(local),
+        LocalRole::Player(local) if input::seat_commands(session) => selection.get(local),
         LocalRole::Player(_) | LocalRole::Observer => &inspected.0,
     };
     let message = match selected {
@@ -723,7 +658,7 @@ pub fn update_selection(world: &mut World) {
         [id] => entities
             .iter(world_ref)
             .find(|(_, info, ..)| info.id() == *id)
-            .map(
+            .map_or_default(
                 |(
                     entity,
                     info,
@@ -876,8 +811,7 @@ pub fn update_selection(world: &mut World) {
                         .collect::<Vec<_>>()
                         .join("\n")
                 },
-            )
-            .unwrap_or_default(),
+            ),
         many => format!("{} units selected", many.len()),
     };
 
@@ -974,9 +908,7 @@ pub fn update_roster(session: Res<GameSession>, mut text: Query<&mut Text, With<
         .filter(|slot| slot.participation() != Some(Participation::Environment))
         .map(|slot| {
             let id = slot.id();
-            let team = slot
-                .team()
-                .map_or(String::new(), |team| format!(" [T{team}]"));
+            let team = slot.team().map_or_default(|team| format!(" [T{team}]"));
             let standing = if session.is_player_dropped(id) {
                 "Left"
             } else if session.is_player_eliminated(id) {
@@ -1108,24 +1040,16 @@ fn economy_line(tally: &PlayerTally) -> String {
         .join(", ")
 }
 
-/// The shared visual bundle for a command-card button labelled `label`, tinted
-/// with its resting `base` colour.
-fn card_button(label: &str, base: Color) -> impl Bundle {
+/// A command-card, roster or player-cast button labeled `label`, painted by
+/// `tint`.
+fn card_button(label: &str, tint: Tint) -> impl Bundle {
     (
-        Button,
+        button::widget(Activation::Release, tint),
         Node {
             padding: UiRect::axes(Val::Px(10.0), Val::Px(6.0)),
             ..default()
         },
-        BackgroundColor(base),
-        children![(
-            Text::new(label.to_string()),
-            TextFont {
-                font_size: 15.0,
-                ..default()
-            },
-            TextColor(Color::srgb(0.9, 0.9, 0.95)),
-        )],
+        children![button::label(label, 15.0)],
     )
 }
 
@@ -1145,35 +1069,26 @@ pub fn update_command_card(
     )>,
     rising: Query<(&EntityInfoComponent, &OwnerComponent, &RisingComponent)>,
     broodlings: Broodlings,
-    brood_button: Query<(), With<SelectBroodButton>>,
-    morph_button: Query<(), With<CancelMorphButton>>,
     mut finished: RemovedComponents<RisingComponent>,
-    card: Query<Entity, With<CommandCard>>,
-    buttons: Query<
-        Entity,
-        Or<(
-            With<TrainButton>,
-            With<WarpButton>,
-            With<BuildButton>,
-            With<ResearchButton>,
-            With<SkillButton>,
-            With<UnloadButton>,
-            With<LoadButton>,
-            With<MorphButton>,
-            With<CancelBuildButton>,
-            With<CancelMorphButton>,
-            With<CancelTrainButton>,
-            With<CancelResearchButton>,
-            With<SelectBroodButton>,
-        )>,
-    >,
+    card: Query<(Entity, Option<&Children>), With<CommandCard>>,
+    buttons: Query<&CardButton>,
     mut commands: Commands,
 ) {
-    // A spectator commands nothing, so it gets no command card at all; the
-    // buttons of the seat it played before its defeat despawn here too.
-    if !session.local_plays() {
-        for button in &buttons {
-            commands.entity(button).despawn();
+    let Ok((card, shown)) = card.single() else {
+        return;
+    };
+    let shown: &[Entity] = shown.map_or(&[], |children| children);
+    let showing = |wanted: &CardButton| {
+        shown
+            .iter()
+            .any(|&child| buttons.get(child).is_ok_and(|button| button == wanted))
+    };
+    // A seat that does not command (an observer, a defeated seat, any seat
+    // once the game has a result) gets no command card; the buttons it had
+    // despawn here.
+    if !input::seat_commands(&session) {
+        if !shown.is_empty() {
+            commands.entity(card).despawn_children();
         }
         return;
     }
@@ -1206,7 +1121,7 @@ pub fn update_command_card(
         && session
             .local_player()
             .is_some_and(|local| !own_broodlings(local, &registry, &broodlings).is_empty());
-    let brood_button_stale = has_brood == brood_button.is_empty();
+    let brood_button_stale = has_brood != showing(&CardButton::SelectBrood);
     // A change of form comes and goes without the type always changing with
     // it — one worn through an interim form changes the type twice, one worn
     // in place not at all — so the card watches the change itself.
@@ -1219,7 +1134,7 @@ pub fn update_command_card(
             })
         })
     });
-    let morph_button_stale = changing == morph_button.is_empty();
+    let morph_button_stale = changing != showing(&CardButton::CancelMorph);
     if !leading.is_changed()
         && !leading_type_changed
         && !leading_owner_changed
@@ -1229,12 +1144,7 @@ pub fn update_command_card(
     {
         return;
     }
-    let Ok(card) = card.single() else {
-        return;
-    };
-    for button in &buttons {
-        commands.entity(button).despawn();
-    }
+    commands.entity(card).despawn_children();
     let Some(id) = leading.0 else {
         return;
     };
@@ -1257,22 +1167,17 @@ pub fn update_command_card(
     let trains = def
         .trainer
         .as_ref()
-        .map(|trainer| trainer.trains().map(String::from).collect::<Vec<_>>())
-        .unwrap_or_default();
+        .map_or_default(|trainer| trainer.trains().map(String::from).collect::<Vec<_>>());
     let warps = def
         .warper
         .as_ref()
-        .map(|warper| warper.warps().map(String::from).collect::<Vec<_>>())
-        .unwrap_or_default();
+        .map_or_default(|warper| warper.warps().map(String::from).collect::<Vec<_>>());
     let builds = def
         .builder
         .as_ref()
-        .map(|builder| builder.builds().map(String::from).collect::<Vec<_>>())
-        .unwrap_or_default();
-    let researches: Vec<(ResearchId, String)> = def
-        .researcher
-        .as_ref()
-        .map(|researcher| {
+        .map_or_default(|builder| builder.builds().map(String::from).collect::<Vec<_>>());
+    let researches: Vec<(ResearchId, String)> =
+        def.researcher.as_ref().map_or_default(|researcher| {
             researcher
                 .researches()
                 .map(|id| {
@@ -1282,8 +1187,7 @@ pub fn update_command_card(
                     )
                 })
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     let skills: Vec<(SkillId, String)> = def
         .skills
         .iter()
@@ -1317,201 +1221,197 @@ pub fn update_command_card(
         .collect();
 
     commands.entity(card).with_children(|parent| {
+        let mut spawn = |button: CardButton, label: &str, tint: Tint| {
+            parent.spawn((button, card_button(label, tint)));
+        };
         for name in trains {
-            parent.spawn((
-                TrainButton {
-                    type_name: name.clone(),
-                },
-                card_button(&pretty_name(&name), BUTTON_NORMAL),
-            ));
+            spawn(
+                CardButton::Train(name.clone()),
+                &pretty_name(&name),
+                button::PLAIN,
+            );
         }
         for name in warps {
-            parent.spawn((
-                WarpButton {
-                    type_name: name.clone(),
-                },
-                card_button(&pretty_name(&name), BUTTON_NORMAL),
-            ));
+            spawn(
+                CardButton::Warp(name.clone()),
+                &pretty_name(&name),
+                button::PLAIN,
+            );
         }
         for name in builds {
-            parent.spawn((
-                BuildButton {
-                    type_name: name.clone(),
-                },
-                card_button(&pretty_name(&name), BUILD_NORMAL),
-            ));
+            spawn(
+                CardButton::Build(name.clone()),
+                &pretty_name(&name),
+                button::BUILD,
+            );
         }
         for (id, label) in researches {
-            parent.spawn((
-                ResearchButton { research: id },
-                card_button(&label, RESEARCH_NORMAL),
-            ));
+            spawn(CardButton::Research(id), &label, button::RESEARCH);
         }
         for (id, label) in skills {
-            parent.spawn((SkillButton { skill: id }, card_button(&label, SKILL_NORMAL)));
+            spawn(CardButton::Skill(id), &label, button::SKILL);
         }
         for name in morphs {
-            parent.spawn((
-                card_button(&pretty_name(&name), SKILL_NORMAL),
-                MorphButton { type_name: name },
-            ));
+            spawn(
+                CardButton::Morph(name.clone()),
+                &pretty_name(&name),
+                button::SKILL,
+            );
         }
         if trains_any {
-            parent.spawn((CancelTrainButton, card_button("Cancel unit", BUTTON_NORMAL)));
+            spawn(CardButton::CancelTrain, "Cancel unit", button::PLAIN);
         }
         if researches_any {
-            parent.spawn((
-                CancelResearchButton,
-                card_button("Cancel research", BUTTON_NORMAL),
-            ));
+            spawn(CardButton::CancelResearch, "Cancel research", button::PLAIN);
         }
         if own_cancelable_rise {
-            parent.spawn((CancelBuildButton, card_button("Cancel", BUTTON_NORMAL)));
+            spawn(CardButton::CancelBuild, "Cancel", button::PLAIN);
         }
         if changing {
-            parent.spawn((CancelMorphButton, card_button("Cancel", BUTTON_NORMAL)));
+            spawn(CardButton::CancelMorph, "Cancel", button::PLAIN);
         }
         if has_brood {
-            parent.spawn((SelectBroodButton, card_button("Brood", BUTTON_NORMAL)));
+            spawn(CardButton::SelectBrood, "Brood", button::PLAIN);
         }
         if transports || lets_in {
-            parent.spawn((LoadButton, card_button("Load", BUTTON_NORMAL)));
+            spawn(CardButton::Load, "Load", button::PLAIN);
         }
         if transports || lets_out {
-            parent.spawn((
-                UnloadButton { at_point: false },
-                card_button("Unload", BUTTON_NORMAL),
-            ));
-            parent.spawn((
-                UnloadButton { at_point: true },
-                card_button("Unload to", BUTTON_NORMAL),
-            ));
+            spawn(CardButton::Unload, "Unload", button::PLAIN);
+            spawn(CardButton::UnloadTo, "Unload to", button::PLAIN);
         }
     });
 }
 
-/// Trains the button's unit on the leading producer when a train button is clicked.
-pub fn train_card_input(
-    mut buttons: Query<
-        (
-            &Interaction,
-            &TrainButton,
-            &mut BackgroundColor,
-            Option<&CardGate>,
-        ),
-        Changed<Interaction>,
-    >,
+/// Answers a click on a command-card button: sends the command it gives, or
+/// arms the click that completes it. A button refused right now carries
+/// [`InteractionDisabled`](bevy::ui::InteractionDisabled) and is never pushed.
+pub fn card_input(
+    pushed: On<Pushed>,
+    buttons: Query<&CardButton>,
     leading: Res<Leading>,
+    session: Res<GameSession>,
+    registry: Res<ContentRegistry>,
+    selection: Res<Selection>,
+    broodlings: Broodlings,
+    researchers: Query<(&EntityInfoComponent, &OrderQueueComponent)>,
+    mut mode: ResMut<InputMode>,
     mut pending: ResMut<PendingInput>,
+    mut commands: Commands,
 ) {
-    for (interaction, button, mut color, gate) in &mut buttons {
-        match interaction {
-            Interaction::Pressed if shut(gate) => {}
-            Interaction::Pressed => {
-                if let Some(trainer) = leading.0 {
-                    pending.push(PlayerCommand::TrainEntity {
-                        trainer,
-                        type_name: button.type_name.clone(),
+    let Ok(button) = buttons.get(pushed.entity) else {
+        return;
+    };
+    match button {
+        CardButton::Train(type_name) => {
+            if let Some(trainer) = leading.0 {
+                pending.push(PlayerCommand::TrainEntity {
+                    trainer,
+                    type_name: type_name.clone(),
+                });
+            }
+        }
+        CardButton::Warp(type_name) => *mode = InputMode::PlacingWarp(type_name.clone()),
+        CardButton::Build(type_name) => {
+            let type_name = type_name.clone();
+            commands.queue(move |world: &mut World| build_click(world, type_name));
+        }
+        // The executor holds every gate (requirements, completion, the
+        // one-per-topic rule), so a click on a button not judged yet is still
+        // refused.
+        CardButton::Research(research) => {
+            if let Some(researcher) = leading.0 {
+                pending.push(PlayerCommand::StartResearch {
+                    researcher,
+                    research: *research,
+                });
+            }
+        }
+        CardButton::Skill(skill) => skill_click(
+            *skill,
+            &registry,
+            &session,
+            &selection,
+            &mut mode,
+            &mut pending,
+        ),
+        CardButton::PlayerSkill(skill) => pending.push(PlayerCommand::UseSkill {
+            skill: *skill,
+            caster: SkillCasterRef::Player,
+            target: None,
+        }),
+        // The whole selection is commanded, not just the leading entity, because
+        // a mixed selection reads naturally as "everyone that can, change" — the
+        // executor drops whoever cannot.
+        CardButton::Morph(type_name) => pending.push(PlayerCommand::Morph {
+            type_name: type_name.clone(),
+            flush: true,
+        }),
+        // The executor refunds the price to whoever paid it.
+        CardButton::CancelBuild => {
+            if let Some(site) = leading.0 {
+                pending.push(PlayerCommand::CancelBuild { site });
+            }
+        }
+        // The engine answers on the transition's own terms: a refundable change
+        // gives the price back and returns the entity to what it was, and a
+        // committed one holds until its window closes.
+        CardButton::CancelMorph => {
+            if let Some(entity) = leading.0 {
+                pending.push(PlayerCommand::CancelMorph { entity });
+            }
+        }
+        // Slot 0 is the one in progress; the executor ignores a click on an
+        // empty queue.
+        CardButton::CancelTrain => {
+            if let Some(trainer) = leading.0 {
+                pending.push(PlayerCommand::CancelTrain { trainer, slot: 0 });
+            }
+        }
+        // The topic comes from the researcher's own order queue, so a
+        // researcher working nothing sends no command.
+        CardButton::CancelResearch => {
+            if let Some(researcher) = leading.0
+                && let Some(research) = researchers
+                    .iter()
+                    .filter(|(info, _)| info.id() == researcher)
+                    .find_map(|(_, queue)| queue.0.iter().find_map(working_topic))
+            {
+                pending.push(PlayerCommand::CancelResearch {
+                    researcher,
+                    research,
+                });
+            }
+        }
+        CardButton::SelectBrood => {
+            if let Some(local) = session.local_player() {
+                let ids = own_broodlings(local, &registry, &broodlings);
+                if !ids.is_empty() {
+                    pending.push(PlayerCommand::SelectByIds {
+                        ids,
+                        mode: SelectMode::Replace,
                     });
                 }
             }
-            Interaction::Hovered => *color = BackgroundColor(BUTTON_HOVERED),
-            Interaction::None => *color = BackgroundColor(BUTTON_NORMAL),
         }
-    }
-}
-
-/// Arms placing the unit a warp button names when it is clicked.
-pub fn warp_card_input(
-    mut buttons: Query<
-        (
-            &Interaction,
-            &WarpButton,
-            &mut BackgroundColor,
-            Option<&CardGate>,
-        ),
-        Changed<Interaction>,
-    >,
-    mut mode: ResMut<InputMode>,
-) {
-    for (interaction, button, mut color, gate) in &mut buttons {
-        match interaction {
-            Interaction::Pressed if shut(gate) => {}
-            Interaction::Pressed => *mode = InputMode::PlacingWarp(button.type_name.clone()),
-            Interaction::Hovered => *color = BackgroundColor(BUTTON_HOVERED),
-            Interaction::None => *color = BackgroundColor(BUTTON_NORMAL),
+        CardButton::Load => {
+            if leading.0.is_some() {
+                *mode = InputMode::Targeting(TargetedOrder::Load);
+            }
         }
-    }
-}
-
-/// Arms the take-in click when the load button is clicked.
-pub fn load_card_input(
-    mut buttons: Query<(&Interaction, Option<&CardGate>), (With<LoadButton>, Changed<Interaction>)>,
-    leading: Res<Leading>,
-    mut mode: ResMut<InputMode>,
-) {
-    for (interaction, gate) in &mut buttons {
-        if matches!(interaction, Interaction::Pressed) && !shut(gate) && leading.0.is_some() {
-            *mode = InputMode::Targeting(TargetedOrder::Load);
-        }
-    }
-}
-
-/// Unloads the leading holder when an unload button is clicked: in place, or
-/// — for the at-point button — by arming a click that names the destination.
-pub fn unload_card_input(
-    mut buttons: Query<(&Interaction, &UnloadButton, Option<&CardGate>), Changed<Interaction>>,
-    leading: Res<Leading>,
-    mut mode: ResMut<InputMode>,
-    mut pending: ResMut<PendingInput>,
-) {
-    for (interaction, button, gate) in &mut buttons {
-        if !matches!(interaction, Interaction::Pressed) || shut(gate) {
-            continue;
-        }
-        let Some(holder) = leading.0 else {
-            continue;
-        };
-        if button.at_point {
-            *mode = InputMode::Targeting(TargetedOrder::Unload);
-        } else {
-            pending.push(PlayerCommand::Unload {
-                holder,
-                at: None,
-                flush: true,
-            });
-        }
-    }
-}
-
-/// Changes the selection into the button's type when clicked.
-///
-/// The whole selection is commanded, not just the leading entity, because a mixed
-/// selection reads naturally as "everyone that can, change" — the executor
-/// drops whoever cannot.
-pub fn morph_card_input(
-    mut buttons: Query<
-        (
-            &Interaction,
-            &MorphButton,
-            &mut BackgroundColor,
-            Option<&CardGate>,
-        ),
-        Changed<Interaction>,
-    >,
-    mut pending: ResMut<PendingInput>,
-) {
-    for (interaction, button, mut color, gate) in &mut buttons {
-        match interaction {
-            Interaction::Pressed if shut(gate) => {}
-            Interaction::Pressed => {
-                pending.push(PlayerCommand::Morph {
-                    type_name: button.type_name.clone(),
+        CardButton::Unload => {
+            if let Some(holder) = leading.0 {
+                pending.push(PlayerCommand::Unload {
+                    holder,
+                    at: None,
                     flush: true,
                 });
             }
-            Interaction::Hovered => *color = BackgroundColor(BUTTON_HOVERED),
-            Interaction::None => *color = BackgroundColor(SKILL_NORMAL),
+        }
+        CardButton::UnloadTo => {
+            if leading.0.is_some() {
+                *mode = InputMode::Targeting(TargetedOrder::Unload);
+            }
         }
     }
 }
@@ -1548,198 +1448,25 @@ fn own_broodlings(
         .collect()
 }
 
-/// Selects every living broodling the local player has, in place of the
-/// selection, when the brood button is clicked.
-pub fn select_brood_card_input(
-    mut buttons: Query<
-        (&Interaction, &mut BackgroundColor),
-        (With<SelectBroodButton>, Changed<Interaction>),
-    >,
-    session: Res<GameSession>,
-    registry: Res<ContentRegistry>,
-    broodlings: Broodlings,
-    mut pending: ResMut<PendingInput>,
-) {
-    for (interaction, mut color) in &mut buttons {
-        match interaction {
-            Interaction::Pressed => {
-                let Some(local) = session.local_player() else {
-                    continue;
-                };
-                let ids = own_broodlings(local, &registry, &broodlings);
-                if ids.is_empty() {
-                    continue;
-                }
-                pending.push(PlayerCommand::SelectByIds {
-                    ids,
-                    mode: SelectMode::Replace,
-                });
-            }
-            Interaction::Hovered => *color = BackgroundColor(BUTTON_HOVERED),
-            Interaction::None => *color = BackgroundColor(BUTTON_NORMAL),
-        }
-    }
-}
-
-/// Tears down the leading entity, the player's own and still rising, when the
-/// cancel button is clicked; the executor refunds its price to whoever paid
-/// it.
-pub fn cancel_build_card_input(
-    mut buttons: Query<
-        (&Interaction, &mut BackgroundColor),
-        (With<CancelBuildButton>, Changed<Interaction>),
-    >,
-    leading: Res<Leading>,
-    mut pending: ResMut<PendingInput>,
-) {
-    for (interaction, mut color) in &mut buttons {
-        match interaction {
-            Interaction::Pressed => {
-                if let Some(site) = leading.0 {
-                    pending.push(PlayerCommand::CancelBuild { site });
-                }
-            }
-            Interaction::Hovered => *color = BackgroundColor(BUTTON_HOVERED),
-            Interaction::None => *color = BackgroundColor(BUTTON_NORMAL),
-        }
-    }
-}
-
-/// Calls off the change of form the leading entity is under when the cancel
-/// button is clicked, as the build cancel tears down its own site. The engine
-/// answers on the transition's own terms: a refundable change gives the price
-/// back and returns the entity to what it was, and a committed one holds
-/// until its window closes.
-pub fn cancel_morph_card_input(
-    buttons: Query<
-        (&Interaction, Option<&CardGate>),
-        (With<CancelMorphButton>, Changed<Interaction>),
-    >,
-    leading: Res<Leading>,
-    mut pending: ResMut<PendingInput>,
-) {
-    for (interaction, gate) in &buttons {
-        if matches!(interaction, Interaction::Pressed)
-            && !shut(gate)
-            && let Some(entity) = leading.0
-        {
-            pending.push(PlayerCommand::CancelMorph { entity });
-        }
-    }
-}
-
-/// Drops the unit the leading trainer is producing when the cancel button is
-/// clicked, refunding its price. Slot 0 is the one in progress; the executor
-/// ignores a click on an empty queue.
-pub fn cancel_train_card_input(
-    buttons: Query<
-        (&Interaction, Option<&CardGate>),
-        (With<CancelTrainButton>, Changed<Interaction>),
-    >,
-    leading: Res<Leading>,
-    mut pending: ResMut<PendingInput>,
-) {
-    for (interaction, gate) in &buttons {
-        if matches!(interaction, Interaction::Pressed)
-            && !shut(gate)
-            && let Some(trainer) = leading.0
-        {
-            pending.push(PlayerCommand::CancelTrain { trainer, slot: 0 });
-        }
-    }
-}
-
-/// Calls off the topic the leading researcher works when the cancel button is
-/// clicked, refunding its price. The topic comes from the researcher's own
-/// order queue, so a researcher working nothing sends no command.
-pub fn cancel_research_card_input(
-    buttons: Query<
-        (&Interaction, Option<&CardGate>),
-        (With<CancelResearchButton>, Changed<Interaction>),
-    >,
-    researchers: Query<(&EntityInfoComponent, &OrderQueueComponent)>,
-    leading: Res<Leading>,
-    mut pending: ResMut<PendingInput>,
-) {
-    for (interaction, gate) in &buttons {
-        if matches!(interaction, Interaction::Pressed)
-            && !shut(gate)
-            && let Some(researcher) = leading.0
-            && let Some(research) = researchers
-                .iter()
-                .filter(|(info, _)| info.id() == researcher)
-                .find_map(|(_, queue)| queue.0.iter().find_map(working_topic))
-        {
-            pending.push(PlayerCommand::CancelResearch {
-                researcher,
-                research,
-            });
-        }
-    }
-}
-
-/// Starts the button's research on the leading researcher when clicked. The
-/// executor holds every gate (requirements, completion, the one-per-topic
-/// rule), so a click that slips past the greyed-out tint is still refused.
-pub fn research_card_input(
-    mut buttons: Query<(&Interaction, &ResearchButton, Option<&CardGate>), Changed<Interaction>>,
-    leading: Res<Leading>,
-    mut pending: ResMut<PendingInput>,
-) {
-    for (interaction, button, gate) in &mut buttons {
-        if matches!(interaction, Interaction::Pressed)
-            && !shut(gate)
-            && let Some(researcher) = leading.0
-        {
-            pending.push(PlayerCommand::StartResearch {
-                researcher,
-                research: button.research,
-            });
-        }
-    }
-}
-
-/// What a gated card button does when clicked — the part of it the executor
-/// would judge, paired with the tints its kind rests and hovers in.
-enum CardAction {
-    /// Trains a unit of the type.
-    Train(String),
-    /// Arms placing a unit of the type the leading warper's candidates warp in.
-    Warp(String),
-    /// Places a building of the type.
-    Build(String),
-    /// Starts the research.
-    Research(ResearchId),
-    /// Casts the skill from the leading entity.
-    Skill(SkillId),
-    /// Casts the skill as the player.
-    PlayerSkill(SkillId),
-    /// Changes the selection into the type.
-    Morph(String),
-    /// Calls off the change of form the leading entity is under.
-    CancelMorph,
-    /// Drops the unit the leading trainer is producing.
-    CancelTrain,
-    /// Calls off the topic the leading researcher works.
-    CancelResearch,
-    /// Arms the click naming the unit the leading holder takes in.
-    Load,
-    /// Lets the leading holder's passengers out.
-    Unload,
-}
-
-/// Recolors the gated card buttons from what the executor would currently
-/// allow: a train, research or change of form the leading entity may not
-/// start now (see [`orders::can_start`]), a skill it may not cast now (see
-/// [`cast::judge_issue`]), or any whose requirements are unmet, grays out, as
-/// does a research that is done or already under way;
-/// a build, whose site is not placed yet, by its requirements, a bound tunnel
-/// end and the builder's operation alone. The hovered button's price, or a
-/// grayed one's reason, is written to the [`CardHint`] line.
+/// Refuses the card buttons the executor would refuse now, with
+/// [`InteractionDisabled`](bevy::ui::InteractionDisabled): a train, research or
+/// change of form the leading entity may not start now (see
+/// [`orders::can_start`]), a skill it may not cast now (see
+/// [`cast::judge_issue`]), or any whose requirements are unmet, as well as a
+/// research that is done or already under way; a build, whose site is not
+/// placed yet, by its requirements, a bound tunnel end and the builder's
+/// operation alone. The hovered button's price, or a refused one's reason, is
+/// written to the [`CardHint`] line.
 pub fn update_card_availability(world: &mut World) {
-    // A watcher has no card to recolor — update_command_card despawned it.
-    let Some(player) = world.resource::<GameSession>().local_player() else {
-        return;
+    let session = world.resource::<GameSession>();
+    let player = match session.local_player() {
+        Some(player) if input::seat_commands(session) => player,
+        // A watcher has no card to judge — update_command_card despawned it —
+        // and nothing to say on the hint line.
+        Some(_) | None => {
+            write_hint(world, String::new());
+            return;
+        }
     };
     let leading = world
         .resource::<Leading>()
@@ -1802,110 +1529,47 @@ pub fn update_card_availability(world: &mut World) {
             .is_some_and(|queue| queue.0.iter().any(|entry| working_topic(entry).is_some()))
     };
 
-    let mut buttons: Vec<(Entity, Interaction, CardAction)> = Vec::new();
-    let mut query = world.query::<(
-        Entity,
-        &Interaction,
-        Option<&TrainButton>,
-        Option<&WarpButton>,
-        Option<&BuildButton>,
-        Option<&ResearchButton>,
-        Option<&SkillButton>,
-        Option<&PlayerSkillButton>,
-        Option<&MorphButton>,
-        Option<&CancelMorphButton>,
-        Option<&CancelTrainButton>,
-        Option<&CancelResearchButton>,
-        Option<&LoadButton>,
-        Option<&UnloadButton>,
-    )>();
-    for (
-        entity,
-        interaction,
-        train,
-        warp,
-        build,
-        research,
-        skill,
-        player_skill,
-        morph,
-        cancel_morph,
-        cancel_train,
-        cancel_research,
-        load,
-        unload,
-    ) in query.iter(world)
-    {
-        let action = if let Some(button) = train {
-            CardAction::Train(button.type_name.clone())
-        } else if let Some(button) = warp {
-            CardAction::Warp(button.type_name.clone())
-        } else if let Some(button) = build {
-            CardAction::Build(button.type_name.clone())
-        } else if let Some(button) = research {
-            CardAction::Research(button.research)
-        } else if let Some(button) = skill {
-            CardAction::Skill(button.skill)
-        } else if let Some(button) = player_skill {
-            CardAction::PlayerSkill(button.skill)
-        } else if let Some(button) = morph {
-            CardAction::Morph(button.type_name.clone())
-        } else if cancel_morph.is_some() {
-            CardAction::CancelMorph
-        } else if cancel_train.is_some() {
-            CardAction::CancelTrain
-        } else if cancel_research.is_some() {
-            CardAction::CancelResearch
-        } else if load.is_some() {
-            CardAction::Load
-        } else if unload.is_some() {
-            CardAction::Unload
-        } else {
-            continue;
-        };
-        buttons.push((entity, *interaction, action));
-    }
+    let mut query = world.query::<(Entity, &CardButton, &Hovered, Has<Pressed>)>();
+    let buttons: Vec<(Entity, CardButton, bool)> = query
+        .iter(world)
+        .map(|(entity, card, hovered, pressed)| {
+            // Held down counts as pointed at: the pointer may have slid off.
+            (entity, card.clone(), hovered.get() || pressed)
+        })
+        .collect();
 
     let mut hint: Option<String> = None;
-    for (entity, interaction, action) in buttons {
+    for (entity, card, pointed) in buttons {
         let type_requirements_met = |world: &World, type_name: &str| {
             world
                 .resource::<ContentRegistry>()
                 .entity(type_name)
                 .is_none_or(|def| requirements::met(world, player, leading, &def.requires))
         };
-        let (available, normal, hovered) = match &action {
-            CardAction::Train(type_name) => (
+        let available = match &card {
+            CardButton::Train(type_name) => {
                 type_requirements_met(world, type_name)
                     && !raising_refused(world, leading, type_name)
-                    && starts(world, Order::Train),
-                BUTTON_NORMAL,
-                BUTTON_HOVERED,
-            ),
+                    && starts(world, Order::Train)
+            }
             // A warp button stands while a warp-in by one of the click's
             // candidates would.
-            CardAction::Warp(type_name) => (
-                leading.is_some_and(|warper| {
-                    input::warp_candidates(world, player, entity_def::simulation_id(world, warper))
-                        .into_iter()
-                        .any(|candidate| {
-                            warp::judge_warper(world, player, candidate, type_name).is_ok()
-                        })
-                }),
-                BUTTON_NORMAL,
-                BUTTON_HOVERED,
-            ),
+            CardButton::Warp(type_name) => leading.is_some_and(|warper| {
+                input::warp_candidates(world, player, entity_def::simulation_id(world, warper))
+                    .into_iter()
+                    .any(|candidate| {
+                        warp::judge_warper(world, player, candidate, type_name).is_ok()
+                    })
+            }),
             // The site's cell is chosen after the click, and the start check
             // runs on the order placed there.
-            CardAction::Build(type_name) => (
+            CardButton::Build(type_name) => {
                 type_requirements_met(world, type_name)
                     && !raising_refused(world, leading, type_name)
-                    && operating(world),
-                BUILD_NORMAL,
-                BUILD_HOVERED,
-            ),
-            CardAction::Research(research) => {
-                let available = !world
+                    && operating(world)
+            }
+            CardButton::Research(research) => {
+                !world
                     .resource::<PlayerResearch>()
                     .is_completed(player, *research)
                     && !research_under_way(world, player, *research)
@@ -1918,67 +1582,41 @@ pub fn update_card_availability(world: &mut World) {
                         Order::Research {
                             research: *research,
                         },
-                    );
-                (available, RESEARCH_NORMAL, RESEARCH_HOVERED)
+                    )
             }
             // A skill is available when [`cast::judge_issue`] accepts it with
             // no aim picked yet.
-            CardAction::Skill(skill) => (
-                leading.is_some_and(|entity| {
-                    cast::judge_issue(world, player, entity, *skill, Aiming::Unpicked).is_ok()
-                }),
-                SKILL_NORMAL,
-                SKILL_HOVERED,
-            ),
-            CardAction::PlayerSkill(skill) => (
-                // As the executor asks: of the player alone.
-                world
-                    .resource::<ContentRegistry>()
-                    .skill_def(*skill)
-                    .is_none_or(|def| requirements::met(world, player, None, &def.requires)),
-                SKILL_NORMAL,
-                SKILL_HOVERED,
-            ),
-            CardAction::Morph(type_name) => (
-                any_changes_into(world, type_name),
-                SKILL_NORMAL,
-                SKILL_HOVERED,
-            ),
+            CardButton::Skill(skill) => leading.is_some_and(|entity| {
+                cast::judge_issue(world, player, entity, *skill, Aiming::Unpicked).is_ok()
+            }),
+            // As the executor asks: of the player alone.
+            CardButton::PlayerSkill(skill) => world
+                .resource::<ContentRegistry>()
+                .skill_def(*skill)
+                .is_none_or(|def| requirements::met(world, player, None, &def.requires)),
+            CardButton::Morph(type_name) => any_changes_into(world, type_name),
+            // The card shows it only while the leading entity rises
+            // cancelably, and the brood button only while there is a brood.
+            CardButton::CancelBuild | CardButton::SelectBrood => true,
             // A committed change is not the player's to call off while its
-            // window stands open, so the button grays out rather than doing
-            // nothing when it is clicked.
-            CardAction::CancelMorph => (calls_off(world), BUTTON_NORMAL, BUTTON_HOVERED),
+            // window stands open, so the button is refused rather than doing
+            // nothing when it is pushed.
+            CardButton::CancelMorph => calls_off(world),
             // Nothing queued and nothing under way is nothing to call off.
-            CardAction::CancelTrain => (producing(world), BUTTON_NORMAL, BUTTON_HOVERED),
-            CardAction::CancelResearch => (researching(world), BUTTON_NORMAL, BUTTON_HOVERED),
+            CardButton::CancelTrain => producing(world),
+            CardButton::CancelResearch => researching(world),
             // Whom it takes is picked after the click; the holder only has to
             // be working.
-            CardAction::Load => (operating(world), BUTTON_NORMAL, BUTTON_HOVERED),
-            CardAction::Unload => (
-                starts(world, Order::Unload { at: None }),
-                BUTTON_NORMAL,
-                BUTTON_HOVERED,
-            ),
+            CardButton::Load => operating(world),
+            CardButton::Unload | CardButton::UnloadTo => starts(world, Order::Unload { at: None }),
         };
 
-        let color = match (available, interaction) {
-            (false, _) => CARD_DISABLED,
-            (true, Interaction::Hovered | Interaction::Pressed) => hovered,
-            (true, Interaction::None) => normal,
-        };
-        if let Some(mut background) = world.entity_mut(entity).get_mut::<BackgroundColor>() {
-            background.0 = color;
-        }
-        world.entity_mut(entity).insert(if available {
-            CardGate::Open
-        } else {
-            CardGate::Shut
-        });
-        if matches!(interaction, Interaction::Hovered | Interaction::Pressed) {
+        button::set_refused(&mut world.entity_mut(entity), !available);
+        if pointed {
             hint = Some(if available {
-                price_words(world, &action)
+                price_words(world, &card)
             } else {
-                card_hint(world, player, leading, &action, &refused)
+                card_hint(world, player, leading, &card, &refused)
             });
         }
     }
@@ -1996,6 +1634,11 @@ pub fn update_card_availability(world: &mut World) {
         AimVerdict::OutOfReach => "Out of reach".to_string(),
         AimVerdict::Takes | AimVerdict::Idle => hint.unwrap_or_default(),
     };
+    write_hint(world, hint);
+}
+
+/// Writes `hint` on the card's hint line when it reads otherwise.
+fn write_hint(world: &mut World, hint: String) {
     let mut lines = world.query_filtered::<&mut Text, With<CardHint>>();
     for mut text in lines.iter_mut(world) {
         if text.0 != hint {
@@ -2021,7 +1664,7 @@ fn aim_refusal_words(refusal: AimRefusal) -> &'static str {
 /// What the hovered live button costs: the price and the time of a train, a
 /// build or a research; the costs and the cooldown of a cast; the costs of a
 /// change of form. A cancel costs nothing and says nothing.
-fn price_words(world: &World, action: &CardAction) -> String {
+fn price_words(world: &World, button: &CardButton) -> String {
     let registry = world.resource::<ContentRegistry>();
     let priced = |price: &Price, ticks: Option<u32>| {
         let mut parts: Vec<String> = price_parts(price);
@@ -2030,26 +1673,26 @@ fn price_words(world: &World, action: &CardAction) -> String {
         }
         parts.join(", ")
     };
-    match action {
-        CardAction::Train(type_name) | CardAction::Warp(type_name) => {
+    match button {
+        CardButton::Train(type_name) | CardButton::Warp(type_name) => {
             let def = registry
                 .entity(type_name)
                 .expect("a card button names a registered type");
             priced(&def.price, def.train_time)
         }
-        CardAction::Build(type_name) => {
+        CardButton::Build(type_name) => {
             let def = registry
                 .entity(type_name)
                 .expect("a card button names a registered type");
             priced(&def.price, def.rise_time())
         }
-        CardAction::Research(research) => {
+        CardButton::Research(research) => {
             let def = registry
                 .research_def(*research)
                 .expect("a card button names a registered research");
             priced(&def.price, Some(def.research_time))
         }
-        CardAction::Skill(skill) | CardAction::PlayerSkill(skill) => {
+        CardButton::Skill(skill) | CardButton::PlayerSkill(skill) => {
             let def = registry
                 .skill_def(*skill)
                 .expect("a card button names a registered skill");
@@ -2063,7 +1706,7 @@ fn price_words(world: &World, action: &CardAction) -> String {
             ));
             parts.join(", ")
         }
-        CardAction::Morph(type_name) => world
+        CardButton::Morph(type_name) => world
             .resource::<Leading>()
             .0
             .and_then(|id| world.resource::<EntityIndex>().interactable(world, id))
@@ -2080,11 +1723,13 @@ fn price_words(world: &World, action: &CardAction) -> String {
                     })
             })
             .unwrap_or_default(),
-        CardAction::CancelMorph | CardAction::CancelTrain | CardAction::CancelResearch => {
-            String::new()
-        }
-        CardAction::Load => "Pick a unit to take in".to_string(),
-        CardAction::Unload => "Let everyone inside out".to_string(),
+        CardButton::CancelBuild
+        | CardButton::CancelMorph
+        | CardButton::CancelTrain
+        | CardButton::CancelResearch
+        | CardButton::SelectBrood => String::new(),
+        CardButton::Load => "Pick a unit to take in".to_string(),
+        CardButton::Unload | CardButton::UnloadTo => "Let everyone inside out".to_string(),
     }
 }
 
@@ -2109,29 +1754,32 @@ fn cost_parts(costs: &[Cost]) -> Vec<String> {
     parts
 }
 
-/// Why a grayed card button is grayed, and what would light it: the unmet
+/// Why a refused card button is refused, and what would allow it: the unmet
 /// part of a requirement in words, or what the start check refused.
 fn card_hint(
     world: &mut World,
     player: PlayerId,
     leading: Option<Entity>,
-    action: &CardAction,
+    button: &CardButton,
     refused: &dyn Fn(&World, Order) -> Option<String>,
 ) -> String {
     // The one read that walks the queues, taken before the registry is held.
-    let under_way = match action {
-        CardAction::Research(research) => research_under_way(world, player, *research),
-        CardAction::Train(_)
-        | CardAction::Warp(_)
-        | CardAction::Build(_)
-        | CardAction::Skill(_)
-        | CardAction::PlayerSkill(_)
-        | CardAction::Morph(_)
-        | CardAction::CancelMorph
-        | CardAction::CancelTrain
-        | CardAction::CancelResearch
-        | CardAction::Load
-        | CardAction::Unload => false,
+    let under_way = match button {
+        CardButton::Research(research) => research_under_way(world, player, *research),
+        CardButton::Train(_)
+        | CardButton::Warp(_)
+        | CardButton::Build(_)
+        | CardButton::Skill(_)
+        | CardButton::PlayerSkill(_)
+        | CardButton::Morph(_)
+        | CardButton::CancelMorph
+        | CardButton::CancelTrain
+        | CardButton::CancelBuild
+        | CardButton::CancelResearch
+        | CardButton::SelectBrood
+        | CardButton::Load
+        | CardButton::Unload
+        | CardButton::UnloadTo => false,
     };
     let world: &World = world;
     let registry = world.resource::<ContentRegistry>();
@@ -2152,22 +1800,20 @@ fn card_hint(
         raising_refused(world, leading, type_name)
             .then(|| "Already bound to its other end".to_string())
     };
-    match action {
-        CardAction::Train(type_name) => of_type(type_name)
+    match button {
+        CardButton::Train(type_name) => of_type(type_name)
             .or_else(|| bound(type_name))
             .or_else(|| refused(world, Order::Train))
             .unwrap_or_default(),
         // The leading warper's refusal, or, when it may warp the type in, that
         // its own warp-in is on its way.
-        CardAction::Warp(type_name) => leading
-            .map(
-                |warper| match warp::judge_warper(world, player, warper, type_name) {
-                    Ok(()) => "Warp-in on its way".to_string(),
-                    Err(refusal) => warp_refusal_words(world, warper, refusal),
-                },
-            )
-            .unwrap_or_default(),
-        CardAction::Build(type_name) => of_type(type_name)
+        CardButton::Warp(type_name) => leading.map_or_default(|warper| {
+            match warp::judge_warper(world, player, warper, type_name) {
+                Ok(()) => "Warp-in on its way".to_string(),
+                Err(refusal) => warp_refusal_words(world, warper, refusal),
+            }
+        }),
+        CardButton::Build(type_name) => of_type(type_name)
             .or_else(|| bound(type_name))
             .or_else(|| {
                 leading
@@ -2177,7 +1823,7 @@ fn card_hint(
                     .filter(|words| !words.is_empty())
             })
             .unwrap_or_default(),
-        CardAction::Research(research) => {
+        CardButton::Research(research) => {
             if world
                 .resource::<PlayerResearch>()
                 .is_completed(player, *research)
@@ -2200,7 +1846,7 @@ fn card_hint(
                     .unwrap_or_default()
             }
         }
-        CardAction::Skill(skill) => {
+        CardButton::Skill(skill) => {
             let unmet = registry
                 .skill_def(*skill)
                 .and_then(|def| needs(&def.requires));
@@ -2224,13 +1870,13 @@ fn card_hint(
                 }
             }
         }
-        CardAction::PlayerSkill(skill) => registry
+        CardButton::PlayerSkill(skill) => registry
             .skill_def(*skill)
             .and_then(|def| needs(&def.requires))
             .unwrap_or_default(),
         // The change is read off the leading entity's own transition: its
         // requirements first, then what the start check refused.
-        CardAction::Morph(type_name) => leading
+        CardButton::Morph(type_name) => leading
             .and_then(|entity| {
                 let transition = entity_def::of(world, entity)
                     .morphs
@@ -2252,19 +1898,22 @@ fn card_hint(
                     pretty_name(type_name)
                 )
             }),
-        CardAction::CancelMorph => "The change is committed".to_string(),
-        CardAction::CancelTrain => "Nothing is being trained".to_string(),
-        CardAction::CancelResearch => "Nothing is being researched".to_string(),
-        CardAction::Load => leading
-            .map(|entity| operation_words(world, entity, entity_def::operation(world, entity)))
-            .unwrap_or_default(),
-        CardAction::Unload => leading
+        CardButton::CancelMorph => "The change is committed".to_string(),
+        CardButton::CancelTrain => "Nothing is being trained".to_string(),
+        CardButton::CancelResearch => "Nothing is being researched".to_string(),
+        CardButton::CancelBuild | CardButton::SelectBrood => {
+            unreachable!("the card judges these buttons always available")
+        }
+        CardButton::Load => leading.map_or_default(|entity| {
+            operation_words(world, entity, entity_def::operation(world, entity))
+        }),
+        CardButton::Unload | CardButton::UnloadTo => leading
             .and_then(|entity| {
                 orders::can_start(world, entity, &Order::Unload { at: None })
                     .err()
                     .map(|refusal| (entity, refusal))
             })
-            .map(|(entity, refusal)| match refusal {
+            .map_or_default(|(entity, refusal)| match refusal {
                 Refusal::NothingToDo => "Nobody inside".to_string(),
                 Refusal::Incapable
                 | Refusal::Rising
@@ -2276,8 +1925,7 @@ fn card_hint(
                 | Refusal::NoRoom
                 | Refusal::OutOfReach
                 | Refusal::NoSupply => refusal_words(world, entity, refusal),
-            })
-            .unwrap_or_default(),
+            }),
     }
 }
 
@@ -2342,10 +1990,7 @@ fn unmet_words(
         Requirement::Any(items) => {
             let mut unmet: Vec<String> = Vec::new();
             for item in items {
-                match unmet_words(world, player, leading, item) {
-                    Some(words) => unmet.push(words),
-                    None => return None,
-                }
+                unmet.push(unmet_words(world, player, leading, item)?);
             }
             Some(format!("({})", unmet.join(" or ")))
         }
@@ -2534,202 +2179,26 @@ fn research_under_way(world: &mut World, player: PlayerId, research: ResearchId)
     })
 }
 
-/// Starts placing the button's building when a build button is clicked; the
-/// existing placement flow then handles the ghost and the confirming click.
-///
-/// An annex is the exception: it stands in a dock of the building that raises
-/// it and nowhere else, so the click sends the command at that dock's cell
-/// instead of arming a placement.
-pub fn build_card_input(world: &mut World) {
-    let mut clicked: Vec<(Entity, Interaction, String, Option<CardGate>)> = Vec::new();
-    let mut query = world.query_filtered::<
-        (Entity, &Interaction, &BuildButton, Option<&CardGate>),
-        Changed<Interaction>,
-    >();
-    for (entity, interaction, button, gate) in query.iter(world) {
-        clicked.push((
-            entity,
-            *interaction,
-            button.type_name.clone(),
-            gate.copied(),
-        ));
-    }
-
-    for (entity, interaction, type_name, gate) in clicked {
-        match interaction {
-            Interaction::Pressed if shut(gate.as_ref()) => {}
-            Interaction::Pressed => {
-                let annex = world
-                    .resource::<ContentRegistry>()
-                    .entity(&type_name)
-                    .is_some_and(|def| def.annex.is_some());
-                // The building that raises it is whatever the card is
-                // showing, which is the selection's leading entity.
-                let selected = world
-                    .resource::<Leading>()
-                    .0
-                    .and_then(|id| world.resource::<EntityIndex>().interactable(world, id));
-                match (annex, selected) {
-                    (true, Some(selected)) => {
-                        let builder = entity_def::simulation_id(world, selected);
-                        // A builder may list an annex without offering a dock
-                        // that takes it, and there is nowhere to send the
-                        // order then.
-                        let annex_def = world
-                            .resource::<ContentRegistry>()
-                            .entity(&type_name)
-                            .expect("the card names a registered type")
-                            .clone();
-                        if let Some(at) = annex::dock_anchor_for(world, selected, &annex_def) {
-                            world
-                                .resource_mut::<PendingInput>()
-                                .push(PlayerCommand::BuildEntity {
-                                    builder,
-                                    type_name,
-                                    anchor: at,
-                                    // As every other build click does: a
-                                    // pending one is replaced rather than
-                                    // piling a second order on the primary,
-                                    // and a soft flush leaves its training be.
-                                    flush: true,
-                                });
-                        }
-                    }
-                    // The card outlived the entity it was drawn for.
-                    (true, None) => {}
-                    (false, _) => {
-                        *world.resource_mut::<InputMode>() = InputMode::PlacingBuild(type_name);
-                    }
-                }
-            }
-            Interaction::Hovered => set_background(world, entity, BUILD_HOVERED),
-            Interaction::None => set_background(world, entity, BUILD_NORMAL),
-        }
-    }
-}
-
-/// Whether a gated button's last verdict grays it out. A button not judged
-/// yet — the frame its card was built — passes the click on, and the
-/// executor refuses what it must.
-fn shut(gate: Option<&CardGate>) -> bool {
-    match gate {
-        Some(CardGate::Shut) => true,
-        Some(CardGate::Open) => false,
-        None => false,
-    }
-}
-
-/// Paints one button's background.
-fn set_background(world: &mut World, button: Entity, color: Color) {
-    if let Some(mut background) = world.entity_mut(button).get_mut::<BackgroundColor>() {
-        *background = BackgroundColor(color);
-    }
-}
-
-/// Handles a click on a skill button: a self-cast fires for every selected
-/// unit at once; a targeted skill arms the click that names the target.
-pub fn skill_card_input(
-    mut buttons: Query<
-        (
-            &Interaction,
-            &SkillButton,
-            &mut BackgroundColor,
-            Option<&CardGate>,
-        ),
-        Changed<Interaction>,
-    >,
-    registry: Res<ContentRegistry>,
-    session: Res<GameSession>,
-    selection: Res<Selection>,
-    mut mode: ResMut<InputMode>,
-    mut pending: ResMut<PendingInput>,
-) {
-    for (interaction, button, mut color, gate) in &mut buttons {
-        match interaction {
-            Interaction::Pressed if shut(gate) => {}
-            Interaction::Pressed => {
-                let Some(def) = registry.skill_def(button.skill) else {
-                    continue;
-                };
-                let target = def
-                    .entity_effect()
-                    .expect("entity types declare only entity-cast skills")
-                    .target();
-                match target {
-                    // Self-cast: fires immediately for every selected unit that
-                    // has the skill.
-                    EntityCastTarget::Caster => {
-                        let Some(local) = session.local_player() else {
-                            continue;
-                        };
-                        for &caster in selection.get(local) {
-                            pending.push(PlayerCommand::UseSkill {
-                                skill: button.skill,
-                                caster: SkillCasterRef::Entity(caster),
-                                target: None,
-                            });
-                        }
-                    }
-                    // Targeted cast: arm the click that names the target.
-                    EntityCastTarget::Standing { .. }
-                    | EntityCastTarget::Ground { .. }
-                    | EntityCastTarget::Fallen { .. } => {
-                        *mode = InputMode::Targeting(TargetedOrder::Skill(button.skill));
-                    }
-                }
-            }
-            Interaction::Hovered => *color = BackgroundColor(SKILL_HOVERED),
-            Interaction::None => *color = BackgroundColor(SKILL_NORMAL),
-        }
-    }
-}
-
-/// Casts its button's player skill when clicked.
-pub fn player_skill_card_input(
-    mut buttons: Query<
-        (
-            &Interaction,
-            &PlayerSkillButton,
-            &mut BackgroundColor,
-            Option<&CardGate>,
-        ),
-        Changed<Interaction>,
-    >,
-    mut pending: ResMut<PendingInput>,
-) {
-    for (interaction, button, mut color, gate) in &mut buttons {
-        match interaction {
-            Interaction::Pressed if shut(gate) => {}
-            Interaction::Pressed => {
-                pending.push(PlayerCommand::UseSkill {
-                    skill: button.skill,
-                    caster: SkillCasterRef::Player,
-                    target: None,
-                });
-            }
-            Interaction::Hovered => *color = BackgroundColor(SKILL_HOVERED),
-            Interaction::None => *color = BackgroundColor(SKILL_NORMAL),
-        }
-    }
-}
-
 /// Shows the player skill's cooldown on its button.
 pub fn update_player_skill_cooldown(
     session: Res<GameSession>,
     registry: Res<ContentRegistry>,
     skills: Res<PlayerSkills>,
-    buttons: Query<(&PlayerSkillButton, &Children)>,
-    mut texts: Query<&mut Text>,
+    buttons: Query<(&CardButton, &Children)>,
+    mut labels: Query<&mut Text, With<ButtonLabel>>,
 ) {
     // A watcher casts nothing, so there is no cooldown of its own to label.
     let Some(local) = session.local_player() else {
         return;
     };
-    for (button, children) in &buttons {
-        let name = pretty_name(registry.skill_name(button.skill).unwrap_or("skill"));
-        let label = cooldown_label(name, skills.cooldown(local, button.skill));
+    for (card, children) in &buttons {
+        let &CardButton::PlayerSkill(skill) = card else {
+            continue;
+        };
+        let name = pretty_name(registry.skill_name(skill).unwrap_or("skill"));
+        let label = cooldown_label(name, skills.cooldown(local, skill));
         for &child in children {
-            if let Ok(mut text) = texts.get_mut(child)
+            if let Ok(mut text) = labels.get_mut(child)
                 && text.0 != label
             {
                 text.0 = label.clone();
@@ -2744,8 +2213,8 @@ pub fn update_skill_cooldowns(
     registry: Res<ContentRegistry>,
     leading: Res<Leading>,
     entities: Query<(&EntityInfoComponent, &SkillsComponent)>,
-    buttons: Query<(&SkillButton, &Children)>,
-    mut texts: Query<&mut Text>,
+    buttons: Query<(&CardButton, &Children)>,
+    mut labels: Query<&mut Text, With<ButtonLabel>>,
 ) {
     let Some(id) = leading.0 else {
         return;
@@ -2757,16 +2226,19 @@ pub fn update_skill_cooldowns(
     else {
         return;
     };
-    for (button, children) in &buttons {
+    for (card, children) in &buttons {
+        let &CardButton::Skill(skill) = card else {
+            continue;
+        };
         // A card still showing the last selection's buttons waits for its
         // rebuild: the new leader is not asked after a skill it lacks.
-        if !skills.skills().any(|skill| skill == button.skill) {
+        if !skills.skills().any(|own| own == skill) {
             continue;
         }
-        let name = pretty_name(registry.skill_name(button.skill).unwrap_or("skill"));
-        let label = cooldown_label(name, skills.cooldown(button.skill));
+        let name = pretty_name(registry.skill_name(skill).unwrap_or("skill"));
+        let label = cooldown_label(name, skills.cooldown(skill));
         for &child in children {
-            if let Ok(mut text) = texts.get_mut(child)
+            if let Ok(mut text) = labels.get_mut(child)
                 && text.0 != label
             {
                 text.0 = label.clone();
@@ -2785,13 +2257,16 @@ fn cooldown_label(name: String, cooldown: Cooldown) -> String {
     }
 }
 
-/// Rebuilds the control-group roster when the groups change: a chip per non-empty
-/// group of the local player, labelled with its recall key and member count.
+/// Keeps the control-group roster at one chip per non-empty group of the local
+/// player, in group order, labeled with its recall key and member count: a
+/// chip is relabeled in place, spawned when its group fills and despawned
+/// when it empties.
 pub fn update_group_roster(
     session: Res<GameSession>,
     groups: Res<ControlGroups>,
     roster: Query<Entity, With<GroupRoster>>,
-    chips: Query<Entity, With<GroupButton>>,
+    chips: Query<(Entity, &GroupButton, &Children)>,
+    mut labels: Query<&mut Text, With<ButtonLabel>>,
     mut commands: Commands,
 ) {
     if !groups.is_changed() {
@@ -2800,43 +2275,96 @@ pub fn update_group_roster(
     let Ok(roster) = roster.single() else {
         return;
     };
-    for chip in &chips {
-        commands.entity(chip).despawn();
-    }
-    // A watcher holds no control groups; the chips stay despawned.
-    let Some(local) = session.local_player() else {
-        return;
+    // An observer holds no control groups, so it keeps no chips.
+    let wanted: Vec<(u8, usize)> = match session.local_player() {
+        Some(local) => (0..control_groups::CONTROL_GROUP_COUNT)
+            .map(|group| (group as u8, groups.get(local, group).len()))
+            .filter(|&(_, count)| count > 0)
+            .collect(),
+        None => Vec::new(),
     };
-    commands.entity(roster).with_children(|parent| {
-        for group in 0..control_groups::CONTROL_GROUP_COUNT {
-            let count = groups.get(local, group).len();
-            if count == 0 {
-                continue;
+    let mut shown: Vec<u8> = Vec::new();
+    for (chip, tag, children) in &chips {
+        match wanted.iter().find(|&&(group, _)| group == tag.group) {
+            Some(&(group, count)) => {
+                shown.push(group);
+                let label = chip_label(group, count);
+                for &child in children {
+                    if let Ok(mut text) = labels.get_mut(child)
+                        && text.0 != label
+                    {
+                        text.0 = label.clone();
+                    }
+                }
             }
-            // The recall key is a client concern: group index 0..9 maps to keys 1..9,0.
-            let key = (group + 1) % control_groups::CONTROL_GROUP_COUNT;
-            parent.spawn((
-                GroupButton { group: group as u8 },
-                card_button(&format!("{key}: {count}"), BUTTON_NORMAL),
-            ));
+            None => commands.entity(chip).despawn(),
         }
-    });
+    }
+    for (index, &(group, count)) in wanted.iter().enumerate() {
+        if shown.contains(&group) {
+            continue;
+        }
+        let chip = commands
+            .spawn((
+                GroupButton { group },
+                card_button(&chip_label(group, count), button::PLAIN),
+            ))
+            .id();
+        commands.entity(roster).insert_children(index, &[chip]);
+    }
 }
 
-/// Recalls a group when its roster chip is clicked.
+/// Shows the player-cast buttons and the group roster only while the local
+/// seat commands.
+pub fn show_player_controls(
+    session: Res<GameSession>,
+    mut controls: Query<&mut Visibility, Or<(With<GroupRoster>, With<PlayerSkillBar>)>>,
+) {
+    let shown = if input::seat_commands(&session) {
+        Visibility::Inherited
+    } else {
+        Visibility::Hidden
+    };
+    for mut visibility in &mut controls {
+        visibility.set_if_neq(shown);
+    }
+}
+
+/// Once the local seat stops commanding, defeated or with the game decided,
+/// lets go of every held card, roster and player-cast button, and disarms an
+/// armed order.
+pub fn stand_down_controls(
+    session: Res<GameSession>,
+    mut mode: ResMut<InputMode>,
+    mut verdict: ResMut<AimVerdict>,
+    held: Query<Entity, (With<Pressed>, Or<(With<CardButton>, With<GroupButton>)>)>,
+    mut commands: Commands,
+) {
+    if input::seat_commands(&session) {
+        return;
+    }
+    for held_button in &held {
+        commands.entity(held_button).try_remove::<Pressed>();
+    }
+    if !matches!(*mode, InputMode::Normal) {
+        *mode = InputMode::Normal;
+    }
+    if !matches!(*verdict, AimVerdict::Idle) {
+        *verdict = AimVerdict::Idle;
+    }
+}
+
+/// Recalls a group when its roster chip is pushed.
 pub fn group_roster_input(
-    mut chips: Query<(&Interaction, &GroupButton, &mut BackgroundColor), Changed<Interaction>>,
+    pushed: On<Pushed>,
+    chips: Query<&GroupButton>,
     mut pending: ResMut<PendingInput>,
 ) {
-    for (interaction, chip, mut color) in &mut chips {
-        match interaction {
-            Interaction::Pressed => pending.push(PlayerCommand::RecallGroup {
-                group: chip.group,
-                mode: SelectMode::Replace,
-            }),
-            Interaction::Hovered => *color = BackgroundColor(BUTTON_HOVERED),
-            Interaction::None => *color = BackgroundColor(BUTTON_NORMAL),
-        }
+    if let Ok(chip) = chips.get(pushed.entity) {
+        pending.push(PlayerCommand::RecallGroup {
+            group: chip.group,
+            mode: SelectMode::Replace,
+        });
     }
 }
 
@@ -2864,4 +2392,103 @@ fn working_topic(entry: &OrderEntry) -> Option<ResearchId> {
     } else {
         None
     }
+}
+
+/// Places the building a build button names: a dock order for an annex, an
+/// armed placement for anything else.
+fn build_click(world: &mut World, type_name: String) {
+    let annex = world
+        .resource::<ContentRegistry>()
+        .entity(&type_name)
+        .is_some_and(|def| def.annex.is_some());
+    // The building that raises it is whatever the card is showing, which is
+    // the selection's leading entity.
+    let selected = world
+        .resource::<Leading>()
+        .0
+        .and_then(|id| world.resource::<EntityIndex>().interactable(world, id));
+    match (annex, selected) {
+        (true, Some(selected)) => {
+            let builder = entity_def::simulation_id(world, selected);
+            // A builder may list an annex without offering a dock that takes
+            // it, and there is nowhere to send the order then.
+            let annex_def = world
+                .resource::<ContentRegistry>()
+                .entity(&type_name)
+                .expect("the card names a registered type")
+                .clone();
+            if let Some(at) = annex::dock_anchor_for(world, selected, &annex_def) {
+                world
+                    .resource_mut::<PendingInput>()
+                    .push(PlayerCommand::BuildEntity {
+                        builder,
+                        type_name,
+                        anchor: at,
+                        // As every other build click does: a pending one is
+                        // replaced rather than piling a second order on the
+                        // primary, and a soft flush leaves its training be.
+                        flush: true,
+                    });
+            }
+        }
+        // The card outlived the entity it was drawn for.
+        (true, None) => {}
+        (false, _) => {
+            *world.resource_mut::<InputMode>() = InputMode::PlacingBuild(type_name);
+        }
+    }
+}
+
+/// A click on a skill button: a self-cast fires for every selected unit at
+/// once; a targeted skill arms the click that names the target.
+fn skill_click(
+    skill: SkillId,
+    registry: &ContentRegistry,
+    session: &GameSession,
+    selection: &Selection,
+    mode: &mut InputMode,
+    pending: &mut PendingInput,
+) {
+    let Some(def) = registry.skill_def(skill) else {
+        return;
+    };
+    let target = def
+        .entity_effect()
+        .expect("entity types declare only entity-cast skills")
+        .target();
+    match target {
+        EntityCastTarget::Caster => {
+            let Some(local) = session.local_player() else {
+                return;
+            };
+            for &caster in selection.get(local) {
+                pending.push(PlayerCommand::UseSkill {
+                    skill,
+                    caster: SkillCasterRef::Entity(caster),
+                    target: None,
+                });
+            }
+        }
+        EntityCastTarget::Standing { .. }
+        | EntityCastTarget::Ground { .. }
+        | EntityCastTarget::Fallen { .. } => {
+            *mode = InputMode::Targeting(TargetedOrder::Skill(skill));
+        }
+    }
+}
+
+/// Writes `message` into the help line when it reads otherwise.
+fn write_help(text: &mut Query<&mut Text, With<HelpText>>, message: &str) {
+    if let Ok(mut text) = text.single_mut()
+        && text.0 != message
+    {
+        text.0 = message.to_string();
+    }
+}
+
+/// A roster chip's label: the group's recall key and its member count.
+fn chip_label(group: u8, count: usize) -> String {
+    // Group index 0..9 maps to keys 1..9,0.
+    let key = (group as usize + 1) % control_groups::CONTROL_GROUP_COUNT;
+    format!("{key}: {count}")
 }

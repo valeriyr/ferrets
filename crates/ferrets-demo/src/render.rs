@@ -93,23 +93,23 @@ use ferrets_bevy::{
 };
 use ferrets_demo_content::maps;
 
-use crate::{map, scenario::CurrentScenario, states::InGameUi};
+use crate::{input, map, scenario::CurrentScenario, states::InGameUi};
 
-/// The one colour every projectile in flight is drawn in, so shape alone tells the
+/// The one color every projectile in flight is drawn in, so shape alone tells the
 /// kinds apart.
 const SHOT_COLOR: Color = Color::srgb(1.0, 0.82, 0.4);
 
-/// The colour a body's own look is traced in.
+/// The color a body's own look is traced in.
 pub const LOOK_COLOR: Color = Color::srgb(1.0, 1.0, 0.4);
 
-/// The colour a gun's bearing is traced in.
+/// The color a gun's bearing is traced in.
 ///
 /// A different hue from [`LOOK_COLOR`] because the two answer different questions:
 /// one is where the body points, the other where the weapon is trained, and on a
 /// building only the second ever moves. Warm rather than cool — the keep that
 /// carries four of them sits in water, which a cool line would sink into.
 pub const BEARING_COLOR: Color = Color::srgb(1.0, 0.45, 0.25);
-/// What a body on the ground is drawn in: grey, and fading as it decays.
+/// What a body on the ground is drawn in: gray, and fading as it decays.
 pub const REMAINS_COLOR: Color = Color::srgba(0.45, 0.44, 0.42, 1.0);
 
 /// Screen pixels per grid cell.
@@ -413,26 +413,6 @@ fn side_representatives(session: &GameSession) -> Vec<PlayerId> {
     sides
 }
 
-/// Drops everything the view kept for the game just left, on entering a new
-/// one. All of it keys off a tick or a simulation id, and both restart with a
-/// new game.
-pub fn reset_per_game(
-    mut watch: ResMut<ObserverPerspective>,
-    mut inspected: ResMut<crate::input::Inspected>,
-    mut ghosts: ResMut<Ghosts>,
-    mut pulses: ResMut<SkillPulses>,
-    mut puffs: ResMut<Puffs>,
-    mut relocated: ResMut<Relocated>,
-) {
-    watch.0 = None;
-    inspected.0.clear();
-    ghosts.0.clear();
-    pulses.active.clear();
-    puffs.active.clear();
-    puffs.made_out.clear();
-    relocated.0.clear();
-}
-
 /// The knowledge this node watches the map through: the local player's own
 /// team vision — or, on a node with no local player, whatever
 /// [`ObserverPerspective`] holds: everything, or one chosen player's view.
@@ -482,7 +462,7 @@ impl Default for Smoothing {
 /// Toggles the smoothing (see [`Smoothing`]) on the `I` key.
 pub fn toggle_smoothing(keys: Res<ButtonInput<KeyCode>>, mut smoothing: ResMut<Smoothing>) {
     if keys.just_pressed(KeyCode::KeyI) {
-        smoothing.0 = !smoothing.0;
+        smoothing.0.toggle();
     }
 }
 
@@ -848,7 +828,7 @@ pub fn attach_sprites(
         let def = registry.def(info.type_id());
         let size = def.location.unwrap().size();
         let center = world_point(location.position) + lift(&registry, def);
-        // Remains wear whoever fell there: the fallen type's silhouette, greyed
+        // Remains wear whoever fell there: the fallen type's silhouette, grayed
         // and drawn small, so a field of bodies reads as bodies rather than as
         // a crowd of whatever they were.
         let (shape, color, scale): (Shape, Color, f32) = match corpse {
@@ -1260,7 +1240,7 @@ pub fn attach_sprites(
                 });
             }
             Shape::EntangledMine => {
-                // A mine, in a mine's colour, bound by a ring of the owner's
+                // A mine, in a mine's color, bound by a ring of the owner's
                 // roots round its middle — nothing like the corner roots a
                 // walking ancient carries — with a darker shaft at its heart.
                 let px = Vec2::new(size.width as f32, size.height as f32) * CELL_PX * 0.85;
@@ -1317,7 +1297,7 @@ pub fn attach_sprites(
                         Transform::from_translation(Vec3::new(0.0, 0.0, 0.2)),
                     ));
                     // The pipe the load leaves by, over one corner of the
-                    // base, in the colour of whoever draws through it: every
+                    // base, in the color of whoever draws through it: every
                     // other part is the seam's own gold, which would leave a
                     // rival's refinery reading as unclaimed ground.
                     parent.spawn((
@@ -1934,7 +1914,7 @@ pub fn attach_sprites(
 /// Strips the render components of any entity whose type was rewritten or whose
 /// owner changed, so [`attach_sprites`] rebuilds it — a gryphon that lands must
 /// stop wearing its flight silhouette, and a seized annex must stop wearing the
-/// colour of the player who lost it.
+/// color of the player who lost it.
 ///
 /// `Changed` also fires the tick a component is added, but a freshly spawned
 /// entity is not yet [`Renderable`], so only real rewrites pass the filter.
@@ -2285,20 +2265,35 @@ pub(crate) enum SightingJudge {
     NoSeat,
 }
 
+/// System set for the keys that choose what the world view shows.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ChoosesView;
+
 /// System set for everything that reads the sighting stamp
 /// [`refresh_sightings`] writes, ordered after that pass.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ReadsSightings;
 
-/// What the sightings were last stamped from.
+/// The view a picture of the world is judged from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SightingsKey {
-    /// The tick the stamps were judged at.
+pub struct ViewKey {
+    /// The tick the picture shows.
     tick: u32,
-    /// The player whose side was viewed, or none for the whole map.
+    /// The player whose side is viewed, or none for the whole map.
     viewed: Option<PlayerId>,
     /// The fog reveal.
     reveal: FogReveal,
+}
+
+impl ViewKey {
+    /// The view this node shows now.
+    pub fn of(session: &GameSession, watch: &ObserverPerspective, reveal: FogReveal) -> Self {
+        Self {
+            tick: session.tick(),
+            viewed: viewed_player(session, watch),
+            reveal,
+        }
+    }
 }
 
 /// Stamps every drawn entity with what this node's perspective makes of it
@@ -2306,22 +2301,16 @@ pub struct SightingsKey {
 /// or everything when the spectator watches the whole map or the fog is
 /// lifted.
 ///
-/// The pass runs once per change of the tick, the perspective or the fog
-/// reveal, and writes a stamp only where it differs from the one already
-/// there; a freshly attached sprite is stamped the frame it appears. The
-/// viewed seat's senses are resolved once per pass.
-pub fn refresh_sightings(world: &mut World, mut last: Local<Option<SightingsKey>>) {
-    let viewed = viewed_player(
+/// The pass runs once per change of the view ([`ViewKey`]), and writes a
+/// stamp only where it differs from the one already there; a freshly attached
+/// sprite is stamped the frame it appears. The viewed seat's senses are
+/// resolved once per pass.
+pub fn refresh_sightings(world: &mut World, mut last: Local<Option<ViewKey>>) {
+    let key = ViewKey::of(
         world.resource::<GameSession>(),
         world.resource::<ObserverPerspective>(),
+        *world.resource::<FogReveal>(),
     );
-    let reveal = *world.resource::<FogReveal>();
-    let tick = world.resource::<GameSession>().tick();
-    let key = SightingsKey {
-        tick,
-        viewed,
-        reveal,
-    };
     let unchanged = *last == Some(key);
     *last = Some(key);
     let judge = sighting_judge(world);
@@ -2474,12 +2463,14 @@ pub fn draw_air_shadows(
     }
 }
 
-/// Draws a ring around the local player's selected entities (run in `Update`).
+/// Draws the selection rings (run in `Update`): around the commanding seat's
+/// selection, or what a seat that does not command inspects, and for an
+/// observer around every player's selection as well.
 pub fn draw_selection(
     mut gizmos: Gizmos,
     session: Res<GameSession>,
     selection: Res<Selection>,
-    inspected: Res<crate::input::Inspected>,
+    inspected: Res<input::Inspected>,
     registry: Res<ContentRegistry>,
     map: Res<Map>,
     watch: Res<ObserverPerspective>,
@@ -2495,14 +2486,15 @@ pub fn draw_selection(
         (With<Renderable>, Without<HiddenComponent>),
     >,
 ) {
-    // A playing node rings its own selection. A defeated player rings only
-    // what it inspects — every player's selection is enemy attention, and a
-    // player, eliminated or not, knows only what its side knows. An observer
+    // A commanding node rings its own selection. A player that no longer
+    // commands, defeated or with the game decided, rings only what it
+    // inspects — every player's selection is enemy attention, and a player,
+    // eliminated or not, knows only what its side knows. An observer
     // rings its inspection first, then every player's selection in that
     // player's color — what each player is doing is half of what a caster
     // narrates.
     let rings: Vec<(&[SimulationId], Color)> = match session.local_role() {
-        LocalRole::Player(local) if session.is_player_live(local) => {
+        LocalRole::Player(local) if input::seat_commands(&session) => {
             vec![(selection.get(local), Color::srgb(0.2, 1.0, 0.4))]
         }
         LocalRole::Player(_) => vec![(&inspected.0[..], Color::srgb(0.95, 0.95, 1.0))],
@@ -3007,7 +2999,7 @@ pub fn draw_shots(
         if !reveal.reveals() && !sees(&session, &watch, &grid, cell.x, cell.y) {
             continue;
         }
-        // Shapes tell the kinds apart; the colour is shared so every shot in the air
+        // Shapes tell the kinds apart; the color is shared so every shot in the air
         // reads as the same class of thing at a glance.
         let at = at.truncate();
         match shot_shape(registry.projectile_name(shot.projectile)) {
@@ -3040,7 +3032,7 @@ enum ShotShape {
     },
     /// A triangle, for a shot that bursts on arrival.
     Shell {
-        /// Distance from the centre to a corner, in pixels.
+        /// Distance from the center to a corner, in pixels.
         circumradius: f32,
     },
 }
@@ -3085,8 +3077,12 @@ pub fn draw_rally(
 ) {
     const COLOR: Color = Color::srgb(1.0, 0.65, 0.2);
 
-    // Rally lines are own-units UI: a node with no local player owns nothing.
-    let Some(local) = session.local_player() else {
+    // Rally lines are the commanding seat's UI: a node that commands nothing
+    // draws none.
+    let Some(local) = session
+        .local_player()
+        .filter(|_| input::seat_commands(&session))
+    else {
         return;
     };
     for (info, location, owner, rally) in &holders {
@@ -3122,7 +3118,7 @@ pub fn draw_rally(
 
 /// Draws a short line from each entity's center along the look it is drawn at
 /// (Update): where a body points, or where a gun is trained, each in its own
-/// colour ([`LOOK_COLOR`], [`BEARING_COLOR`]).
+/// color ([`LOOK_COLOR`], [`BEARING_COLOR`]).
 ///
 /// The drawn look rather than the simulation's own: between two ticks the sprite
 /// is part way from one bearing to the next, and a line taken straight from the
@@ -3440,8 +3436,8 @@ pub fn repair_link_color(
 }
 
 /// Tints each field tile by what covers its cell, every shown field layered
-/// over the ones before it. Coverage changes only with the tick or the
-/// perspective, so the pass runs once per change of those.
+/// over the ones before it, once per change of the view ([`ViewKey`]) and
+/// whenever a field tile is spawned.
 pub fn update_field_overlay(
     session: Res<GameSession>,
     registry: Res<ContentRegistry>,
@@ -3450,13 +3446,15 @@ pub fn update_field_overlay(
     reveal: Res<FogReveal>,
     watch: Res<ObserverPerspective>,
     mut tiles: Query<(&FieldTile, &mut Sprite)>,
-    mut last: Local<Option<(u32, Option<PlayerId>, FogReveal)>>,
+    added: Query<(), Added<FieldTile>>,
+    mut last: Local<Option<ViewKey>>,
 ) {
-    let viewed = viewed_player(&session, &watch);
-    if *last == Some((session.tick(), viewed, *reveal)) {
+    let view = ViewKey::of(&session, &watch, *reveal);
+    if *last == Some(view) && added.is_empty() {
         return;
     }
-    *last = Some((session.tick(), viewed, *reveal));
+    *last = Some(view);
+    let viewed = viewed_player(&session, &watch);
     let layers = shown_fields(&registry);
     let sight = CoverageSight {
         session: &session,
@@ -4464,9 +4462,9 @@ pub fn shade_sprites(
             if materials
                 .get(&material.0)
                 .is_some_and(|m| m.color.alpha() != alpha)
-                && let Some(material) = materials.get_mut(&material.0)
+                && let Some(mut material) = materials.get_mut(&material.0)
             {
-                shade(material, alpha);
+                shade(&mut material, alpha);
             }
         }
     }
@@ -4516,9 +4514,9 @@ pub fn fade_remains(
             if materials
                 .get(&material.0)
                 .is_some_and(|m| m.color.alpha() != alpha)
-                && let Some(material) = materials.get_mut(&material.0)
+                && let Some(mut material) = materials.get_mut(&material.0)
             {
-                shade(material, alpha);
+                shade(&mut material, alpha);
             }
         }
     }

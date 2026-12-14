@@ -2,7 +2,7 @@
 //! move/send orders. Everything is issued as a `PlayerCommand` through
 //! `PendingInput`, so it flows through the deterministic command pipeline.
 
-use bevy::{prelude::*, window::PrimaryWindow};
+use bevy::{picking::hover::Hovered, prelude::*, ui::Pressed, window::PrimaryWindow};
 
 use ferrets_bevy::{
     content::{
@@ -23,6 +23,7 @@ use ferrets_bevy::{
     nav_grid::{layer_mask::LayerMask, mover_shape::MoverShape},
     netplay::NetworkActive,
     physics::body,
+    recording::playback::ReplayPlayback,
     simulation::{
         command::{PlayerCommand, SelectMode, SkillCasterRef, SkillTarget},
         components::{
@@ -66,6 +67,7 @@ use ferrets_bevy::{
 use crate::{
     camera,
     render::{self, FogReveal, Holds},
+    states::GameState,
     time::{self, SpeedStep},
 };
 
@@ -167,7 +169,7 @@ pub fn seek_input(
 }
 
 /// What the next left-click does.
-#[derive(Resource, Default)]
+#[derive(Resource, Default, Debug)]
 pub enum InputMode {
     /// Left-click selects.
     #[default]
@@ -217,13 +219,14 @@ pub enum TargetedOrder {
 #[derive(Resource, Default)]
 pub struct DragStart(Option<Vec2>);
 
-/// True when the cursor is over an interactive HUD element (a hovered or pressed
-/// button), so a world-click system should leave the click to the UI rather than
-/// acting on the map beneath it.
-fn pointer_over_ui(interactions: &Query<&Interaction>) -> bool {
-    interactions
+/// The hover and press state of every hoverable UI node.
+pub type Pointed<'w, 's> = Query<'w, 's, (&'static Hovered, Has<Pressed>)>;
+
+/// Whether the cursor is over a hoverable UI node or a button is held down.
+pub fn pointer_over_ui(pointed: &Pointed) -> bool {
+    pointed
         .iter()
-        .any(|state| !matches!(state, Interaction::None))
+        .any(|(hovered, pressed)| hovered.get() || pressed)
 }
 
 /// The world position under the cursor, if any.
@@ -410,7 +413,7 @@ pub fn selection_input(
     mut last_click: ResMut<LastClick>,
     mut gizmos: Gizmos,
     mut pending: ResMut<PendingInput>,
-    interactions: Query<&Interaction>,
+    pointed: Pointed,
     windows: Query<&Window, With<PrimaryWindow>>,
     cameras: Query<(&Camera, &GlobalTransform), With<Camera2d>>,
     entities: Query<(
@@ -427,7 +430,7 @@ pub fn selection_input(
         drag.0 = None;
         return;
     }
-    if pointer_over_ui(&interactions) {
+    if pointer_over_ui(&pointed) {
         // A click on a HUD button belongs to the UI, not the map beneath it.
         drag.0 = None;
         return;
@@ -532,7 +535,7 @@ pub fn order_input(
     registry: Res<ContentRegistry>,
     map: Res<Map>,
     mut pending: ResMut<PendingInput>,
-    interactions: Query<&Interaction>,
+    pointed: Pointed,
     windows: Query<&Window, With<PrimaryWindow>>,
     cameras: Query<(&Camera, &GlobalTransform), With<Camera2d>>,
     entities: Query<(
@@ -552,7 +555,7 @@ pub fn order_input(
     if !mouse.just_pressed(MouseButton::Right) || !matches!(*mode, InputMode::Normal) {
         return;
     }
-    if pointer_over_ui(&interactions) {
+    if pointer_over_ui(&pointed) {
         // A right-click on a HUD button must not also order units on the map.
         return;
     }
@@ -743,27 +746,39 @@ pub fn ghost_ignores(
 #[derive(Resource, Default, PartialEq, Eq)]
 pub struct Leading(pub Option<SimulationId>);
 
-/// The entities a spectator selected to look at: display-only, local to this
-/// node, and touching no synced state — a spectator's clicks never become
-/// commands.
+/// The entities a seat that does not command picked to look at:
+/// display-only, local to this node, and touching no synced state.
 #[derive(Resource, Default)]
 pub struct Inspected(pub Vec<SimulationId>);
 
-/// Whether the local player is still at the controls: command-producing input
-/// runs only while the game answers this node's commands. Its complement is
-/// what the demo calls spectating — the session only certifies who plays;
-/// that the human behind this screen is then *watching* is the demo's own
-/// knowledge, since the demo is the screen.
+/// Whether the local seat commands (see [`seat_commands`]).
 pub fn commands_live(session: Res<GameSession>) -> bool {
-    session.local_plays()
+    seat_commands(&session)
 }
 
-/// A spectator's selection: a left click picks the entity under the cursor
-/// for the info panel (Shift toggles it in and out), a drag frames a box and
-/// takes everything inside (Shift adds), a click on empty ground clears. All
-/// of it local and display-only — no command is ever produced; the sim's
-/// selection rules (buildings excluded from boxes, ownership) don't apply,
-/// because a watcher inspects anything.
+/// Whether the local seat commands: it plays, and the game has no result yet.
+pub fn seat_commands(session: &GameSession) -> bool {
+    session.local_plays() && session.result().is_none()
+}
+
+/// Whether command-producing input is live: in a game the local seat
+/// commands, not watching a replay.
+pub fn input_live(
+    state: Res<State<GameState>>,
+    playback: Option<Res<ReplayPlayback>>,
+    session: Option<Res<GameSession>>,
+) -> bool {
+    *state.get() == GameState::InGame
+        && playback.is_none()
+        && session.is_some_and(|session| seat_commands(&session))
+}
+
+/// The selection of a seat that does not command: a left click picks the
+/// entity under the cursor for the info panel (Shift toggles it in and out), a
+/// drag frames a box and takes everything inside (Shift adds), a click on empty
+/// ground clears. All of it local and display-only — no command is ever
+/// produced; the sim's selection rules (buildings excluded from boxes,
+/// ownership) don't apply, because a watcher inspects anything.
 pub fn inspect_input(
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -772,7 +787,7 @@ pub fn inspect_input(
     mut drag: ResMut<DragStart>,
     mut inspected: ResMut<Inspected>,
     mut gizmos: Gizmos,
-    interactions: Query<&Interaction>,
+    pointed: Pointed,
     windows: Query<&Window, With<PrimaryWindow>>,
     cameras: Query<(&Camera, &GlobalTransform), With<Camera2d>>,
     entities: Query<(
@@ -783,7 +798,7 @@ pub fn inspect_input(
         Has<RemainsComponent>,
     )>,
 ) {
-    if pointer_over_ui(&interactions) {
+    if pointer_over_ui(&pointed) {
         // A click on a HUD button belongs to the UI, not the map beneath it.
         drag.0 = None;
         return;
@@ -1069,7 +1084,7 @@ pub fn targeting_input(
     aim_verdict: Res<AimVerdict>,
     mut mode: ResMut<InputMode>,
     mut pending: ResMut<PendingInput>,
-    interactions: Query<&Interaction>,
+    pointed: Pointed,
     windows: Query<&Window, With<PrimaryWindow>>,
     cameras: Query<(&Camera, &GlobalTransform), With<Camera2d>>,
     entities: Query<(
@@ -1091,7 +1106,7 @@ pub fn targeting_input(
     if !mouse.just_pressed(MouseButton::Left) {
         return;
     }
-    if pointer_over_ui(&interactions) {
+    if pointer_over_ui(&pointed) {
         // A click on a HUD button belongs to the UI; keep the order armed so a
         // later click on the map still issues it.
         return;
@@ -1107,7 +1122,7 @@ pub fn targeting_input(
     match armed {
         TargetedOrder::Attack => {
             // An entity under the cursor is attacked as named — the executor
-            // honours the order against allies too; an empty cell is attacked
+            // honors the order against allies too; an empty cell is attacked
             // toward, engaging whatever is met on the way.
             match entity_at(cursor, Clicked::Standing, &registry, &map, &entities) {
                 Some(target) => pending.push(PlayerCommand::Attack {
@@ -1351,7 +1366,7 @@ pub fn placement_input(
     session: Res<GameSession>,
     (fields, fog, ghosts): (Res<FieldGrid>, Res<VisibilityGrid>, Res<render::Ghosts>),
     (player_buffs, player_stats): (Res<PlayerBuffs>, Res<PlayerStats>),
-    interactions: Query<&Interaction>,
+    pointed: Pointed,
     windows: Query<&Window, With<PrimaryWindow>>,
     cameras: Query<(&Camera, &GlobalTransform), With<Camera2d>>,
     sources: Query<(
@@ -1379,7 +1394,7 @@ pub fn placement_input(
     }
     // Don't ghost or place under the cursor while it is over a HUD button — in
     // particular, the build button's own click that just entered this mode.
-    if pointer_over_ui(&interactions) {
+    if pointer_over_ui(&pointed) {
         return;
     }
 
@@ -1528,7 +1543,7 @@ pub fn warp_placement_input(
         Option<&MorphComponent>,
     )>,
     (ghosts, yielders): (Res<render::Ghosts>, Res<Yielders>),
-    interactions: Query<&Interaction>,
+    pointed: Pointed,
     windows: Query<&Window, With<PrimaryWindow>>,
     cameras: Query<(&Camera, &GlobalTransform), With<Camera2d>>,
 ) {
@@ -1545,7 +1560,7 @@ pub fn warp_placement_input(
     }
     // Neither ghost nor warp under the cursor while it is over a HUD button —
     // in particular, the card button's own click that just entered this mode.
-    if pointer_over_ui(&interactions) {
+    if pointer_over_ui(&pointed) {
         return;
     }
     let warper_def = leading
@@ -1640,7 +1655,7 @@ pub fn summon_ghost(
         Option<&MorphComponent>,
     )>,
     (ghosts, yielders): (Res<render::Ghosts>, Res<Yielders>),
-    interactions: Query<&Interaction>,
+    pointed: Pointed,
     windows: Query<&Window, With<PrimaryWindow>>,
     cameras: Query<(&Camera, &GlobalTransform), With<Camera2d>>,
 ) {
@@ -1666,7 +1681,7 @@ pub fn summon_ghost(
     let Some(local) = session.local_player() else {
         return;
     };
-    if pointer_over_ui(&interactions) {
+    if pointer_over_ui(&pointed) {
         return;
     }
     let (Ok(window), Ok((camera, camera_transform))) = (windows.single(), cameras.single()) else {

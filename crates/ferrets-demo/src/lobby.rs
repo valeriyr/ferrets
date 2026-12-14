@@ -13,6 +13,7 @@ use std::{
 use bevy::{
     input::keyboard::{Key, KeyboardInput},
     prelude::*,
+    ui::InteractionDisabled,
 };
 
 use ferrets_bevy::{
@@ -53,6 +54,7 @@ use ferrets_demo_content::{
 
 use crate::{
     ai,
+    button::{self, Activation, Pushed},
     settings::Settings,
     skirmish::CurrentSkirmish,
     states::{GameState, LobbyMode},
@@ -60,9 +62,6 @@ use crate::{
 
 /// The TCP port the host binds and clients dial.
 const TCP_PORT: u16 = 4000;
-
-const NORMAL: Color = Color::srgb(0.20, 0.20, 0.24);
-const HOVERED: Color = Color::srgb(0.30, 0.30, 0.38);
 
 //
 // ─── Resources ────────────────────────────────────────────────────────────────
@@ -131,7 +130,7 @@ impl Race {
 }
 
 /// What occupies a slot, from this node's point of view.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SlotKind {
     /// Empty, waiting for a human (network only).
     Open,
@@ -240,7 +239,9 @@ pub struct LobbyConfig {
 }
 
 impl LobbyConfig {
-    fn for_mode(mode: LobbyMode, settings: &Settings) -> Self {
+    /// A lobby of `mode`: one slot per player seat the skirmish map declares,
+    /// the local human in the first.
+    pub fn for_mode(mode: LobbyMode, settings: &Settings) -> Self {
         // One configurable row per player seat the chosen map declares.
         let map = skirmish::NAME.to_string();
         let seats = map_data(&map, settings).player_seats().count();
@@ -375,7 +376,7 @@ pub fn enter_lobby(mut commands: Commands, mode: Res<LobbyMode>, settings: Res<S
                     format!("Hosting on port {TCP_PORT} - clients dial this machine's IP");
                 commands.insert_resource(HostTcpPort(TCP_PORT));
                 commands.queue(move |world: &mut World| {
-                    world.insert_non_send_resource(LobbyLink::Host(host));
+                    world.insert_non_send(LobbyLink::Host(host));
                 });
             }
             Err(error) => {
@@ -394,8 +395,8 @@ pub fn exit_lobby(mut commands: Commands, roots: Query<Entity, With<LobbyRoot>>)
         commands.entity(entity).despawn();
     }
     commands.queue(|world: &mut World| {
-        world.remove_non_send_resource::<LobbyLink>();
-        world.remove_non_send_resource::<PendingConnect>();
+        world.remove_non_send::<LobbyLink>();
+        world.remove_non_send::<PendingConnect>();
     });
     commands.remove_resource::<HostTcpPort>();
     commands.remove_resource::<StartRequested>();
@@ -605,35 +606,25 @@ pub fn dial_addr(input: &str) -> String {
     }
 }
 
-/// Handles every lobby button.
+/// Answers a click on any lobby button this node may use now.
 pub fn lobby_buttons(
+    pushed: On<Pushed>,
     mut commands: Commands,
     mode: Res<LobbyMode>,
     link: Option<NonSendMut<LobbyLink>>,
     mut config: ResMut<LobbyConfig>,
     mut next: ResMut<NextState<GameState>>,
-    mut buttons: Query<(&Interaction, &LobbyButton, &mut BackgroundColor), Changed<Interaction>>,
+    buttons: Query<&LobbyButton>,
 ) {
     let mut link = link;
-    for (interaction, button, mut color) in &mut buttons {
-        if *interaction == Interaction::Hovered {
-            *color = BackgroundColor(HOVERED);
-            continue;
-        }
-        if *interaction == Interaction::None {
-            *color = BackgroundColor(NORMAL);
-            continue;
-        }
-        // Pressed.
+    if let Ok(button) = buttons.get(pushed.entity)
+        && allowed(*button, &mode, link.as_deref(), &config)
+    {
         match button {
             LobbyButton::Kind(slot) => cycle_kind(&mode, link.as_deref_mut(), &mut config, *slot),
             LobbyButton::Race(slot) => toggle_race(&mode, link.as_deref_mut(), &mut config, *slot),
             LobbyButton::Team(slot) => cycle_team(&mode, link.as_deref_mut(), &mut config, *slot),
-            LobbyButton::Claim(slot) => {
-                if *mode == LobbyMode::Local {
-                    claim_local(&mut config, LocalRole::Player(*slot));
-                }
-            }
+            LobbyButton::Claim(slot) => claim_local(&mut config, LocalRole::Player(*slot)),
             LobbyButton::Mode => toggle_mode(link.as_deref_mut(), &mut config),
             LobbyButton::AiHosting => toggle_ai_hosting(link.as_deref_mut(), &mut config),
             LobbyButton::Elimination => {
@@ -648,11 +639,28 @@ pub fn lobby_buttons(
             LobbyButton::Observe => toggle_observe(&mode, link.as_deref_mut(), &mut config),
             LobbyButton::Focus(field) => config.focused = *field,
             LobbyButton::Back => next.set(GameState::Menu),
-            LobbyButton::Start => {
-                if can_start(&mode, link.as_deref()) {
-                    commands.insert_resource(StartRequested);
-                }
-            }
+            LobbyButton::Start => commands.insert_resource(StartRequested),
+        }
+    }
+}
+
+/// Refuses the lobby buttons this node may not use now, with
+/// [`InteractionDisabled`].
+pub fn update_lobby_buttons(
+    mut commands: Commands,
+    mode: Res<LobbyMode>,
+    link: Option<NonSend<LobbyLink>>,
+    config: Res<LobbyConfig>,
+    buttons: Query<(Entity, &LobbyButton, Has<InteractionDisabled>)>,
+) {
+    for (entity, lobby_button, shown_refused) in &buttons {
+        let refused = !allowed(*lobby_button, &mode, link.as_deref(), &config);
+        // Queued only on a change of verdict: one command per lobby button
+        // per frame otherwise.
+        if refused != shown_refused {
+            commands
+                .entity(entity)
+                .queue(move |mut entity: EntityWorldMut| button::set_refused(&mut entity, refused));
         }
     }
 }
@@ -661,30 +669,27 @@ fn cycle_kind(mode: &LobbyMode, link: Option<&mut LobbyLink>, config: &mut Lobby
     match mode {
         // The local human's slot is fixed; the others toggle AI ↔ Closed.
         LobbyMode::Local => {
-            if config.local_seat == LocalRole::Player(slot) {
-                return;
-            }
             let kind = &mut config.slots[slot as usize].kind;
             *kind = match kind {
                 SlotKind::Ai => SlotKind::Closed,
-                _ => SlotKind::Ai,
+                SlotKind::Closed | SlotKind::Open => SlotKind::Ai,
+                SlotKind::Human => unreachable!("a local game never cycles its own seat's kind"),
             };
         }
-        // The host cycles an empty slot Open → AI → Closed; a slot a client
-        // occupies is left alone.
+        // The host cycles an empty slot Open → AI → Closed.
         LobbyMode::Host => {
-            if let Some(LobbyLink::Host(host)) = link {
-                let occupant = match config.slots[slot as usize].kind {
-                    SlotKind::Open => Occupant::Ai,
-                    SlotKind::Ai => Occupant::Closed,
-                    SlotKind::Closed => Occupant::Open,
-                    SlotKind::Human => return,
-                };
-                let _ = host.set_occupant(slot, occupant);
-            }
+            let Some(LobbyLink::Host(host)) = link else {
+                unreachable!("a host edits slots only through its link");
+            };
+            let occupant = match config.slots[slot as usize].kind {
+                SlotKind::Open => Occupant::Ai,
+                SlotKind::Ai => Occupant::Closed,
+                SlotKind::Closed => Occupant::Open,
+                SlotKind::Human => unreachable!("a slot a client occupies keeps its kind"),
+            };
+            let _ = host.set_occupant(slot, occupant);
         }
-        // Clients do not edit slots.
-        LobbyMode::Client => {}
+        LobbyMode::Client => unreachable!("a client edits no slot's kind"),
     }
 }
 
@@ -695,12 +700,13 @@ fn toggle_race(mode: &LobbyMode, link: Option<&mut LobbyLink>, config: &mut Lobb
             let _ = host.set_race(slot, race.id());
         }
         (LobbyMode::Client, Some(LobbyLink::Client(client))) => {
-            if client.local_player() == Some(slot) {
-                let _ = client.request_race(race.id());
-            }
+            let _ = client.request_race(race.id());
         }
         (LobbyMode::Local, _) => config.slots[slot as usize].race = race,
-        _ => {}
+        (LobbyMode::Host, None | Some(LobbyLink::Client(_)))
+        | (LobbyMode::Client, None | Some(LobbyLink::Host(_))) => {
+            unreachable!("a networked lobby edits a race only through its link")
+        }
     }
 }
 
@@ -712,19 +718,21 @@ fn cycle_team(mode: &LobbyMode, link: Option<&mut LobbyLink>, config: &mut Lobby
             let _ = host.set_team(slot, team);
         }
         (LobbyMode::Client, Some(LobbyLink::Client(client))) => {
-            if client.local_player() == Some(slot) {
-                let _ = client.request_team(team);
-            }
+            let _ = client.request_team(team);
         }
         (LobbyMode::Local, _) => config.slots[slot as usize].team = team,
-        _ => {}
+        (LobbyMode::Host, None | Some(LobbyLink::Client(_)))
+        | (LobbyMode::Client, None | Some(LobbyLink::Host(_))) => {
+            unreachable!("a networked lobby edits a team only through its link")
+        }
     }
 }
 
 fn claim_local(config: &mut LobbyConfig, seat: LocalRole) {
-    if config.local_seat == seat {
-        return;
-    }
+    assert_ne!(
+        config.local_seat, seat,
+        "a local game claims only a seat it does not hold"
+    );
     // The player slot you leave becomes an AI opponent (the default for a
     // non-local slot); leaving the watching place just empties it.
     match config.local_seat {
@@ -752,13 +760,15 @@ fn toggle_elimination(mode: &LobbyMode, link: Option<&mut LobbyLink>, config: &m
             let _ = host.set_finish_policy(FinishPolicy::LastStanding { elimination: next });
         }
         (LobbyMode::Local, _) => config.elimination = next,
-        _ => {}
+        (LobbyMode::Host, None | Some(LobbyLink::Client(_))) | (LobbyMode::Client, _) => {
+            unreachable!("only a local game or a linked host sets elimination")
+        }
     }
 }
 
 /// Moves this node between its player seat and an open observer seat. The
 /// host moves its own seat directly; a client asks the host; a local game
-/// claims seats through the rows instead.
+/// moves its one human directly.
 fn toggle_observe(mode: &LobbyMode, link: Option<&mut LobbyLink>, config: &mut LobbyConfig) {
     let observing = config.local_seat == LocalRole::Observer;
     match (mode, link) {
@@ -777,10 +787,8 @@ fn toggle_observe(mode: &LobbyMode, link: Option<&mut LobbyLink>, config: &mut L
                 client.request_observe()
             };
         }
-        // A local game moves its one human directly: back to a player slot,
-        // or out to watching. An open seat is taken first — overwriting an
-        // AI (and only then a closed seat) is the last resort, so the
-        // arranged lineup survives the round trip.
+        // Back to a player slot, or out to watching: an open seat first,
+        // then an AI's, then a closed one.
         (LobbyMode::Local, _) => {
             if observing {
                 let position_of =
@@ -795,14 +803,16 @@ fn toggle_observe(mode: &LobbyMode, link: Option<&mut LobbyLink>, config: &mut L
                 claim_local(config, LocalRole::Observer);
             }
         }
-        _ => {}
+        (LobbyMode::Host, None | Some(LobbyLink::Client(_)))
+        | (LobbyMode::Client, None | Some(LobbyLink::Host(_))) => {
+            unreachable!("a networked lobby moves its seat only through its link")
+        }
     }
 }
 
 fn toggle_mode(link: Option<&mut LobbyLink>, config: &mut LobbyConfig) {
-    // Only the host chooses the session mode; a client just mirrors it.
     let Some(LobbyLink::Host(host)) = link else {
-        return;
+        unreachable!("only a linked host chooses the session mode");
     };
     // Cycle the three modes, keeping the AI hosting choice where the next
     // mode has one.
@@ -818,11 +828,8 @@ fn toggle_mode(link: Option<&mut LobbyLink>, config: &mut LobbyConfig) {
 }
 
 fn toggle_ai_hosting(link: Option<&mut LobbyLink>, config: &mut LobbyConfig) {
-    // Only the host chooses the AI hosting mode; a client just mirrors it. A
-    // decentralized session has no host to compute AI, so there is nothing to
-    // toggle.
     let Some(LobbyLink::Host(host)) = link else {
-        return;
+        unreachable!("only a linked host chooses the AI hosting");
     };
     let next = match config.mode {
         SessionMode::HostStar { ai_hosting } => SessionMode::HostStar {
@@ -831,7 +838,9 @@ fn toggle_ai_hosting(link: Option<&mut LobbyLink>, config: &mut LobbyConfig) {
         SessionMode::MeshHosted { ai_hosting } => SessionMode::MeshHosted {
             ai_hosting: other_hosting(ai_hosting),
         },
-        SessionMode::MeshDecentralized => return,
+        SessionMode::MeshDecentralized => {
+            unreachable!("a decentralized session has no AI hosting to choose")
+        }
     };
     config.mode = next;
     let _ = host.set_mode(next);
@@ -870,14 +879,14 @@ pub fn auto_connect_client(
             // Typed past the attempt: abandon it and redial next frame.
             *cooldown = 0;
             commands.queue(|world: &mut World| {
-                world.remove_non_send_resource::<PendingConnect>();
+                world.remove_non_send::<PendingConnect>();
             });
             return;
         }
         match pending.result.try_recv() {
             Ok(Ok(mut client)) => {
                 commands.queue(|world: &mut World| {
-                    world.remove_non_send_resource::<PendingConnect>();
+                    world.remove_non_send::<PendingConnect>();
                 });
                 // Announce this build, the offered mesh port, and a race. An
                 // invalid or occupied configured port fails here; the status
@@ -895,19 +904,19 @@ pub fn auto_connect_client(
                 }
                 config.status = "Connected".to_string();
                 commands.queue(move |world: &mut World| {
-                    world.insert_non_send_resource(LobbyLink::Client(client));
+                    world.insert_non_send(LobbyLink::Client(client));
                 });
             }
             Ok(Err(error)) => {
                 config.status = format!("Connect failed: {error}");
                 commands.queue(|world: &mut World| {
-                    world.remove_non_send_resource::<PendingConnect>();
+                    world.remove_non_send::<PendingConnect>();
                 });
             }
             Err(TryRecvError::Empty) => {}
             Err(TryRecvError::Disconnected) => {
                 commands.queue(|world: &mut World| {
-                    world.remove_non_send_resource::<PendingConnect>();
+                    world.remove_non_send::<PendingConnect>();
                 });
             }
         }
@@ -928,7 +937,7 @@ pub fn auto_connect_client(
         let _ = sender.send(bootstrap::join_lobby(addr.as_str()));
     });
     commands.queue(move |world: &mut World| {
-        world.insert_non_send_resource(PendingConnect {
+        world.insert_non_send(PendingConnect {
             addr: field,
             result,
         });
@@ -976,11 +985,11 @@ pub fn host_rebind(
     let mode = config.mode;
     let seats = config.slots.len();
     commands.queue(move |world: &mut World| {
-        world.remove_non_send_resource::<LobbyLink>();
+        world.remove_non_send::<LobbyLink>();
         world.remove_resource::<HostTcpPort>();
         match open_host(mode, desired, seats) {
             Ok(host) => {
-                world.insert_non_send_resource(LobbyLink::Host(host));
+                world.insert_non_send(LobbyLink::Host(host));
                 world.insert_resource(HostTcpPort(desired));
                 world.resource_mut::<LobbyConfig>().status =
                     format!("Hosting on port {desired} - clients dial this machine's IP");
@@ -990,15 +999,6 @@ pub fn host_rebind(
             }
         }
     });
-}
-
-/// Only the host (or a local game) may start, and a client must be connected.
-fn can_start(mode: &LobbyMode, link: Option<&LobbyLink>) -> bool {
-    match mode {
-        LobbyMode::Local => true,
-        LobbyMode::Host => matches!(link, Some(LobbyLink::Host(_))),
-        LobbyMode::Client => false,
-    }
 }
 
 //
@@ -1039,7 +1039,7 @@ pub fn setup_lobby(
         parent.spawn((
             Text::new(title),
             TextFont {
-                font_size: 34.0,
+                font_size: FontSize::Px(34.0),
                 ..default()
             },
             TextColor(Color::srgb(0.95, 0.95, 0.9)),
@@ -1048,7 +1048,7 @@ pub fn setup_lobby(
             StatusText,
             Text::new(String::new()),
             TextFont {
-                font_size: 16.0,
+                font_size: FontSize::Px(16.0),
                 ..default()
             },
             TextColor(Color::srgb(0.8, 0.8, 0.6)),
@@ -1214,9 +1214,12 @@ fn row_node() -> impl Bundle {
     }
 }
 
+/// The lobby's text size in pixels, on its labels and its buttons.
+const TEXT_SIZE: f32 = 18.0;
+
 fn text_font() -> TextFont {
     TextFont {
-        font_size: 18.0,
+        font_size: FontSize::Px(TEXT_SIZE),
         ..default()
     }
 }
@@ -1230,27 +1233,25 @@ fn label(parent: &mut ChildSpawnerCommands, text: &str) {
 }
 
 fn spawn_button(parent: &mut ChildSpawnerCommands, text: &str, tag: LobbyButton) {
-    parent
-        .spawn((
-            tag,
-            Button,
-            Node {
-                padding: UiRect::axes(px(12), px(6)),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
-            BackgroundColor(NORMAL),
-        ))
-        .with_children(|button| {
-            button.spawn((Text::new(text.to_string()), text_font()));
-        });
+    parent.spawn((
+        tag,
+        button::widget(Activation::Release, button::PLAIN),
+        Node {
+            padding: UiRect::axes(px(12), px(6)),
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            ..default()
+        },
+        children![button::label(text, TEXT_SIZE)],
+    ));
 }
 
-/// Refreshes the lobby text each frame so live changes (joins, edits) show.
+/// Writes the lobby's slot, setting and field texts each frame, and shows a
+/// client its Race/Team buttons only on the row it may edit.
 pub fn update_lobby_view(
     config: Res<LobbyConfig>,
     mode: Res<LobbyMode>,
+    link: Option<NonSend<LobbyLink>>,
     mut slots: Query<
         (&SlotText, &mut Text),
         (
@@ -1340,12 +1341,29 @@ pub fn update_lobby_view(
     mut udp_port: Query<&mut Text, With<UdpPortText>>,
     mut buttons: Query<(&LobbyButton, &mut Node)>,
 ) {
-    // A client may only edit its own slot, so hide every other Race/Team button.
-    for (button, mut node) in &mut buttons {
-        if let LobbyButton::Race(slot) | LobbyButton::Team(slot) = button {
-            let show = *mode != LobbyMode::Client || config.local_seat == LocalRole::Player(*slot);
-            node.display = if show { Display::Flex } else { Display::None };
-        }
+    for (lobby_button, mut node) in &mut buttons {
+        let show = match (lobby_button, *mode) {
+            (LobbyButton::Race(_) | LobbyButton::Team(_), LobbyMode::Client) => {
+                allowed(*lobby_button, &mode, link.as_deref(), &config)
+            }
+            (LobbyButton::Race(_) | LobbyButton::Team(_), LobbyMode::Local | LobbyMode::Host) => {
+                true
+            }
+            (
+                LobbyButton::Kind(_)
+                | LobbyButton::Claim(_)
+                | LobbyButton::Mode
+                | LobbyButton::AiHosting
+                | LobbyButton::Elimination
+                | LobbyButton::Observe
+                | LobbyButton::Start
+                | LobbyButton::Conduct
+                | LobbyButton::Focus(_)
+                | LobbyButton::Back,
+                _,
+            ) => continue,
+        };
+        node.display = if show { Display::Flex } else { Display::None };
     }
 
     for (slot, mut text) in &mut slots {
@@ -1511,7 +1529,7 @@ pub fn start_game(world: &mut World) {
                     return;
                 }
             };
-            let Some(LobbyLink::Host(host)) = world.remove_non_send_resource::<LobbyLink>() else {
+            let Some(LobbyLink::Host(host)) = world.remove_non_send::<LobbyLink>() else {
                 return;
             };
             // The choices the lobby broadcast, captured before the link is
@@ -1528,8 +1546,7 @@ pub fn start_game(world: &mut World) {
             }
         }
         LobbyMode::Client => {
-            let Some(LobbyLink::Client(client)) = world.remove_non_send_resource::<LobbyLink>()
-            else {
+            let Some(LobbyLink::Client(client)) = world.remove_non_send::<LobbyLink>() else {
                 return;
             };
             let Some(state) = client.state() else {
@@ -1633,4 +1650,60 @@ fn player_slots(
             }
         })
         .collect()
+}
+
+/// Whether this node may push `button` now: the edits its lobby role owns,
+/// with the link that carries them.
+fn allowed(
+    button: LobbyButton,
+    mode: &LobbyMode,
+    link: Option<&LobbyLink>,
+    config: &LobbyConfig,
+) -> bool {
+    let local = match mode {
+        LobbyMode::Local => true,
+        LobbyMode::Host | LobbyMode::Client => false,
+    };
+    let hosting = matches!((mode, link), (LobbyMode::Host, Some(LobbyLink::Host(_))));
+    let joined = matches!(
+        (mode, link),
+        (LobbyMode::Client, Some(LobbyLink::Client(_)))
+    );
+    let human = |slot: u8| match config.slots[slot as usize].kind {
+        SlotKind::Human => true,
+        SlotKind::Open | SlotKind::Ai | SlotKind::Closed => false,
+    };
+    let closed = |slot: u8| match config.slots[slot as usize].kind {
+        SlotKind::Closed => true,
+        SlotKind::Open | SlotKind::Ai | SlotKind::Human => false,
+    };
+    let seated = |slot: u8| config.local_seat == LocalRole::Player(slot);
+    match button {
+        LobbyButton::Kind(slot) => match mode {
+            LobbyMode::Local => !seated(slot),
+            LobbyMode::Host => hosting && !human(slot),
+            LobbyMode::Client => false,
+        },
+        LobbyButton::Race(slot) | LobbyButton::Team(slot) => match (mode, link) {
+            _ if closed(slot) => false,
+            (LobbyMode::Local, _) => true,
+            (LobbyMode::Host, _) => hosting,
+            (LobbyMode::Client, Some(LobbyLink::Client(client))) => {
+                client.local_player() == Some(slot)
+            }
+            (LobbyMode::Client, None | Some(LobbyLink::Host(_))) => false,
+        },
+        LobbyButton::Claim(slot) => local && !seated(slot),
+        LobbyButton::Mode => hosting,
+        LobbyButton::AiHosting => {
+            hosting
+                && match config.mode {
+                    SessionMode::HostStar { .. } | SessionMode::MeshHosted { .. } => true,
+                    SessionMode::MeshDecentralized => false,
+                }
+        }
+        LobbyButton::Elimination | LobbyButton::Start => local || hosting,
+        LobbyButton::Observe => local || hosting || joined,
+        LobbyButton::Conduct | LobbyButton::Focus(_) | LobbyButton::Back => true,
+    }
 }

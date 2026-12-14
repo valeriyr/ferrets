@@ -832,18 +832,10 @@ fn resolve(
 fn takes(world: &World, entity: Entity, effect: &EntityCastEffect) -> Result<(), AimRefusal> {
     match effect {
         EntityCastEffect::ApplyBuff { buff, .. } => {
-            if entity_def::can_carry(world, entity, *buff) {
-                Ok(())
-            } else {
-                Err(AimRefusal::Uncarried)
-            }
+            entity_def::can_carry(world, entity, *buff).ok_or(AimRefusal::Uncarried)
         }
         EntityCastEffect::Heal { .. } => {
-            if entity_def::has_pool(world, entity, PoolId::HEALTH) {
-                Ok(())
-            } else {
-                Err(AimRefusal::Uncarried)
-            }
+            entity_def::has_pool(world, entity, PoolId::HEALTH).ok_or(AimRefusal::Uncarried)
         }
         EntityCastEffect::RemoveBuff { .. }
         | EntityCastEffect::Damage { .. }

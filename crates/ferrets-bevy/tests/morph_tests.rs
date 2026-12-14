@@ -4,6 +4,8 @@
 
 mod utils;
 
+use std::assert_matches;
+
 use bevy::prelude::{App, Mut};
 use ferrets_bevy::map;
 use ferrets_content::{
@@ -2275,10 +2277,10 @@ fn dying_body_never_changes_owner() {
 
     assert_eq!(entity_def::owner(app.world(), whelp), Some(0));
     assert!(entity_def::dying(app.world(), whelp));
-    assert!(matches!(
+    assert_matches!(
         entity_def::orders(app.world(), whelp).as_slice(),
         [Order::Die]
-    ));
+    );
 }
 
 //

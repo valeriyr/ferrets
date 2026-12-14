@@ -38,14 +38,14 @@ pub fn install_scenario_runtime(
     runtime: Box<dyn ScenarioRuntime>,
     player: PlayerId,
 ) {
-    world.insert_non_send_resource(ScenarioRuntimes { runtime, player });
+    world.insert_non_send(ScenarioRuntimes { runtime, player });
     world.init_resource::<ScenarioObjectives>();
 }
 
 /// Removes the scenario runtime and the progress resource. Call at game
 /// teardown so a stale scenario never leaks into the next session.
 pub fn remove_scenario_runtime(world: &mut World) {
-    world.remove_non_send_resource::<ScenarioRuntimes>();
+    world.remove_non_send::<ScenarioRuntimes>();
     world.remove_resource::<ScenarioObjectives>();
 }
 

@@ -5,6 +5,8 @@
 
 mod utils;
 
+use std::assert_matches;
+
 use ferrets_content::{
     annex::{AloneConduct, AnnexClaim, AnnexLife, AnnexWork},
     area::Area,
@@ -227,9 +229,8 @@ fn unknown_stat_name_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject an unknown stat");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("stat 'bogus' is not defined")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("stat 'bogus' is not defined")
     );
 }
 
@@ -247,9 +248,8 @@ fn pool_written_among_stats_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject a pool written among the stats");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("stat 'health' is not defined")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("stat 'health' is not defined")
     );
 }
 
@@ -267,9 +267,8 @@ fn unknown_pool_name_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject an unknown pool");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("pool 'mana' is not defined")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("pool 'mana' is not defined")
     );
 }
 
@@ -748,9 +747,8 @@ fn unknown_passenger_conduct_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject an unknown passenger conduct");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("passenger conduct must be 'shelter' or 'fight', found 'mutiny'")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("passenger conduct must be 'shelter' or 'fight', found 'mutiny'")
     );
 }
 
@@ -774,9 +772,8 @@ fn unknown_boarding_relation_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject a boarding rule naming nobody the engine knows");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("relation must be 'own', 'ally', 'enemy', or 'neutral', found 'everybody'")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("relation must be 'own', 'ally', 'enemy', or 'neutral', found 'everybody'")
     );
 }
 
@@ -800,9 +797,8 @@ fn unknown_passenger_fate_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject an unknown passenger fate");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("passenger fate must be 'destroy' or 'eject', found 'scatter'")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("passenger fate must be 'destroy' or 'eject', found 'scatter'")
     );
 }
 
@@ -1153,9 +1149,8 @@ fn requirement_naming_undeclared_research_is_rejected() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject a research nothing declared");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("research 'arcana' is not defined")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("research 'arcana' is not defined")
     );
 }
 
@@ -1174,11 +1169,9 @@ fn requirement_naming_no_kind_is_rejected() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject an entry naming no kind");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m ==
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m ==
             "a requirement names exactly one of all, any, unless, entity_type, tag, research, annexed, health, energy, stat, idle_for, unhurt_for, or over"
-        ),
-        "unexpected error: {error:?}"
     );
 }
 
@@ -1198,11 +1191,9 @@ fn requirement_naming_two_kinds_is_rejected() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject an entry naming two kinds");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m ==
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m ==
             "a requirement names exactly one of all, any, unless, entity_type, tag, research, annexed, health, energy, stat, idle_for, unhurt_for, or over"
-        ),
-        "unexpected error: {error:?}"
     );
 }
 
@@ -1223,11 +1214,9 @@ fn requirement_naming_two_kinds_reports_shape_before_lookup() {
     };
     // The shape is judged first, so the entry reads as the shape error it is
     // and not as the failed lookup of a research it should never have asked for.
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m ==
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m ==
             "a requirement names exactly one of all, any, unless, entity_type, tag, research, annexed, health, energy, stat, idle_for, unhurt_for, or over"
-        ),
-        "unexpected error: {error:?}"
     );
 }
 
@@ -1246,9 +1235,8 @@ fn requirement_that_is_bare_name_is_rejected() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject a bare name");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("a requirement must be")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("a requirement must be")
     );
 }
 
@@ -1299,18 +1287,16 @@ fn unknown_skill_caster_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject an unknown caster kind");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("skill caster must be 'entity' or 'player', found 'building'")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("skill caster must be 'entity' or 'player', found 'building'")
     );
 }
 
 #[test]
 fn unknown_aim_errors() {
     let error = skill_error(r#"{ damage = { amount = "5", on = "everyone" } }"#);
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("aim must be 'caster', 'ground', 'fallen', 'own', 'ally', 'enemy', 'neutral', or a list of relation names, found 'everyone'")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("aim must be 'caster', 'ground', 'fallen', 'own', 'ally', 'enemy', 'neutral', or a list of relation names, found 'everyone'")
     );
 }
 
@@ -1327,36 +1313,32 @@ fn entity_skill_with_target_beside_effect_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject a target written beside the effect");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("an entity skill says its aim and range inside its effect, not beside it")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("an entity skill says its aim and range inside its effect, not beside it")
     );
 }
 
 #[test]
 fn damage_on_ground_errors() {
     let error = skill_error(r#"{ damage = { amount = "5", on = "ground" } }"#);
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("recipient must be 'caster', 'own', 'ally', 'enemy', 'neutral', or a list of relation names, found 'ground'")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("recipient must be 'caster', 'own', 'ally', 'enemy', 'neutral', or a list of relation names, found 'ground'")
     );
 }
 
 #[test]
 fn heal_on_fallen_errors() {
     let error = skill_error(r#"{ heal = { amount = "5", on = "fallen" } }"#);
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("recipient must be 'caster', 'own', 'ally', 'enemy', 'neutral', or a list of relation names, found 'fallen'")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("recipient must be 'caster', 'own', 'ally', 'enemy', 'neutral', or a list of relation names, found 'fallen'")
     );
 }
 
 #[test]
 fn watch_at_fallen_errors() {
     let error = skill_error(r#"{ watch = { at = "fallen", area = 6, duration = 40 } }"#);
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("spot must be 'caster', 'ground', 'own', 'ally', 'enemy', 'neutral', or a list of relation names, found 'fallen'")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("spot must be 'caster', 'ground', 'own', 'ally', 'enemy', 'neutral', or a list of relation names, found 'fallen'")
     );
 }
 
@@ -1364,9 +1346,8 @@ fn watch_at_fallen_errors() {
 fn caster_aim_with_range_errors() {
     let error =
         skill_error(r#"{ damage = { amount = "5", on = { kind = "caster", range = 4 } } }"#);
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("a caster aim is written \"caster\": it takes no filter and no range")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("a caster aim is written \"caster\": it takes no filter and no range")
     );
 }
 
@@ -1375,9 +1356,8 @@ fn ground_aim_with_filter_errors() {
     let error = skill_error(
         r#"{ watch = { at = { kind = "ground", only = { tags = { "hall" } } }, area = 6, duration = 40 } }"#,
     );
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("a ground aim takes no filter")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("a ground aim takes no filter")
     );
 }
 
@@ -1394,9 +1374,8 @@ fn player_cast_skill_with_target_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject a target on a player cast");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("a player-cast skill takes no target")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("a player-cast skill takes no target")
     );
 }
 
@@ -1448,9 +1427,8 @@ fn player_stat_in_entity_modifier_list_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject a player stat in an entity modifier list");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("expected entity_stat, found player_stat")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("expected entity_stat, found player_stat")
     );
 }
 
@@ -1468,9 +1446,8 @@ fn entity_stat_in_player_modifier_list_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject an entity stat in a player modifier list");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("expected player_stat, found entity_stat")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("expected player_stat, found entity_stat")
     );
 }
 
@@ -1485,9 +1462,8 @@ fn player_buff_without_modifier_lists_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject a player buff granting nothing");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("player buff must declare player_modifiers or entity_modifiers")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("player buff must declare player_modifiers or entity_modifiers")
     );
 }
 
@@ -1503,9 +1479,8 @@ fn skill_with_unknown_buff_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject an unregistered buff");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("player buff 'war_cry_haste' is not defined")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("player buff 'war_cry_haste' is not defined")
     );
 }
 
@@ -1627,8 +1602,8 @@ fn weapon_without_targets_is_rejected() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("a weapon reaching nothing must be rejected");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("field 'targets'")),
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("field 'targets'"),
         "the error must name the missing 'targets' field, got: {error}"
     );
 }
@@ -1903,9 +1878,8 @@ fn requirement_table_mixing_list_and_key_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject a table that lists requirements and names one");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("a requirement table names a requirement or lists requirements, not both")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("a requirement table names a requirement or lists requirements, not both")
     );
 }
 
@@ -1924,9 +1898,8 @@ fn requirement_list_with_stray_key_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject a misspelled requirement key");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("requires lists requirements and also names 'reserch', which is none of them")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("requires lists requirements and also names 'reserch', which is none of them")
     );
 }
 
@@ -1947,9 +1920,8 @@ fn requirement_node_list_naming_key_beside_entries_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject a requirement key written beside a node's entries");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("a requirement table names a requirement or lists requirements, not both")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("a requirement table names a requirement or lists requirements, not both")
     );
 }
 
@@ -1972,9 +1944,8 @@ fn bare_list_inside_requirement_list_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject a bare list nested in a requirement list");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("a list of requirements inside a list is written as { all = { ... } } or { any = { ... } }")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("a list of requirements inside a list is written as { all = { ... } } or { any = { ... } }")
     );
 }
 
@@ -1995,9 +1966,8 @@ fn requirement_list_with_several_stray_keys_names_first_in_sorted_order() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject stray keys in a requirement list");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("requires lists requirements and also names 'banner', which is none of them")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("requires lists requirements and also names 'banner', which is none of them")
     );
 }
 
@@ -2019,9 +1989,8 @@ fn requirement_list_with_hole_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject a requirement list with a hole");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("requires has no requirement at 2")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("requires has no requirement at 2")
     );
 }
 
@@ -2042,9 +2011,8 @@ fn requirement_list_with_index_past_its_length_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject an entry past the list's length");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("requires lists requirements and also names [3], which is none of them")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("requires lists requirements and also names [3], which is none of them")
     );
 }
 
@@ -2060,9 +2028,8 @@ fn as_long_as_list_with_stray_key_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject a stray key in an as_long_as list");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("as_long_as lists requirements and also names 'unhurt_fr', which is none of them")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("as_long_as lists requirements and also names 'unhurt_fr', which is none of them")
     );
 }
 
@@ -2080,9 +2047,8 @@ fn requirement_string_other_than_risen_or_idle_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject a requirement string that is not 'idle'");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m == "a requirement must be 'risen', 'idle', an { all = ... } or { any = ... } table, or a table naming one of unless, entity_type, tag, research, annexed, health, energy, stat, idle_for, unhurt_for, or over, found 'resting'"),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m == "a requirement must be 'risen', 'idle', an { all = ... } or { any = ... } table, or a table naming one of unless, entity_type, tag, research, annexed, health, energy, stat, idle_for, unhurt_for, or over, found 'resting'"
     );
 }
 
@@ -2208,10 +2174,9 @@ fn over_without_coverage_errors() {
     let error = content::load(&engine(), source)
         .err()
         .expect("over without coverage");
-    assert!(
-        matches!(&error, ScriptError::ContentError(message)
-            if message == "field 'coverage': error converting Lua nil to String (expected string or number)"),
-        "{error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(message)
+            if message == "field 'coverage': error converting Lua nil to String (expected string or number)"
     );
 }
 
@@ -2230,10 +2195,9 @@ fn over_without_layers_errors() {
     let error = content::load(&engine(), source)
         .err()
         .expect("over without layers");
-    assert!(
-        matches!(&error, ScriptError::ContentError(message)
-            if message == "field 'layers': error converting Lua nil to u32 (expected number or string coercible to number)"),
-        "{error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(message)
+            if message == "field 'layers': error converting Lua nil to u32 (expected number or string coercible to number)"
     );
 }
 
@@ -2252,10 +2216,9 @@ fn unknown_over_coverage_errors() {
     let error = content::load(&engine(), source)
         .err()
         .expect("bad coverage");
-    assert!(
-        matches!(&error, ScriptError::ContentError(message)
-            if message == "coverage must be 'every' or 'any', found 'most'"),
-        "{error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(message)
+            if message == "coverage must be 'every' or 'any', found 'most'"
     );
 }
 
@@ -2273,9 +2236,8 @@ fn bound_naming_two_thresholds_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject a bound naming both sides");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("a health requirement names exactly one of under, at_least, under_share, or at_least_share")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("a health requirement names exactly one of under, at_least, under_share, or at_least_share")
     );
 }
 
@@ -2293,9 +2255,8 @@ fn stat_requirement_with_unknown_stat_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject an unregistered stat");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("a requirement names the stat 'girth', which is not registered")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("a requirement names the stat 'girth', which is not registered")
     );
 }
 
@@ -2343,9 +2304,8 @@ fn passive_naming_unknown_buff_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject an unknown passive");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("entity buff 'on_fire' is not defined")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("entity buff 'on_fire' is not defined")
     );
 }
 
@@ -2360,9 +2320,8 @@ fn research_with_unknown_buff_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject an unknown buff name");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("player buff 'sharp_blades' is not defined")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("player buff 'sharp_blades' is not defined")
     );
 }
 
@@ -2380,9 +2339,8 @@ fn researcher_with_unknown_research_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject an unknown research name");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("research 'smithing' is not defined")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("research 'smithing' is not defined")
     );
 }
 
@@ -2528,9 +2486,8 @@ fn reports_undefined_layer_lookup_as_content_error() {
         panic!("must reject undefined layer lookup");
     };
 
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("layer 'ground' is not defined")),
-        "got {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("layer 'ground' is not defined")
     );
 }
 
@@ -2761,9 +2718,8 @@ fn reports_undefined_domain_as_content_error() {
         panic!("must reject undefined domain");
     };
 
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("domain 'ground' is not defined")),
-        "got {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("domain 'ground' is not defined")
     );
 }
 
@@ -2865,9 +2821,8 @@ fn repairer_without_rate_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("a repairer must state its rate");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("field 'rate'")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("field 'rate'")
     );
 }
 
@@ -2895,9 +2850,8 @@ fn repairer_without_cost_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("a repairer must state what its work costs");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("field 'cost'")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("field 'cost'")
     );
 }
 
@@ -2923,9 +2877,8 @@ fn unknown_repair_rate_mode_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject an unknown repair rate mode");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("repair rate mode must be 'production' or 'per_tick', found 'instant'")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("repair rate mode must be 'production' or 'per_tick', found 'instant'")
     );
 }
 
@@ -2952,9 +2905,8 @@ fn unknown_work_presence_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject an unknown work presence");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("work presence must be a { hidden = ... } table, a { present = ... } table, or an { attached = ... } table, found 'lurking'")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("work presence must be a { hidden = ... } table, a { present = ... } table, or an { attached = ... } table, found 'lurking'")
     );
 }
 
@@ -3173,45 +3125,40 @@ fn delayed_cast_reads_when_it_pays_and_what_it_refunds() {
 #[test]
 fn cast_paid_at_start_without_refund_errors() {
     let error = casting_error(r#"{ point = 10, pays = "start" }"#);
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("a cast that pays at its start says its refund: 'none' or 'full'")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("a cast that pays at its start says its refund: 'none' or 'full'")
     );
 }
 
 #[test]
 fn cast_paid_at_landing_with_refund_errors() {
     let error = casting_error(r#"{ point = 10, pays = "landing", refund = "full" }"#);
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("a cast that pays when it lands has nothing to refund")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("a cast that pays when it lands has nothing to refund")
     );
 }
 
 #[test]
 fn cast_payment_of_unknown_word_errors() {
     let error = casting_error(r#"{ point = 10, pays = "upfront" }"#);
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("cast payment must be 'start' or 'landing', found 'upfront'")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("cast payment must be 'start' or 'landing', found 'upfront'")
     );
 }
 
 #[test]
 fn cast_of_unknown_word_errors() {
     let error = casting_error(r#""quick""#);
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m == "cast must be 'transient' or a { point, pays, ... } table, found 'quick'"),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m == "cast must be 'transient' or a { point, pays, ... } table, found 'quick'"
     );
 }
 
 #[test]
 fn cast_refund_of_unknown_word_errors() {
     let error = casting_error(r#"{ point = 10, pays = "start", refund = "half" }"#);
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("cast refund must be 'none' or 'full', found 'half'")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("cast refund must be 'none' or 'full', found 'half'")
     );
 }
 
@@ -3303,9 +3250,8 @@ fn skill_reach_by_undefined_stat_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject a reach read from a stat that is not defined");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("cast range stat 'raise_range' is not defined")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("cast range stat 'raise_range' is not defined")
     );
 }
 
@@ -3756,9 +3702,8 @@ fn summon_of_undefined_type_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject a summon of a type that is not defined");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("entity type 'skeleton' is not defined")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("entity type 'skeleton' is not defined")
     );
 }
 
@@ -4250,9 +4195,8 @@ fn berth_point_of_float_errors() {
     else {
         panic!("must reject a float berth point");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("berth x must be an integer or a decimal string, got number")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("berth x must be an integer or a decimal string, got number")
     );
 }
 
@@ -4262,9 +4206,8 @@ fn berth_point_that_is_not_pair_errors() {
     else {
         panic!("must reject a berth point that is not a pair");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("berth group 'canopy' points must be {x, y} pairs")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("berth group 'canopy' points must be {x, y} pairs")
     );
 }
 
@@ -4277,9 +4220,8 @@ fn stance_speed_of_float_errors() {
     ) else {
         panic!("must reject a float berth-to-berth speed");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("berth-to-berth speed must be a non-negative integer or a decimal string, got number")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("berth-to-berth speed must be a non-negative integer or a decimal string, got number")
     );
 }
 
@@ -4293,9 +4235,8 @@ fn stance_table_of_two_movements_errors() {
     ) else {
         panic!("must reject a stance table naming two movements");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("a berth stance table must have exactly one of 'circling', 'roaming' or 'orbit'")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("a berth stance table must have exactly one of 'circling', 'roaming' or 'orbit'")
     );
 }
 
@@ -4327,9 +4268,8 @@ fn unknown_berth_stance_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject an unknown berth stance");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("berth stance must be 'still', a { circling = ... } table, a { roaming = ... } table, or an { orbit = ... } table, found 'wandering'")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("berth stance must be 'still', a { circling = ... } table, a { roaming = ... } table, or an { orbit = ... } table, found 'wandering'")
     );
 }
 
@@ -4368,9 +4308,8 @@ fn reports_ambient_state_use_as_engine_error() {
         panic!("must reject ambient randomness");
     };
 
-    assert!(
-        matches!(&error, ScriptError::EngineError(m) if m.contains("math.random is unavailable")),
-        "got {error:?}"
+    assert_matches!(
+        &error, ScriptError::EngineError(m) if m.contains("math.random is unavailable")
     );
 }
 
@@ -4386,8 +4325,8 @@ fn reports_error_catching_as_engine_error() {
             panic!("must reject error catching: {source}");
         };
 
-        assert!(
-            matches!(&error, ScriptError::EngineError(m) if m.contains("error catching is unavailable")),
+        assert_matches!(
+            &error, ScriptError::EngineError(m) if m.contains("error catching is unavailable"),
             "{source}: got {error:?}"
         );
     }
@@ -4573,9 +4512,8 @@ fn unknown_field_name_errors() {
     let error = content::load(&engine(), source)
         .err()
         .expect("undefined field");
-    assert!(
-        matches!(&error, ScriptError::ContentError(message) if message.contains("field 'creep' is not defined")),
-        "{error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(message) if message.contains("field 'creep' is not defined")
     );
 }
 
@@ -4592,9 +4530,8 @@ fn field_placement_rule_names_exactly_one_verb() {
         })
     "#;
     let error = content::load(&engine(), source).err().expect("two verbs");
-    assert!(
-        matches!(&error, ScriptError::ContentError(message) if message.contains("exactly one of requires or forbids")),
-        "{error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(message) if message.contains("exactly one of requires or forbids")
     );
 }
 
@@ -4613,10 +4550,9 @@ fn unknown_field_coverage_errors() {
     let error = content::load(&engine(), source)
         .err()
         .expect("bad coverage");
-    assert!(
-        matches!(&error, ScriptError::ContentError(message)
-            if message == "coverage must be 'every' or 'any', found 'half'"),
-        "{error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(message)
+            if message == "coverage must be 'every' or 'any', found 'half'"
     );
 }
 
@@ -4635,13 +4571,10 @@ fn field_effect_without_coverage_errors() {
     let error = content::load(&engine(), source)
         .err()
         .expect("missing coverage");
-    assert!(
-        matches!(
-            &error,
-            ScriptError::ContentError(message)
-                if message == "field 'coverage': error converting Lua nil to String (expected string or number)"
-        ),
-        "{error:?}"
+    assert_matches!(
+        &error,
+        ScriptError::ContentError(message)
+            if message == "field 'coverage': error converting Lua nil to String (expected string or number)"
     );
 }
 
@@ -4675,9 +4608,8 @@ fn unknown_field_decay_errors() {
         define_field("creep", { terrains = LAND, spreads_on = GROUND, decay = "slowly" })
     "#;
     let error = content::load(&engine(), source).err().expect("bad decay");
-    assert!(
-        matches!(&error, ScriptError::ContentError(message) if message.contains("field decay must be")),
-        "{error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(message) if message.contains("field decay must be")
     );
 }
 
@@ -5100,9 +5032,8 @@ fn unknown_orphan_fate_errors() {
         })
     "#;
     let error = content::load(&engine(), source).err().expect("bad fate");
-    assert!(
-        matches!(&error, ScriptError::ContentError(message) if message.contains("orphan fate must be 'perish', 'linger', or a { linger = { reseat = { distance = ... } } } table, found 'wander'")),
-        "{error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(message) if message.contains("orphan fate must be 'perish', 'linger', or a { linger = { reseat = { distance = ... } } } table, found 'wander'")
     );
 }
 
@@ -5123,9 +5054,8 @@ fn unknown_morph_reason_errors() {
         })
     "#;
     let error = content::load(&engine(), source).err().expect("bad reason");
-    assert!(
-        matches!(&error, ScriptError::ContentError(message) if message.contains("morph reason must be 'production' or 'change', found 'growth'")),
-        "{error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(message) if message.contains("morph reason must be 'production' or 'change', found 'growth'")
     );
 }
 
@@ -5144,9 +5074,8 @@ fn lingering_without_reseat_distance_errors() {
     let error = content::load(&engine(), source)
         .err()
         .expect("bad lingering");
-    assert!(
-        matches!(&error, ScriptError::ContentError(message) if message.contains("distance")),
-        "{error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(message) if message.contains("distance")
     );
 }
 
@@ -5163,9 +5092,8 @@ fn brood_period_of_wrong_shape_errors() {
         })
     "#;
     let error = content::load(&engine(), source).err().expect("bad period");
-    assert!(
-        matches!(&error, ScriptError::ContentError(message) if message.contains("brood period")),
-        "{error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(message) if message.contains("brood period")
     );
 }
 
@@ -5314,9 +5242,8 @@ fn unknown_pool_carry_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject an unknown pool carry");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("pool carry must be 'share', 'difference', 'clamp', 'full', or 'initial', found 'half'")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("pool carry must be 'share', 'difference', 'clamp', 'full', or 'initial', found 'half'")
     );
 }
 
@@ -5461,9 +5388,8 @@ fn interrupted_beside_via_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject an interrupted beside a via");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("morph interrupted must be nothing beside a via, which says its own, found 'dies'")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("morph interrupted must be nothing beside a via, which says its own, found 'dies'")
     );
 }
 
@@ -5485,9 +5411,8 @@ fn unknown_revert_carry_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject an unknown revert carry");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("revert carry must be 'restore', 'share', 'difference', 'clamp', 'full', or 'initial', found 'half'")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("revert carry must be 'restore', 'share', 'difference', 'clamp', 'full', or 'initial', found 'half'")
     );
 }
 
@@ -5505,9 +5430,8 @@ fn carry_of_undefined_pool_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject a carry of an undefined pool");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("pool 'mana' is not defined")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("pool 'mana' is not defined")
     );
 }
 
@@ -5616,9 +5540,8 @@ fn unknown_pool_shift_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject an unknown pool shift");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("pool shift must be 'share', 'difference', or 'clamp', found 'some'")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("pool shift must be 'share', 'difference', or 'clamp', found 'some'")
     );
 }
 
@@ -5634,9 +5557,8 @@ fn entity_modifiers_naming_both_kinds_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject a set naming both kinds");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("entity modifiers name exactly one of stats or pool_maximums")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("entity modifiers name exactly one of stats or pool_maximums")
     );
 }
 
@@ -5652,9 +5574,8 @@ fn entity_modifiers_naming_neither_kind_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject a set naming no kind");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("entity modifiers name exactly one of stats or pool_maximums")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("entity modifiers name exactly one of stats or pool_maximums")
     );
 }
 
@@ -5670,9 +5591,8 @@ fn pool_maximums_without_pool_shift_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject pool maximums with no shift");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("field 'pool_shift': error converting Lua nil to String")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("field 'pool_shift': error converting Lua nil to String")
     );
 }
 
@@ -5688,9 +5608,8 @@ fn pool_shift_beside_stats_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject a shift beside stats");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("a pool_shift goes beside pool_maximums, not stats")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("a pool_shift goes beside pool_maximums, not stats")
     );
 }
 
@@ -5712,9 +5631,8 @@ fn unknown_morph_interrupted_errors() {
     let error = content::load(&engine(), source)
         .err()
         .expect("bad interruption");
-    assert!(
-        matches!(&error, ScriptError::ContentError(message) if message.contains("morph interrupted must be 'reverts' or 'dies', found 'vanishes'")),
-        "{error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(message) if message.contains("morph interrupted must be 'reverts' or 'dies', found 'vanishes'")
     );
 }
 
@@ -5848,9 +5766,8 @@ fn unknown_concealment_errors() {
     let error = content::load(&engine(), source)
         .err()
         .expect("bad concealment");
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("concealment must be 'exposed' or 'concealed', found 'shadowy'")),
-        "{error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("concealment must be 'exposed' or 'concealed', found 'shadowy'")
     );
 }
 
@@ -5862,9 +5779,8 @@ fn unknown_field_terrains_keyword_errors() {
     let error = content::load(&engine(), source)
         .err()
         .expect("bad field terrains");
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("terrains must be 'any' or a terrain mask, found 'everywhere'")),
-        "{error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("terrains must be 'any' or a terrain mask, found 'everywhere'")
     );
 }
 
@@ -5919,9 +5835,8 @@ fn area_of_wrong_shape_errors() {
         })
     "#;
     let error = content::load(&engine(), source).err().expect("bad area");
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("field source area must be 'inside', a cell count, a decimal string, or a { stat = ... } table, found 'far'")),
-        "{error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("field source area must be 'inside', a cell count, a decimal string, or a { stat = ... } table, found 'far'")
     );
 }
 
@@ -5987,9 +5902,8 @@ fn unknown_while_disabled_errors() {
     let error = content::load(&engine(), source)
         .err()
         .expect("bad while_disabled");
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("while_disabled must be 'full', 'nothing', or a { held = area } table, found 'dims'")),
-        "{error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("while_disabled must be 'full', 'nothing', or a { held = area } table, found 'dims'")
     );
 }
 
@@ -6074,9 +5988,8 @@ fn unknown_interruption_errors() {
     let error = content::load(&engine(), source)
         .err()
         .expect("bad interruption");
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("interruption must be 'attack', 'cast', or 'hit', found 'move'")),
-        "{error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("interruption must be 'attack', 'cast', or 'hit', found 'move'")
     );
 }
 
@@ -6098,8 +6011,8 @@ fn lasting_names_exactly_one_of_ticks_or_upkeep() {
         let error = content::load(&engine(), &source)
             .err()
             .expect("bad lasting");
-        assert!(
-            matches!(&error, ScriptError::ContentError(m) if m.contains("a lasting table names exactly one of ticks, upkeep, or as_long_as")),
+        assert_matches!(
+            &error, ScriptError::ContentError(m) if m.contains("a lasting table names exactly one of ticks, upkeep, or as_long_as"),
             "{lasting}: {error:?}"
         );
     }
@@ -6115,9 +6028,8 @@ fn unknown_lasting_errors() {
         })
     "#;
     let error = content::load(&engine(), source).err().expect("bad lasting");
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("lasting must be 'forever', a { ticks = ... } table, a { upkeep = ... } table, or a { as_long_as = ... } table, found 'briefly'")),
-        "{error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("lasting must be 'forever', a { ticks = ... } table, a { upkeep = ... } table, or a { as_long_as = ... } table, found 'briefly'")
     );
 }
 
@@ -6131,9 +6043,8 @@ fn unknown_entity_effect_errors() {
         })
     "#;
     let error = content::load(&engine(), source).err().expect("bad effect");
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("entity effect must be 'disable', 'conceal', or a { stats = ... } or { pool_maximums = ..., pool_shift = ... } table, found 'hidden'")),
-        "{error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("entity effect must be 'disable', 'conceal', or a { stats = ... } or { pool_maximums = ..., pool_shift = ... } table, found 'hidden'")
     );
 }
 
@@ -6560,9 +6471,8 @@ fn relocate_home_reads_its_kinds_from_either_spot() {
 #[test]
 fn relocate_journey_of_unknown_word_errors() {
     let error = relocation_error(r#""teleport""#);
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("relocation journey must be a { from_caster = ... } table, a { from_aim = ... } table, or a { swap = ... } table, found 'teleport'")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("relocation journey must be a { from_caster = ... } table, a { from_aim = ... } table, or a { swap = ... } table, found 'teleport'")
     );
 }
 
@@ -6571,9 +6481,8 @@ fn relocate_journey_with_two_directions_errors() {
     let error = relocation_error(
         r#"{ from_caster = { party = "caster", to = { aim = "ground" } }, swap = "own" }"#,
     );
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("a relocation journey table must have exactly one of 'from_caster', 'from_aim' or 'swap'")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("a relocation journey table must have exactly one of 'from_caster', 'from_aim' or 'swap'")
     );
 }
 
@@ -6581,9 +6490,8 @@ fn relocate_journey_with_two_directions_errors() {
 fn relocate_party_at_caster_of_unknown_word_errors() {
     let error =
         relocation_error(r#"{ from_caster = { party = "target", to = { aim = "ground" } } }"#);
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("party at the caster must be 'caster', a { caster_and_around = ... } table, or an { around = ... } table, found 'target'")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("party at the caster must be 'caster', a { caster_and_around = ... } table, or an { around = ... } table, found 'target'")
     );
 }
 
@@ -6592,9 +6500,8 @@ fn relocate_party_at_aim_naming_target_and_around_errors() {
     let error = relocation_error(
         r#"{ from_aim = { party = { target = "own", around = { at = "ground", area = 2, relations = "own", kinds = "any", sight = "blind", count = "all", shortfall = "leave" } }, to = "caster" } }"#,
     );
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("a party at the aim table must have exactly one of 'target' or 'around'")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("a party at the aim table must have exactly one of 'target' or 'around'")
     );
 }
 
@@ -6603,18 +6510,16 @@ fn relocate_destination_from_caster_naming_aim_and_home_errors() {
     let error = relocation_error(
         r#"{ from_caster = { party = "caster", to = { aim = "ground", home = "any" } } }"#,
     );
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("a destination from the caster table must have exactly one of 'aim' or 'home'")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("a destination from the caster table must have exactly one of 'aim' or 'home'")
     );
 }
 
 #[test]
 fn relocate_destination_from_aim_of_unknown_word_errors() {
     let error = relocation_error(r#"{ from_aim = { party = { target = "own" }, to = "aim" } }"#);
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("destination from the aim must be 'caster' or a { home = ... } table, found 'aim'")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("destination from the aim must be 'caster' or a { home = ... } table, found 'aim'")
     );
 }
 
@@ -6622,18 +6527,16 @@ fn relocate_destination_from_aim_of_unknown_word_errors() {
 fn relocate_aim_at_caster_errors() {
     let error =
         relocation_error(r#"{ from_caster = { party = "caster", to = { aim = "caster" } } }"#);
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("aim away from the caster must be 'ground', 'own', 'ally', 'enemy', 'neutral', or a list of relation names, found 'caster'")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("aim away from the caster must be 'ground', 'own', 'ally', 'enemy', 'neutral', or a list of relation names, found 'caster'")
     );
 }
 
 #[test]
 fn relocate_swap_aimed_at_ground_errors() {
     let error = relocation_error(r#"{ swap = "ground" }"#);
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("aim at something standing must be 'own', 'ally', 'enemy', 'neutral', or a list of relation names, found 'ground'")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("aim at something standing must be 'own', 'ally', 'enemy', 'neutral', or a list of relation names, found 'ground'")
     );
 }
 
@@ -6642,9 +6545,8 @@ fn relocate_count_of_unknown_shape_errors() {
     let error = relocation_error(
         r#"{ from_aim = { party = { around = { at = "ground", area = 2, relations = "own", kinds = "any", sight = "blind", count = 3, shortfall = "leave" } }, to = "caster" } }"#,
     );
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("relocation count must be 'all' or an { at_most = n } table, found integer")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("relocation count must be 'all' or an { at_most = n } table, found integer")
     );
 }
 
@@ -6666,9 +6568,8 @@ fn relocate_landing_of_unknown_word_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject an unknown landing");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("landing must be 'anywhere', 'explored', or 'sighted', found 'lit'")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("landing must be 'anywhere', 'explored', or 'sighted', found 'lit'")
     );
 }
 
@@ -6728,9 +6629,8 @@ fn change_owner_reads_aim_scope_and_supply() {
 fn change_owner_on_caster_errors() {
     let error =
         skill_error(r#"{ change_owner = { on = "caster", scope = "target", supply = "capped" } }"#);
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("aim at something standing must be 'own', 'ally', 'enemy', 'neutral', or a list of relation names, found 'caster'")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("aim at something standing must be 'own', 'ally', 'enemy', 'neutral', or a list of relation names, found 'caster'")
     );
 }
 
@@ -6738,9 +6638,8 @@ fn change_owner_on_caster_errors() {
 fn change_owner_on_ground_errors() {
     let error =
         skill_error(r#"{ change_owner = { on = "ground", scope = "target", supply = "capped" } }"#);
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("aim at something standing must be 'own', 'ally', 'enemy', 'neutral', or a list of relation names, found 'ground'")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("aim at something standing must be 'own', 'ally', 'enemy', 'neutral', or a list of relation names, found 'ground'")
     );
 }
 
@@ -6748,9 +6647,8 @@ fn change_owner_on_ground_errors() {
 fn change_owner_of_unknown_scope_errors() {
     let error =
         skill_error(r#"{ change_owner = { on = "enemy", scope = "whole", supply = "capped" } }"#);
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("owner change scope must be 'target' or 'target_with_passengers', found 'whole'")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("owner change scope must be 'target' or 'target_with_passengers', found 'whole'")
     );
 }
 
@@ -6758,9 +6656,8 @@ fn change_owner_of_unknown_scope_errors() {
 fn change_owner_of_unknown_supply_errors() {
     let error =
         skill_error(r#"{ change_owner = { on = "enemy", scope = "target", supply = "loose" } }"#);
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("supply cap must be 'uncapped' or 'capped', found 'loose'")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("supply cap must be 'uncapped' or 'capped', found 'loose'")
     );
 }
 
@@ -7334,9 +7231,8 @@ fn unknown_morph_placement_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject an unknown morph placement");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("morph placement must be 'reserve', 'revalidate', or 'nearby', found 'hover'")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("morph placement must be 'reserve', 'revalidate', or 'nearby', found 'hover'")
     );
 }
 
@@ -7358,9 +7254,8 @@ fn unknown_morph_cancel_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject an unknown morph cancel");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("morph cancel must be 'committed', 'forfeit', or 'refundable', found 'maybe'")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("morph cancel must be 'committed', 'forfeit', or 'refundable', found 'maybe'")
     );
 }
 
@@ -7382,9 +7277,8 @@ fn morph_time_of_wrong_shape_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject a morph time that is neither ticks nor a stat table");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("morph time must be a tick count, a decimal string, or a { stat = ... } table, found 'fast'")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("morph time must be a tick count, a decimal string, or a { stat = ... } table, found 'fast'")
     );
 }
 
@@ -7406,9 +7300,8 @@ fn unknown_morph_time_stat_errors() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject a morph time naming an unknown stat");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("morph time stat 'bogus' is not defined")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("morph time stat 'bogus' is not defined")
     );
 }
 
@@ -7533,9 +7426,8 @@ fn rejects_unknown_weapon_conduct() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject an unknown weapon conduct");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("weapon conduct must be 'halts' or 'on_the_move', found 'whenever'")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("weapon conduct must be 'halts' or 'on_the_move', found 'whenever'")
     );
 }
 
@@ -7558,9 +7450,8 @@ fn rejects_mount_of_undefined_turret() {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must reject a mount naming a turret nothing defined");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains("turret 'gun' is not defined")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains("turret 'gun' is not defined")
     );
 }
 
@@ -7680,9 +7571,8 @@ fn assert_content_error(source: &str, message: &str) {
     let Err(error) = content::load(&engine(), source) else {
         panic!("must refuse the content");
     };
-    assert!(
-        matches!(&error, ScriptError::ContentError(m) if m.contains(message)),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ContentError(m) if m.contains(message)
     );
 }
 

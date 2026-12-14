@@ -1,5 +1,4 @@
-//! Which announcements the demo turns into sound, where the sound comes from,
-//! and the ceiling that stops a seek or a large fight stacking every cue at once.
+//! Which announcements the demo turns into sound, and how it plays them.
 
 mod utils;
 
@@ -38,6 +37,7 @@ use ferrets_demo::{
     input::InputMode,
     render::{self, FogReveal, ObserverPerspective, Smoothing},
     sound::{self, Muted, PlayingCue},
+    states::GameState,
 };
 
 #[test]
@@ -532,12 +532,11 @@ fn new_game_hears_fire_burning_on_from_last_one() {
     play_fire(&mut app);
     assert_eq!(cue_count(&mut app), 1);
 
-    // The reset silences the cue and forgets the fire, so the next pass hears
-    // it catch again.
-    app.world_mut()
-        .run_system_once(sound::reset_per_game)
-        .expect("the per-game sound state resets");
+    // Leaving the game silences the cue and forgets the fire, so the next
+    // pass hears it catch again; the next game's view is revealed as well.
+    app.world_mut().run_schedule(OnExit(GameState::InGame));
     assert_eq!(cue_count(&mut app), 0);
+    app.insert_resource(FogReveal::Revealed);
     play_fire(&mut app);
     assert_eq!(cue_count(&mut app), 1);
 }
@@ -856,9 +855,12 @@ fn sound_app() -> App {
 /// [`sound_app`] on a node playing `role`.
 fn sound_app_as(role: LocalRole) -> App {
     let mut app = utils::land_app_as(role, MovementModel::Cell);
-    app.add_plugins((TaskPoolPlugin::default(), AssetPlugin::default()));
+    app.add_plugins((
+        TaskPoolPlugin::default(),
+        AssetPlugin::default(),
+        ferrets_demo::per_game_resets,
+    ));
     app.init_asset::<sound::GeneratedCue>()
-        .init_resource::<ObserverPerspective>()
         .insert_resource(FogReveal::Revealed);
     app.world_mut()
         .run_system_once(sound::build_cues)

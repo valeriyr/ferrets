@@ -1,6 +1,8 @@
 //! The demo content and its maps: they load, validate, and agree with each
 //! other.
 
+use std::assert_matches;
+
 use ferrets_bevy::{
     content::{
         area::Area,
@@ -2272,13 +2274,13 @@ fn naga_submerges_only_over_deep_water() {
     );
     // It dives without stopping what the naga was doing.
     let caster = &registry.skill_def(submerge).expect("submerge").caster;
-    assert!(matches!(
+    assert_matches!(
         caster,
         SkillCaster::Entity {
             casting: Casting::Transient,
             ..
         }
-    ));
+    );
     let buff = registry.entity_buff_def(submerged);
     assert_eq!(buff.lasting, Lasting::While(at_sea));
     assert_eq!(buff.effects, vec![EntityEffect::Conceal]);

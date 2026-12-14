@@ -33,9 +33,7 @@ use ferrets_bevy::{
 };
 
 use crate::{
-    map,
-    render::{Ghosts, SkillPulses},
-    restage,
+    map, restage,
     scenario::CurrentScenario,
     skirmish::CurrentSkirmish,
     states::{GameState, InGameUi},
@@ -193,14 +191,6 @@ pub fn teardown_session(world: &mut World) {
     // map to clear its occupancy grid for the next game. The map is the game's
     // own to install, so it is the game's to rebuild.
     world.insert_resource(map::build());
-    // Pulses are stamped with the tick they started on, and the next game's
-    // ticks restart at zero — a survivor would draw a phantom ring on whatever
-    // entity inherits its id.
-    world.insert_resource(SkillPulses::default());
-    // Remembered enemy buildings are this client's memory of one game; the
-    // next game's minimap would otherwise paint them before the world view
-    // pruned them.
-    world.insert_resource(Ghosts::default());
 
     world.remove_resource::<CurrentScenario>();
     world.remove_resource::<CurrentSkirmish>();

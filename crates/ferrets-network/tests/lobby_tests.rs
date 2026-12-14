@@ -3,6 +3,8 @@
 
 mod utils;
 
+use std::assert_matches;
+
 use ferrets_network::{
     control::{ControlChannel, ControlEvent},
     error::NetworkError,
@@ -109,7 +111,7 @@ fn host_keeps_client_on_matching_version() {
 
     assert_eq!(host.slots()[1].occupant, human(1));
     // The client keeps its seat: the host re-broadcasts state rather than refusing.
-    assert!(matches!(c1.poll(), PollOutcome::Waiting { .. }));
+    assert_matches!(c1.poll(), PollOutcome::Waiting { .. });
 }
 
 #[test]
@@ -188,13 +190,10 @@ fn join_fails_when_requested_udp_port_is_taken() {
         panic!("must reject the occupied port");
     };
 
-    assert!(
-        matches!(
-            &error,
-            NetworkError::TransportError(TransportError::IoError(io))
-                if io.kind() == std::io::ErrorKind::AddrInUse
-        ),
-        "got {error:?}"
+    assert_matches!(
+        &error,
+        NetworkError::TransportError(TransportError::IoError(io))
+            if io.kind() == std::io::ErrorKind::AddrInUse
     );
 }
 

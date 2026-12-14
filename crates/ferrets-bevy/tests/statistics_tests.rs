@@ -4,6 +4,8 @@
 
 mod utils;
 
+use std::assert_matches;
+
 use ferrets_bevy::GameSet;
 use utils::Announced;
 
@@ -68,13 +70,13 @@ fn placing_entity_announces_spawn() {
         .iter()
         .find(|event| matches!(event, SimulationEvent::EntitySpawned { entity, .. } if *entity == soldier))
         .expect("a placement announces a spawn");
-    assert!(matches!(
+    assert_matches!(
         spawned,
         SimulationEvent::EntitySpawned {
             cause: SpawnCause::Placed,
             ..
         }
-    ));
+    );
 }
 
 #[test]
@@ -799,8 +801,9 @@ fn charge_and_refund_name_same_reason() {
         seen.refunded(),
         "canceling names exactly the reason it was charged for, so the two net out"
     );
-    assert!(
-        matches!(seen.charged().as_slice(), [SpendCause::Construction { .. }]),
+    assert_matches!(
+        seen.charged().as_slice(),
+        [SpendCause::Construction { .. }],
         "and that reason is the construction, once: {:?}",
         seen.charged()
     );

@@ -131,7 +131,7 @@ fn dying_entity_leaves_index_with_its_body() {
 #[test]
 fn entries_come_out_in_id_order_alive_before_dying() {
     let mut world = World::new();
-    let entities: Vec<_> = (0..4).map(|_| world.spawn_empty().id()).collect();
+    let entities = Vec::from_fn(4, |_| world.spawn_empty().id());
     let mut index = EntityIndex::default();
     // Registered out of order: the index is what sorts them.
     index.insert_alive(SimulationId(3), entities[2]);

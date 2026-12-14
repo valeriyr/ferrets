@@ -2,6 +2,8 @@
 
 mod utils;
 
+use std::assert_matches;
+
 use ferrets_math::FixedU64;
 use ferrets_simulation::session::game_speed::{GameSpeed, error::GameSpeedError};
 
@@ -42,5 +44,5 @@ fn try_from_refuses_zero_factor() {
     // The fallible path exists for values arriving from outside the program,
     // so the refusal is an error naming the violation, never a panic.
     let error = GameSpeed::try_from(FixedU64::ZERO).expect_err("zero factor is refused");
-    assert!(matches!(error, GameSpeedError::ZeroSpeedFactor));
+    assert_matches!(error, GameSpeedError::ZeroSpeedFactor);
 }

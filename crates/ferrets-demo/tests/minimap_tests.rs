@@ -1,18 +1,29 @@
-//! The minimap's pixel arithmetic, its widget hit-test, and what a refresh
-//! composes: the parts a wrong camera, a non-square map, or a mis-ordered
-//! transform would break. The arithmetic runs on its own; the composition and
-//! the look run against the real demo map.
+//! How the minimap measures its widget and composes the map into a picture.
 
 mod utils;
 
 use std::f32::consts;
 
-use bevy::{ecs::system::RunSystemOnce, prelude::*};
+use bevy::{
+    ecs::{
+        schedule::{LogLevel, ScheduleBuildSettings},
+        system::RunSystemOnce,
+    },
+    prelude::*,
+    state::app::StatesPlugin,
+};
 
-use ferrets_bevy::simulation::visibility::Sighting;
+use ferrets_bevy::simulation::{
+    selection::Selection,
+    session::{GameResult, GameSession, Winner, local_role::LocalRole},
+    simulation_id::SimulationId,
+    visibility::Sighting,
+};
 use ferrets_demo::{
+    input::Inspected,
     minimap::{self, Canvas},
-    render::{FogReveal, Sighted},
+    render::{self, FogReveal, ObserverPerspective, Sighted},
+    states::GameState,
 };
 
 //
@@ -431,6 +442,165 @@ fn wide_look_at_map_edge_paints_blip_held_on_map() {
 }
 
 #[test]
+fn selected_blip_marks_what_seat_commands_or_inspects() {
+    let mut app = utils::view_app();
+    let [picked, other] = seen_grunts(&mut app);
+    utils::compose_minimap(&mut app);
+    let own_blip = painted(&app, 5, 30);
+    let selected_blip = [255, 255, 255, 255];
+
+    // Run as one system, so a compose sees only what changed since its last.
+    let refresh = app.world_mut().register_system(minimap::refresh_minimap);
+    app.world_mut()
+        .resource_mut::<Selection>()
+        .set(0, vec![picked]);
+    *app.world_mut().resource_mut::<Inspected>() = Inspected(vec![other]);
+    app.world_mut()
+        .run_system(refresh)
+        .expect("minimap composes");
+    // A commanding seat marks its selection.
+    assert_eq!(painted(&app, 5, 30), selected_blip);
+    assert_eq!(painted(&app, 7, 30), own_blip);
+
+    // A game decided between ticks: the marks turn to the inspected pick with
+    // the tick standing still.
+    app.world_mut()
+        .resource_mut::<GameSession>()
+        .finish(GameResult::Victory {
+            winner: Winner::Player(0),
+        });
+    app.world_mut()
+        .run_system(refresh)
+        .expect("minimap composes");
+    assert_eq!(painted(&app, 5, 30), own_blip);
+    assert_eq!(painted(&app, 7, 30), selected_blip);
+
+    // A new pick shows on the same tick.
+    *app.world_mut().resource_mut::<Inspected>() = Inspected(vec![picked]);
+    app.world_mut()
+        .run_system(refresh)
+        .expect("minimap composes");
+    assert_eq!(painted(&app, 5, 30), selected_blip);
+    assert_eq!(painted(&app, 7, 30), own_blip);
+
+    // An observer marks what it inspects, never a player's selection.
+    let mut app = utils::view_app_as(LocalRole::Observer);
+    let [picked, other] = seen_grunts(&mut app);
+    utils::compose_minimap(&mut app);
+    let player_blip = painted(&app, 5, 30);
+    app.world_mut()
+        .resource_mut::<Selection>()
+        .set(0, vec![picked]);
+    *app.world_mut().resource_mut::<Inspected>() = Inspected(vec![other]);
+    recompose(&mut app);
+    assert_eq!(painted(&app, 5, 30), player_blip);
+    assert_eq!(painted(&app, 7, 30), selected_blip);
+}
+
+#[test]
+fn observer_view_change_shows_on_same_tick() {
+    // Nothing is placed, so a player's view holds only the void.
+    let mut player = utils::view_app();
+    utils::compose_minimap(&mut player);
+    let void = painted(&player, 5, 30);
+    let land = land_at(5, 30);
+
+    let mut app = utils::view_app_as(LocalRole::Observer);
+    utils::compose_minimap(&mut app);
+    assert_eq!(painted(&app, 5, 30), land);
+
+    // Run as one system, so a compose sees only what changed since its last;
+    // its first run sees everything as changed.
+    let refresh = app.world_mut().register_system(minimap::refresh_minimap);
+    app.world_mut()
+        .run_system(refresh)
+        .expect("minimap composes");
+    *app.world_mut().resource_mut::<ObserverPerspective>() = ObserverPerspective(Some(1));
+    app.world_mut()
+        .run_system(refresh)
+        .expect("minimap composes");
+    assert_eq!(painted(&app, 5, 30), void);
+}
+
+#[test]
+fn fog_reveal_shows_on_same_tick() {
+    // Nothing is placed: a player's view holds only the void, and the map
+    // revealed shows the land.
+    let mut app = utils::view_app();
+    utils::compose_minimap(&mut app);
+    let void = painted(&app, 5, 30);
+    let land = land_at(5, 30);
+    assert_ne!(land, void, "the revealed map shows the land, not the void");
+
+    // Run as one system, so a compose sees only what changed since its last;
+    // its first run sees everything as changed.
+    let refresh = app.world_mut().register_system(minimap::refresh_minimap);
+    app.world_mut()
+        .run_system(refresh)
+        .expect("minimap composes");
+    assert_eq!(painted(&app, 5, 30), void);
+    *app.world_mut().resource_mut::<FogReveal>() = FogReveal::Revealed;
+    app.world_mut()
+        .run_system(refresh)
+        .expect("minimap composes");
+    assert_eq!(painted(&app, 5, 30), land);
+}
+
+#[test]
+fn tab_is_judged_before_minimap_composes_it() {
+    // Nothing of player 0's is placed, so its view holds only the void.
+    let mut fogged = utils::view_app();
+    utils::compose_minimap(&mut fogged);
+    let void = painted(&fogged, 7, 30);
+
+    // An observer watching the whole map, a rival grunt in plain view.
+    let mut app = utils::view_app_as(LocalRole::Observer);
+    app.add_plugins(StatesPlugin)
+        .insert_state(GameState::InGame)
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<render::SkillPulses>()
+        .init_resource::<render::Puffs>();
+    let (grunt, _) = utils::create_entity(app.world_mut(), "grunt", utils::cell(7, 30), Some(1))
+        .expect("the demo content defines a grunt");
+    app.world_mut()
+        .run_system_once(render::attach_sprites)
+        .expect("sprites attach");
+    app.world_mut()
+        .entity_mut(grunt)
+        .insert(Visibility::default());
+    utils::compose_minimap(&mut app);
+    // The stamp and the compose in the demo's order, with an unordered pair of
+    // conflicting systems refused, so the keys run first, and the marks reset
+    // after them, only by the stated order. The check covers the systems this
+    // app holds, not the demo's whole schedule.
+    app.edit_schedule(Update, |schedule| {
+        schedule.set_build_settings(ScheduleBuildSettings {
+            ambiguity_detection: LogLevel::Error,
+            ..default()
+        });
+    });
+    app.add_systems(
+        Update,
+        (render::refresh_sightings, minimap::refresh_minimap).chain(),
+    );
+    app.add_plugins(ferrets_demo::view_choice);
+    app.update();
+    // Player 1's red.
+    assert_eq!(
+        painted(&app, 7, 30),
+        minimap::bytes_of(Color::srgb(1.0, 0.35, 0.35))
+    );
+
+    // Tab turns the watch to player 0's view in a frame where the tick stands
+    // still.
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::Tab);
+    app.update();
+    assert_eq!(painted(&app, 7, 30), void);
+}
+
+#[test]
 fn power_tints_only_viewers_own_coverage() {
     // The map revealed, so the ground under each cell is the terrain itself.
     let mut app = utils::view_app();
@@ -577,4 +747,28 @@ fn footprint(look: Mat2) -> (f32, f32) {
             - values.iter().copied().fold(f32::MAX, f32::min)
     };
     (span(|corner| corner.x), span(|corner| corner.y))
+}
+
+/// Two of player 0's grunts at (5, 30) and (7, 30), both seen, on a revealed
+/// map; their simulation ids.
+fn seen_grunts(app: &mut App) -> [SimulationId; 2] {
+    *app.world_mut().resource_mut::<FogReveal>() = FogReveal::Revealed;
+    [5, 7].map(|x| {
+        let (entity, id) =
+            utils::create_entity(app.world_mut(), "grunt", utils::cell(x, 30), Some(0))
+                .expect("the demo content defines a grunt");
+        app.world_mut()
+            .entity_mut(entity)
+            .insert(Sighted(Sighting::Seen));
+        id
+    })
+}
+
+/// What a player's minimap shows at a cell of the revealed map with nothing
+/// placed: the land itself.
+fn land_at(x: u32, y: u32) -> [u8; 4] {
+    let mut app = utils::view_app();
+    *app.world_mut().resource_mut::<FogReveal>() = FogReveal::Revealed;
+    utils::compose_minimap(&mut app);
+    painted(&app, x, y)
 }

@@ -1558,14 +1558,13 @@ fn cargo_fits(world: &World, entity: Entity, type_id: EntityTypeId) -> bool {
     let aboard: Vec<Entity> = world
         .entity(entity)
         .get::<TransporterComponent>()
-        .map(|transporter| {
+        .map_or_default(|transporter| {
             transporter
                 .passengers
                 .iter()
                 .filter_map(|&id| world.resource::<EntityIndex>().alive(id))
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     if aboard.is_empty() {
         return true;
     }

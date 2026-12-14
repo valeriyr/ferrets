@@ -1,13 +1,14 @@
-//! Where the renderer must and must not interpolate: an entity set back down on
-//! the map has to appear where it was put rather than glide there from wherever
-//! it left, while a sprite between two ticks is drawn part way from the look it
-//! held to the look it has.
+//! How the renderer draws the world between and across ticks.
 
 mod utils;
 
-use std::f32::consts;
+use std::{any::TypeId, f32::consts};
 
-use bevy::{ecs::system::RunSystemOnce, prelude::*};
+use bevy::{
+    ecs::system::RunSystemOnce,
+    gizmos::{GizmoAsset, GizmoHandles},
+    prelude::*,
+};
 
 use ferrets_bevy::{
     content::{
@@ -27,62 +28,38 @@ use ferrets_bevy::{
     nav_grid::layer_mask::LayerMask,
     simulation::{
         beside::{Beside, Lean},
-        command::SkillTarget,
+        command::{PlayerCommand, SkillTarget},
         components::{
             entity_info::EntityInfoComponent, hidden::Inside, location::LocationComponent,
-            owner::OwnerComponent, turret::TurretsComponent,
+            owner::OwnerComponent, rally::RallyTarget, turret::TurretsComponent,
         },
         events::{EventRecord, SimulationEvent},
+        fields::FieldGrid,
+        selection::Selection,
         session::{
-            GameSession, ai_hosting::AiHosting, authority::Authority, drop_policy::DropPolicy,
-            finish_policy::FinishPolicy, local_role::LocalRole, player_id::PlayerId,
-            player_slot::PlayerSlot, player_type::PlayerType,
+            GameResult, GameSession, Winner, ai_hosting::AiHosting, authority::Authority,
+            drop_policy::DropPolicy, finish_policy::FinishPolicy, local_role::LocalRole,
+            player_id::PlayerId, player_slot::PlayerSlot, player_type::PlayerType,
         },
+        simulation_id::SimulationId,
         spawn::{self, Boarding, SetDown},
         visibility::Sighting,
     },
 };
 use ferrets_demo::{
+    input::Inspected,
     render::{
         self, Directional, DrawnBearings, DrawnFacing, FogReveal, ObserverPerspective, PrevPos,
         Puffs, Sighted, SkillPulses,
     },
+    states::GameState,
     time,
 };
 use ferrets_demo_content::ruleset;
 
-#[test]
-fn glimpsed_entity_hides_body_sprite_and_shows_it_once_seen() {
-    // A glimpse owes a presence and no more: its sprite carries the owner's
-    // color and the type's own outline, so the body stays hidden and
-    // draw_glimpses puts a neutral shape where it stands.
-    let mut app = utils::view_app();
-    let worker = spawn_worker(&mut app, 20);
-
-    app.world_mut()
-        .entity_mut(worker)
-        .insert(Sighted(Sighting::Glimpsed));
-    app.world_mut()
-        .run_system_once(render::interpolate_sprites)
-        .expect("the interpolation runs");
-    assert_eq!(
-        app.world().get::<Visibility>(worker),
-        Some(&Visibility::Hidden),
-        "the body a glimpse would name its side and type by stays hidden"
-    );
-
-    app.world_mut()
-        .entity_mut(worker)
-        .insert(Sighted(Sighting::Seen));
-    app.world_mut()
-        .run_system_once(render::interpolate_sprites)
-        .expect("the interpolation runs");
-    assert_eq!(
-        app.world().get::<Visibility>(worker),
-        Some(&Visibility::Visible),
-        "and is drawn again the moment the side makes it out"
-    );
-}
+//
+// ─── Interpolation ────────────────────────────────────────────────────────────
+//
 
 #[test]
 fn reveal_snaps_interpolation_anchor_to_where_entity_reappeared() {
@@ -360,7 +337,7 @@ fn facing_line_follows_drawn_look_not_tick() {
 //
 
 /// A body that can walk is drawn along its look; a keep is not. Two looks, two
-/// colours, and nothing chooses between them — which is what lets a hull and a gun
+/// colors, and nothing chooses between them — which is what lets a hull and a gun
 /// point different ways.
 #[test]
 fn body_and_gun_are_drawn_apart() {
@@ -506,6 +483,36 @@ fn refresh_sightings_stamps_undetected_cloak_under_sight_as_glimpsed() {
     );
 }
 
+#[test]
+fn refresh_sightings_judges_again_each_tick_under_same_view() {
+    let mut app = utils::view_app();
+    // Player 1's hall stands where nothing of player 0's sees.
+    let hall = spawn_owned_at(&mut app, "great_hall", 10, 20, 1);
+    utils::run_ticks(&mut app, 1);
+    // Run as one system, so a pass remembers the view it last judged.
+    let sightings = app.world_mut().register_system(render::refresh_sightings);
+    app.world_mut()
+        .run_system(sightings)
+        .expect("the sighting pass runs");
+    assert_eq!(
+        app.world().get::<Sighted>(hall),
+        Some(&Sighted(Sighting::Unseen))
+    );
+
+    // A grunt of player 0's whose sight reaches the hall's far corner, as in
+    // the footprint test above; the view is still player 0's.
+    spawn_owned_at(&mut app, "grunt", 17, 28, 0);
+    utils::run_ticks(&mut app, 1);
+    app.world_mut()
+        .run_system(sightings)
+        .expect("the sighting pass runs");
+    assert_eq!(
+        app.world().get::<Sighted>(hall),
+        Some(&Sighted(Sighting::Seen)),
+        "a new tick is judged afresh"
+    );
+}
+
 //
 // ─── Puffs ────────────────────────────────────────────────────────────────────
 //
@@ -620,6 +627,29 @@ fn observer_watching_another_side_forgets_marks() {
 }
 
 #[test]
+fn game_ending_forgets_marks_and_what_was_made_out() {
+    let mut app = utils::view_app();
+    app.add_plugins(ferrets_demo::per_game_resets);
+    let second = spawn_worker(&mut app, 24);
+    seed_marks(&mut app);
+    app.world_mut()
+        .run_system_once(render::collect_puffs)
+        .expect("the markers are collected");
+
+    app.world_mut().run_schedule(OnExit(GameState::InGame));
+    assert!(app.world().resource::<Puffs>().marked().is_empty());
+    assert!(app.world().resource::<SkillPulses>().pulsed().is_empty());
+
+    // The second worker, made out before the reset, leaves no marker when it
+    // hides after it.
+    spawn::hide_entity(app.world_mut(), second, Inside::Nothing);
+    app.world_mut()
+        .run_system_once(render::collect_puffs)
+        .expect("the markers are collected");
+    assert!(app.world().resource::<Puffs>().marked().is_empty());
+}
+
+#[test]
 fn player_pressing_watch_key_keeps_marks() {
     // A playing node views its own side whatever the watch says.
     let mut app = utils::view_app();
@@ -706,6 +736,39 @@ fn body_in_air_domain_is_drawn_lifted_whatever_else_it_occupies() {
 //
 // ─── Glimpses and crews ───────────────────────────────────────────────────────
 //
+
+#[test]
+fn glimpsed_entity_hides_body_sprite_and_shows_it_once_seen() {
+    // A glimpse owes a presence and no more: its sprite carries the owner's
+    // color and the type's own outline, so the body stays hidden and
+    // draw_glimpses puts a neutral shape where it stands.
+    let mut app = utils::view_app();
+    let worker = spawn_worker(&mut app, 20);
+
+    app.world_mut()
+        .entity_mut(worker)
+        .insert(Sighted(Sighting::Glimpsed));
+    app.world_mut()
+        .run_system_once(render::interpolate_sprites)
+        .expect("the interpolation runs");
+    assert_eq!(
+        app.world().get::<Visibility>(worker),
+        Some(&Visibility::Hidden),
+        "the body a glimpse would name its side and type by stays hidden"
+    );
+
+    app.world_mut()
+        .entity_mut(worker)
+        .insert(Sighted(Sighting::Seen));
+    app.world_mut()
+        .run_system_once(render::interpolate_sprites)
+        .expect("the interpolation runs");
+    assert_eq!(
+        app.world().get::<Visibility>(worker),
+        Some(&Visibility::Visible),
+        "and is drawn again the moment the side makes it out"
+    );
+}
 
 /// The rings of a glimpse sit on the cell the entity is over: a flier is drawn
 /// lifted off it, and the lift is taken back out, so nothing about the rings
@@ -885,6 +948,156 @@ fn passenger_dot_takes_color_of_whose_passenger_is() {
         render::passenger_dot_color(&session, None, Some(2)),
         Color::srgb(0.4, 0.8, 0.4)
     );
+}
+
+//
+// ─── Field overlay ────────────────────────────────────────────────────────────
+//
+
+#[test]
+fn field_tiles_spawned_after_pass_are_painted_on_same_tick() {
+    let mut app = utils::view_app();
+    utils::create_entity(app.world_mut(), "pylon", utils::cell(30, 30), Some(0))
+        .expect("the demo content defines a pylon");
+    utils::run_ticks(&mut app, 1);
+    let overlay = app
+        .world_mut()
+        .register_system(render::update_field_overlay);
+    app.world_mut()
+        .run_system(overlay)
+        .expect("the overlay pass runs");
+
+    app.world_mut()
+        .run_system_once(render::spawn_terrain_tiles)
+        .expect("the tiles spawn");
+    app.world_mut()
+        .run_system(overlay)
+        .expect("the overlay pass runs");
+    // The power area of 6 about the pylon's cell: the cells with x² + y² ≤ 6².
+    assert_eq!(painted_field_tiles(&mut app), 113);
+}
+
+#[test]
+fn field_overlay_repaints_on_each_change_of_view() {
+    // An observer watching the whole map, the field tiles already spawned.
+    let mut app = utils::view_app_as(LocalRole::Observer);
+    app.world_mut()
+        .run_system_once(render::spawn_terrain_tiles)
+        .expect("the tiles spawn");
+    // Run as one system, so a pass sees only what changed since its last; its
+    // first run paints the tiles it has not painted yet.
+    let overlay = app
+        .world_mut()
+        .register_system(render::update_field_overlay);
+    app.world_mut()
+        .run_system(overlay)
+        .expect("the overlay pass runs");
+    assert_eq!(painted_field_tiles(&mut app), 0);
+
+    // A new tick: player 1's hatchery has spread its creep.
+    utils::create_entity(app.world_mut(), "hatchery", utils::cell(30, 30), Some(1))
+        .expect("the demo content defines a hatchery");
+    utils::run_ticks(&mut app, 1);
+    let creep = app
+        .world()
+        .resource::<ContentRegistry>()
+        .field("creep")
+        .expect("the demo content defines creep");
+    let creep_cells = app
+        .world()
+        .resource::<FieldGrid>()
+        .cells(creep)
+        .filter(|(_, mask)| !mask.is_empty())
+        .count();
+    assert_ne!(creep_cells, 0, "the hatchery spreads creep");
+    app.world_mut()
+        .run_system(overlay)
+        .expect("the overlay pass runs");
+    assert_eq!(painted_field_tiles(&mut app), creep_cells);
+
+    // Player 0's view, which sees none of it.
+    *app.world_mut().resource_mut::<ObserverPerspective>() = ObserverPerspective(Some(0));
+    app.world_mut()
+        .run_system(overlay)
+        .expect("the overlay pass runs");
+    assert_eq!(painted_field_tiles(&mut app), 0);
+
+    // The fog lifted, every coverer is shown again.
+    *app.world_mut().resource_mut::<FogReveal>() = FogReveal::Revealed;
+    app.world_mut()
+        .run_system(overlay)
+        .expect("the overlay pass runs");
+    assert_eq!(painted_field_tiles(&mut app), creep_cells);
+}
+
+//
+// ─── Markers ──────────────────────────────────────────────────────────────────
+//
+
+#[test]
+fn rings_follow_what_seat_commands_or_inspects() {
+    let selection_ring = Color::srgb(0.2, 1.0, 0.4).to_linear();
+    let inspection_ring = Color::srgb(0.95, 0.95, 1.0).to_linear();
+    let mut app = marker_app(LocalRole::Player(0));
+    let [picked, inspected] = seen_grunts(&mut app);
+    pick_and_inspect(&mut app, picked, inspected);
+
+    // A commanding seat rings its selection alone.
+    assert_eq!(
+        rings_around(&mut app, render::draw_selection, &[picked, inspected]),
+        vec![(picked, selection_ring)]
+    );
+
+    // Once the game is decided, the seat rings what it inspects instead.
+    app.world_mut()
+        .resource_mut::<GameSession>()
+        .finish(GameResult::Victory {
+            winner: Winner::Player(0),
+        });
+    assert_eq!(
+        rings_around(&mut app, render::draw_selection, &[picked, inspected]),
+        vec![(inspected, inspection_ring)]
+    );
+
+    // An observer rings what it inspects and each player's selection in that
+    // player's color, player 0's blue.
+    let mut app = marker_app(LocalRole::Observer);
+    let [picked, inspected] = seen_grunts(&mut app);
+    pick_and_inspect(&mut app, picked, inspected);
+    assert_eq!(
+        rings_around(&mut app, render::draw_selection, &[picked, inspected]),
+        vec![
+            (picked, Color::srgb(0.35, 0.55, 1.0).to_linear()),
+            (inspected, inspection_ring),
+        ]
+    );
+}
+
+#[test]
+fn rally_lines_show_only_while_seat_commands() {
+    let mut app = marker_app(LocalRole::Player(0));
+    let barracks = spawn_at(&mut app, "barracks", 20, 20);
+    let barracks = simulation_id(&app, barracks);
+    utils::push_command(
+        &mut app,
+        PlayerCommand::SetRallyPoint {
+            entity: barracks,
+            target: Some(RallyTarget::Position(utils::pos(30, 20))),
+        },
+    );
+    utils::run_ticks(&mut app, utils::APPLY + 1);
+    app.world_mut()
+        .resource_mut::<Selection>()
+        .set(0, vec![barracks]);
+    let rally = Color::srgb(1.0, 0.65, 0.2).to_linear();
+    assert_eq!(strip_colors(&mut app, render::draw_rally), vec![rally]);
+
+    app.world_mut()
+        .resource_mut::<GameSession>()
+        .finish(GameResult::Victory {
+            winner: Winner::Player(0),
+        });
+    assert_eq!(strip_colors(&mut app, render::draw_rally), Vec::new());
 }
 
 //
@@ -1131,4 +1344,138 @@ fn seed_marks(app: &mut App) {
         .expect("the markers are collected");
     assert_eq!(app.world().resource::<Puffs>().marked().len(), 1);
     assert_eq!(app.world().resource::<SkillPulses>().pulsed().len(), 1);
+}
+
+/// How many field tiles carry a tint.
+fn painted_field_tiles(app: &mut App) -> usize {
+    app.world_mut()
+        .query_filtered::<&Sprite, With<render::FieldTile>>()
+        .iter(app.world())
+        .filter(|sprite| sprite.color != Color::NONE)
+        .count()
+}
+
+/// A demo view app on a node playing `role` that keeps the lines its gizmos
+/// draw.
+fn marker_app(role: LocalRole) -> App {
+    let mut app = utils::view_app_as(role);
+    app.insert_resource(Assets::<GizmoAsset>::default())
+        .init_gizmo_group::<DefaultGizmoConfigGroup>();
+    app
+}
+
+/// Two of player 0's grunts at (5, 30) and (7, 30), drawn and seen.
+fn seen_grunts(app: &mut App) -> [Entity; 2] {
+    [5, 7].map(|x| {
+        let grunt = spawn_at(app, "grunt", x, 30);
+        app.world_mut()
+            .entity_mut(grunt)
+            .insert(Sighted(Sighting::Seen));
+        grunt
+    })
+}
+
+/// Selects `picked` for player 0 and inspects `inspected` on this node.
+fn pick_and_inspect(app: &mut App, picked: Entity, inspected: Entity) {
+    let (picked, inspected) = (simulation_id(app, picked), simulation_id(app, inspected));
+    app.world_mut()
+        .resource_mut::<Selection>()
+        .set(0, vec![picked]);
+    *app.world_mut().resource_mut::<Inspected>() = Inspected(vec![inspected]);
+}
+
+/// The rings `draw` lays down in one frame, each as the entity of `around` it
+/// circles and its color, in the order of `around`; a ring circling none of
+/// them panics.
+fn rings_around<M>(
+    app: &mut App,
+    draw: impl IntoSystem<(), (), M>,
+    around: &[Entity],
+) -> Vec<(Entity, LinearRgba)> {
+    let middles: Vec<Vec2> = around
+        .iter()
+        .map(|&entity| {
+            app.world()
+                .get::<Transform>(entity)
+                .expect("a drawn entity")
+                .translation
+                .truncate()
+        })
+        .collect();
+    let mut rings: Vec<(usize, LinearRgba)> = drawn_strips(app, draw)
+        .into_iter()
+        .map(|(middle, color)| {
+            let circled = (0..around.len())
+                .find(|&index| middles[index].distance(middle) < 1.0)
+                .unwrap_or_else(|| panic!("a ring around {middle}, circling none of {middles:?}"));
+            (circled, color)
+        })
+        .collect();
+    rings.sort_by_key(|&(index, _)| index);
+    rings
+        .into_iter()
+        .map(|(index, color)| (around[index], color))
+        .collect()
+}
+
+/// The color of each strip `draw` lays down in one frame, in the order drawn.
+fn strip_colors<M>(app: &mut App, draw: impl IntoSystem<(), (), M>) -> Vec<LinearRgba> {
+    drawn_strips(app, draw)
+        .into_iter()
+        .map(|(_, color)| color)
+        .collect()
+}
+
+/// The middle and color of each strip `draw` lays down in one frame, in the
+/// order drawn; a strip's middle is the middle of the box it spans.
+fn drawn_strips<M>(app: &mut App, draw: impl IntoSystem<(), (), M>) -> Vec<(Vec2, LinearRgba)> {
+    app.world_mut()
+        .run_system_once(draw)
+        .expect("the markers are drawn");
+    app.world_mut().run_schedule(Last);
+    let world = app.world();
+    // A frame that draws nothing leaves the group without lines.
+    let Some(handle) = world.resource::<GizmoHandles>().handles()
+        [&TypeId::of::<DefaultGizmoConfigGroup>()]
+        .clone()
+    else {
+        return Vec::new();
+    };
+    let buffer = world
+        .resource::<Assets<GizmoAsset>>()
+        .get(&handle)
+        .expect("the default gizmo group's lines exist")
+        .buffer();
+    // A NaN vertex ends one strip and starts the next.
+    let mut strips = Vec::new();
+    let mut run: Vec<(Vec2, LinearRgba)> = Vec::new();
+    for (position, color) in buffer.strip_positions.iter().zip(&buffer.strip_colors) {
+        if position.x.is_nan() {
+            strips.extend(strip_of(&run));
+            run.clear();
+        } else {
+            run.push((position.truncate(), *color));
+        }
+    }
+    strips.extend(strip_of(&run));
+    strips
+}
+
+/// The middle of the box a run of strip vertices spans and its first color;
+/// nothing for an empty run.
+fn strip_of(run: &[(Vec2, LinearRgba)]) -> Option<(Vec2, LinearRgba)> {
+    let &(_, color) = run.first()?;
+    let (low, high) = run.iter().fold(
+        (Vec2::splat(f32::INFINITY), Vec2::splat(f32::NEG_INFINITY)),
+        |(low, high), &(point, _)| (low.min(point), high.max(point)),
+    );
+    Some(((low + high) / 2.0, color))
+}
+
+/// The simulation id of a drawn entity.
+fn simulation_id(app: &App, entity: Entity) -> SimulationId {
+    app.world()
+        .get::<EntityInfoComponent>(entity)
+        .expect("a simulation entity")
+        .id()
 }

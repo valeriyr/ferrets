@@ -3,6 +3,8 @@
 //! report per-objective progress plus an outcome; malformed scripts and results
 //! surface as errors rather than panics.
 
+use std::assert_matches;
+
 use ferrets_geometry::{cell_pos::CellPos, cell_rect::CellRect, cell_size::CellSize};
 use ferrets_script::{
     ai::view::{
@@ -157,9 +159,8 @@ fn script_that_declares_no_scenario_errors() {
     let Err(error) = load_scenario("local x = 1", &empty_content()) else {
         panic!("must reject");
     };
-    assert!(
-        matches!(&error, ScriptError::ScenarioError(m) if m == "script must call define_scenario"),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ScenarioError(m) if m == "script must call define_scenario"
     );
 }
 
@@ -169,9 +170,8 @@ fn declaring_two_scenarios_errors() {
     let Err(error) = load_scenario(&source, &empty_content()) else {
         panic!("must reject");
     };
-    assert!(
-        matches!(&error, ScriptError::ScenarioError(m) if m == "define_scenario must be called exactly once"),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ScenarioError(m) if m == "define_scenario must be called exactly once"
     );
 }
 
@@ -187,9 +187,8 @@ fn non_function_check_errors() {
     let Err(error) = load_scenario(source, &empty_content()) else {
         panic!("must reject");
     };
-    assert!(
-        matches!(&error, ScriptError::ScenarioError(m) if m.contains("'check' must be a function")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ScenarioError(m) if m.contains("'check' must be a function")
     );
 }
 
@@ -205,9 +204,8 @@ fn non_positive_period_errors() {
     let Err(error) = load_scenario(source, &empty_content()) else {
         panic!("must reject");
     };
-    assert!(
-        matches!(&error, ScriptError::ScenarioError(m) if m.contains("'period' must be a positive integer")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ScenarioError(m) if m.contains("'period' must be a positive integer")
     );
 }
 
@@ -228,9 +226,8 @@ fn unknown_outcome_errors() {
 
     let error = runtime.evaluate(&view_with(Vec::new())).unwrap_err();
 
-    assert!(
-        matches!(&error, ScriptError::ScenarioError(m) if m.contains("\"win\"")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ScenarioError(m) if m.contains("\"win\"")
     );
 }
 
@@ -247,9 +244,8 @@ fn non_boolean_objective_errors() {
 
     let error = runtime.evaluate(&view_with(Vec::new())).unwrap_err();
 
-    assert!(
-        matches!(&error, ScriptError::ScenarioError(m) if m.contains("objective 'done' must be a boolean")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ScenarioError(m) if m.contains("objective 'done' must be a boolean")
     );
 }
 
@@ -266,9 +262,8 @@ fn non_table_result_errors() {
 
     let error = runtime.evaluate(&view_with(Vec::new())).unwrap_err();
 
-    assert!(
-        matches!(&error, ScriptError::ScenarioError(m) if m.contains("check must return a table")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::ScenarioError(m) if m.contains("check must return a table")
     );
 }
 
@@ -289,9 +284,8 @@ fn math_random_is_unavailable() {
     let Err(error) = load_scenario(source, &empty_content()) else {
         panic!("must reject");
     };
-    assert!(
-        matches!(&error, ScriptError::EngineError(m) if m.contains("math.random is unavailable")),
-        "unexpected error: {error:?}"
+    assert_matches!(
+        &error, ScriptError::EngineError(m) if m.contains("math.random is unavailable")
     );
 }
 
