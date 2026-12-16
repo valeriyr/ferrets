@@ -5,7 +5,7 @@ mod utils;
 use bevy::prelude::App;
 
 use ferrets_bevy::{
-    content::{pool::PoolInitial, pool_def::PoolId},
+    content::pool_def::PoolId,
     geometry::cell_pos::CellPos,
     math::{FixedU64, facing::Facing},
     simulation::{session::player_id::PlayerId, simulation_id::SimulationId},
@@ -199,6 +199,10 @@ fn stop_cancels_attack() {
     );
 }
 
+//
+// ─── Refusal ──────────────────────────────────────────────────────────────────
+//
+
 #[test]
 fn attack_on_dying_target_is_refused() {
     let mut app = grunt_and_farm(&[]);
@@ -311,14 +315,7 @@ fn ground_attack_off_map_is_refused() {
 fn grunt_and_farm(stockpile: &[(PlayerId, &str, u32)]) -> App {
     let mut map = utils::field_map(32, 32);
     utils::add_placement(&mut map, "grunt", 5, 5, 0);
-    utils::add_placement_with_pools(
-        &mut map,
-        "pig_farm",
-        5,
-        3,
-        0,
-        &[("health", PoolInitial::Amount(FixedU64::from_num(20)))],
-    );
+    utils::add_placement_with_health(&mut map, "pig_farm", 5, 3, 0, 20);
     utils::add_placement(&mut map, "war_camp", 20, 20, 0);
     utils::game(map, stockpile)
 }

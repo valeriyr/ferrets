@@ -188,14 +188,7 @@ fn body_in_fog_cannot_be_raised() {
         &[("energy", PoolInitial::Full)],
     );
     utils::add_placement(&mut map, "grunt", 25, 24, 1);
-    utils::add_placement_with_pools(
-        &mut map,
-        "peasant",
-        25,
-        25,
-        1,
-        &[("health", PoolInitial::Amount(FixedU64::from_num(5)))],
-    );
+    utils::add_placement_with_health(&mut map, "peasant", 25, 25, 1, 5);
     let mut app = utils::game(map, &[]);
     let necromancer = utils::entity(&app, 0, "necromancer");
     let grunt = utils::entity(&app, 1, "grunt");
@@ -444,14 +437,7 @@ fn necromancer_and_body(peasant_owner: PlayerId) -> App {
         &[("energy", PoolInitial::Full)],
     );
     utils::add_placement(&mut map, "grunt", 8, 4, 0);
-    utils::add_placement_with_pools(
-        &mut map,
-        "peasant",
-        8,
-        5,
-        peasant_owner,
-        &[("health", PoolInitial::Amount(FixedU64::from_num(5)))],
-    );
+    utils::add_placement_with_health(&mut map, "peasant", 8, 5, peasant_owner, 5);
     let mut app = utils::game(map, &[]);
     let grunt = utils::entity(&app, 0, "grunt");
     let peasant = utils::entity(&app, peasant_owner, "peasant");

@@ -604,6 +604,10 @@ enum Shape {
     Fortress,
     /// Support units — a disc bearing a lighter cross.
     Cross,
+    /// The repair drone — a small square chassis with a rotor ring at each
+    /// corner and a bright welder's spark at its hub, the machine that only
+    /// mends.
+    RepairDrone,
     /// The gryphon pair — a beast with a saddle disc and a wing bar whose
     /// span tells the two forms apart.
     Gryphon {
@@ -727,6 +731,7 @@ fn shape_for(type_name: &str) -> Shape {
         "wraith" => Shape::Wraith,
         "mortar" => Shape::Pentagon,
         "medic" | "shaman" | "necromancer" | "binder" => Shape::Cross,
+        "repair_drone" => Shape::RepairDrone,
         "observer" => Shape::Observer,
         "arbiter" => Shape::Arbiter,
         "ship" | "galley" => Shape::Ship,
@@ -925,6 +930,34 @@ pub fn attach_sprites(
                     parent.spawn((
                         Sprite::from_color(mark, Vec2::new(arm.y, arm.x)),
                         Transform::from_translation(Vec3::new(0.0, 0.0, 0.1)),
+                    ));
+                });
+            }
+            Shape::RepairDrone => {
+                // A small chassis held up by four rotors, one at each corner,
+                // with a welder's spark at its hub: neither a worker's disc
+                // nor a medic's cross, so it reads as the machine that only
+                // mends.
+                let chassis = Vec2::splat(radius * 0.9);
+                let rotor = meshes.add(Annulus::new(radius * 0.22, radius * 0.34));
+                let rotor_color = materials.add(color.darker(0.25));
+                entity.insert(Sprite::from_color(color, chassis));
+                entity.with_children(|parent| {
+                    for (x, y) in [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)] {
+                        parent.spawn((
+                            Mesh2d(rotor.clone()),
+                            MeshMaterial2d(rotor_color.clone()),
+                            Transform::from_translation(Vec3::new(
+                                x * radius * 0.62,
+                                y * radius * 0.62,
+                                0.1,
+                            )),
+                        ));
+                    }
+                    parent.spawn((
+                        Mesh2d(meshes.add(Circle::new(radius * 0.2))),
+                        MeshMaterial2d(materials.add(Color::srgb(1.0, 0.85, 0.4))),
+                        Transform::from_translation(Vec3::new(0.0, 0.0, 0.2)),
                     ));
                 });
             }
@@ -3737,6 +3770,7 @@ fn ghost_shape(type_name: &str, size: CellSize) -> GhostShape {
         | Shape::Pentagon
         | Shape::Ship
         | Shape::Cross
+        | Shape::RepairDrone
         | Shape::Gryphon { .. }
         | Shape::Zeppelin
         | Shape::Overlord

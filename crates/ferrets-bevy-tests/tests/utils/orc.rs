@@ -6,6 +6,9 @@ pub const SHAMAN_TICKS: u32 = 80;
 /// Ticks the frenzy ritual research takes.
 pub const FRENZY_RITUAL_TICKS: u32 = 240;
 
+/// Ticks a watch tower takes to upgrade into a guard tower.
+pub const GUARD_TOWER_UPGRADE_TICKS: u32 = 60;
+
 /// Ticks in one of a grunt's attack cycles.
 pub const GRUNT_ATTACK_PERIOD: u32 = 6;
 
@@ -16,11 +19,11 @@ pub const FRENZIED_GRUNT_ATTACK_PERIOD: u32 = 5;
 /// The tick within a grunt's attack cycle its blow lands on.
 pub const GRUNT_DAMAGE_POINT: u32 = 3;
 
-/// Ticks a pig farm lies dying after it falls.
-pub const PIG_FARM_DYING_TICKS: u32 = 2;
-
 /// The tick within a guard tower's attack cycle its arrow is loosed on.
 pub const GUARD_TOWER_DAMAGE_POINT: u32 = 5;
+
+/// Ticks a pig farm lies dying after it falls.
+pub const PIG_FARM_DYING_TICKS: u32 = 2;
 
 /// Ticks blood rite cools down for after a cast.
 pub const BLOOD_RITE_COOLDOWN_TICKS: u32 = 160;

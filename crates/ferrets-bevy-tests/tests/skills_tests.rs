@@ -181,9 +181,7 @@ fn heal_restores_up_to_maximum() {
 fn buff_cast_on_enemy_target_lands() {
     let mut app = shaman_and_targets();
     let shaman = utils::entity(&app, 0, "shaman");
-    let [rival, _] = utils::entities(&app, 1, "grunt")[..] else {
-        unreachable!("two grunts of player 1's are placed")
-    };
+    let [rival, _] = utils::entities_n(&app, 1, "grunt");
     let withering = utils::skill_id(&app, "withering");
 
     // Withering is paid and cools down from the tick it lands, and lowers the
@@ -223,9 +221,7 @@ fn skill_aimed_where_it_cannot_land_is_refused() {
     // its cooldown stays ready.
     let mut app = shaman_and_targets();
     let shaman = utils::entity(&app, 0, "shaman");
-    let [rival, unseen] = utils::entities(&app, 1, "grunt")[..] else {
-        unreachable!("two grunts of player 1's are placed")
-    };
+    let [rival, unseen] = utils::entities_n(&app, 1, "grunt");
     let farm = utils::entity(&app, 0, "pig_farm");
     let second_wind = utils::skill_id(&app, "second_wind");
     let withering = utils::skill_id(&app, "withering");
@@ -324,14 +320,7 @@ fn shaman_and_targets() -> App {
         0,
         &[("energy", PoolInitial::Full)],
     );
-    utils::add_placement_with_pools(
-        &mut map,
-        "archer",
-        6,
-        6,
-        0,
-        &[("health", PoolInitial::Amount(FixedU64::from_num(30)))],
-    );
+    utils::add_placement_with_health(&mut map, "archer", 6, 6, 0, 30);
     utils::add_placement(&mut map, "pig_farm", 5, 8, 0);
     utils::add_placement(&mut map, "grunt", 12, 5, 1);
     utils::add_placement(&mut map, "grunt", 25, 25, 1);

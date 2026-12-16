@@ -1,11 +1,14 @@
 #![allow(dead_code)]
 
+pub mod announced;
 mod commands;
+mod geometry;
 pub mod human;
 mod lookups;
 pub mod orc;
 mod orders;
 mod reads;
+mod resources;
 mod running;
 mod setup;
 pub mod shared;
@@ -15,24 +18,20 @@ mod timing;
 pub mod undead;
 
 #[allow(unused_imports)]
-pub use self::{commands::*, lookups::*, orders::*, reads::*, running::*, setup::*, timing::*};
-
-/// The demo's two stockpile currencies, gold then wood.
-pub const GOLD_AND_WOOD: [&str; 2] = ["gold", "wood"];
+pub use self::{
+    commands::*, geometry::*, lookups::*, orders::*, reads::*, resources::*, running::*, setup::*,
+    timing::*,
+};
 
 /// Seeks `app`'s session to `tick - 1` and asserts `read` equals `before`,
-/// then to `tick` and asserts it equals `after`, each failure naming its tick
-/// and the optional `message`.
+/// then to `tick` and asserts it equals `after`, each failure naming its tick.
 macro_rules! pin {
-    ($app:ident, $tick:expr, $read:expr, $before:expr => $after:expr) => {
-        $crate::utils::pin!($app, $tick, $read, $before => $after, "")
-    };
-    ($app:ident, $tick:expr, $read:expr, $before:expr => $after:expr, $($message:tt)+) => {{
+    ($app:ident, $tick:expr, $read:expr, $before:expr => $after:expr) => {{
         let tick = $tick;
         $crate::utils::run_until(&mut $app, tick - 1);
-        assert_eq!($read, $before, "at tick {}: {}", tick - 1, format!($($message)+));
+        assert_eq!($read, $before, "at tick {}", tick - 1);
         $crate::utils::run_until(&mut $app, tick);
-        assert_eq!($read, $after, "at tick {tick}: {}", format!($($message)+));
+        assert_eq!($read, $after, "at tick {tick}");
     }};
 }
 #[allow(unused_imports)]

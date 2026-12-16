@@ -4631,7 +4631,7 @@ pub fn entity_buff_id(app: &App, name: &str) -> EntityBuffId {
 
 /// Has the local player cast the named skill from `caster` at `target`; the
 /// cast lands once the command's input delay has run.
-pub fn use_skill(app: &mut App, skill: &str, caster: SkillCasterRef, target: Option<SkillTarget>) {
+fn use_skill(app: &mut App, skill: &str, caster: SkillCasterRef, target: Option<SkillTarget>) {
     let skill = skill_id(app, skill);
     push_command(
         app,

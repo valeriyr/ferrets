@@ -314,35 +314,6 @@ fn follow_refuses_fogged_target() {
 }
 
 #[test]
-fn send_to_entity_refuses_fogged_target() {
-    // The smart send resolves harvest, attack, board, and the rest — every
-    // one of them behind this same mouth, so an unseen mine can no more be
-    // harvested than an unseen enemy attacked.
-    let mut app = fog_app(vec![
-        PlayerSlot::occupied(0, PlayerType::Human, None, None),
-        PlayerSlot::occupied(1, PlayerType::Human, None, None),
-    ]);
-    let world = app.world_mut();
-    let (scout, scout_id) =
-        utils::create_entity(world, "scout", utils::cell(5, 5), Some(0)).unwrap();
-    let (_, target_id) =
-        utils::create_entity(world, "dummy", utils::cell(25, 25), Some(1)).unwrap();
-    utils::run_ticks(&mut app, utils::APPLY);
-
-    utils::select(&mut app, scout_id);
-    utils::push_command(
-        &mut app,
-        PlayerCommand::SendToEntity {
-            target: target_id,
-            flush: true,
-        },
-    );
-    utils::run_ticks(&mut app, 3);
-
-    assert!(utils::order_queue_is_empty(app.world_mut(), scout));
-}
-
-#[test]
 fn rally_refuses_fogged_entity_target() {
     let mut app = fog_app(vec![
         PlayerSlot::occupied(0, PlayerType::Human, None, None),

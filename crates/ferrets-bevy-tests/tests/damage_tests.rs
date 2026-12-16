@@ -158,7 +158,7 @@ fn damage_below_armor_still_deals_one() {
 }
 
 //
-// ─── Helpers ─────────────────────────────────────────────────────────────────
+// ─── Helpers ──────────────────────────────────────────────────────────────────
 //
 
 /// Ticks a mortar's shell takes over the 4 cells to its aim: 4 ÷ 0.2 a tick,

@@ -7,6 +7,7 @@ use ferrets_bevy::{
     content::{pool::PoolInitial, registry::ContentRegistry},
     geometry::projection::Projection,
     intents::pause::PauseIntent,
+    math::FixedU64,
     scenario,
     simulation::{
         map::Map,
@@ -22,15 +23,29 @@ use ferrets_bevy::{
 };
 use ferrets_demo_content::{maps, ruleset};
 
-/// A `width` × `height` map of land on the ground relief, with two player
-/// seats starting at its corners and nothing placed.
+//
+// ─── Maps ─────────────────────────────────────────────────────────────────────
+//
+
+/// The open field of [`field_map_projected`], drawn isometric.
 pub fn field_map(width: u32, height: u32) -> MapData {
-    let mut map = MapData::new("field", Projection::Isometric, width, height, "land");
+    field_map_projected(width, height, Projection::Isometric)
+}
+
+/// A `width` × `height` map of land on the ground relief drawn under
+/// `projection`, with two player seats starting at its corners and nothing
+/// placed.
+pub fn field_map_projected(width: u32, height: u32, projection: Projection) -> MapData {
+    let mut map = MapData::new("field", projection, width, height, "land");
     map.add_relief(maps::GROUND, 1);
     map.add_player_slot((0, 0));
     map.add_player_slot((width - 1, height - 1));
     map
 }
+
+//
+// ─── Placements ───────────────────────────────────────────────────────────────
+//
 
 /// Places a `type_name` for `owner` anchored at cell `(x, y)` of `map`.
 pub fn add_placement(map: &mut MapData, type_name: &str, x: u32, y: u32, owner: PlayerId) {
@@ -59,6 +74,57 @@ pub fn add_placement_with_pools(
             .collect(),
     });
 }
+
+/// Places a `type_name` for `owner` anchored at cell `(x, y)` of `map`,
+/// holding `health` instead of its type's full pool.
+pub fn add_placement_with_health(
+    map: &mut MapData,
+    type_name: &str,
+    x: u32,
+    y: u32,
+    owner: PlayerId,
+    health: u32,
+) {
+    add_placement_with_pools(
+        map,
+        type_name,
+        x,
+        y,
+        owner,
+        &[("health", PoolInitial::Amount(FixedU64::from_num(health)))],
+    );
+}
+
+/// Places a resource source `type_name` nobody owns anchored at cell `(x, y)`
+/// of `map`, holding `amount` instead of its type's own.
+pub fn add_neutral(map: &mut MapData, type_name: &str, x: u32, y: u32, amount: u32) {
+    map.add_placement(Placement {
+        type_name: type_name.to_string(),
+        cell: (x, y),
+        owner: None,
+        amount: Some(amount),
+        pools: Vec::new(),
+    });
+}
+
+/// Places a `type_name` nobody owns anchored at cell `(x, y)` of `map`,
+/// holding `health` instead of its type's full pool.
+pub fn add_neutral_with_health(map: &mut MapData, type_name: &str, x: u32, y: u32, health: u32) {
+    map.add_placement(Placement {
+        type_name: type_name.to_string(),
+        cell: (x, y),
+        owner: None,
+        amount: None,
+        pools: vec![(
+            "health".to_string(),
+            PoolInitial::Amount(FixedU64::from_num(health)),
+        )],
+    });
+}
+
+//
+// ─── Games ────────────────────────────────────────────────────────────────────
+//
 
 /// A headless game on the demo content watched by an observer node, paused:
 /// two human seats on no team, `map` with its placements, and each

@@ -126,7 +126,8 @@ fn research_requirement_gates_training() {
     let frenzy_ritual = utils::research_id(&app, "frenzy_ritual");
     let camp = utils::entity(&app, 0, "war_camp");
 
-    // A shaman needs the frenzy ritual completed: refused, nothing queued or paid.
+    // A shaman needs the frenzy ritual completed: refused, nothing queued or
+    // paid.
     utils::send_and_land(&mut app, 0, vec![utils::train(camp, "shaman")]);
     assert_eq!(utils::stocks(&app, 0, utils::GOLD_AND_WOOD), [270, 0]);
     assert_eq!(utils::train_queue_len(&app, camp), 0);
@@ -160,9 +161,7 @@ fn any_requirement_admits_either_branch() {
     utils::add_placement(&mut map, "supply_depot", 14, 4, 0);
     let mut app = utils::game(map, &[(0, "gold", 450), (0, "wood", 275)]);
     let siege_tech = utils::research_id(&app, "siege_tech");
-    let [docked, bare] = utils::entities(&app, 0, "factory")[..] else {
-        unreachable!("two factories are placed")
-    };
+    let [docked, bare] = utils::entities_n(&app, 0, "factory");
 
     // A tank needs an annexed tech lab or siege tech; neither factory has
     // either: both orders refused, nothing paid.

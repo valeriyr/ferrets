@@ -3,10 +3,14 @@
 mod utils;
 
 use bevy::prelude::App;
+use rstest::rstest;
 
 use ferrets_bevy::{
+    content::research::ResearchId,
     input::PendingInput,
-    simulation::{command::PlayerCommand, session::local_role::LocalRole},
+    simulation::{
+        command::PlayerCommand, session::local_role::LocalRole, simulation_id::SimulationId,
+    },
 };
 
 //
@@ -60,43 +64,29 @@ fn local_commands_sent_on_successive_ticks_land_on_successive_ticks() {
     utils::pin!(app, second, utils::stocks(&app, 0, utils::GOLD_AND_WOOD), [130, 40] => [50, 0]);
 }
 
-#[test]
-fn local_commands_in_one_frame_keep_their_order() {
-    for order in ["start then cancel", "cancel then start"] {
-        let mut app = smithies();
-        let iron_weapons = utils::research_id(&app, "iron_weapons");
-        let blacksmith = utils::entity(&app, 0, "blacksmith");
-        let (commands, stock) = match order {
-            // Paid 100 gold and 50 wood, then given back: 230, 90.
-            "start then cancel" => (
-                vec![
-                    utils::research(blacksmith, iron_weapons),
-                    utils::cancel_research(blacksmith, iron_weapons),
-                ],
-                [230, 90],
-            ),
-            // The cancel finds nothing in flight; the start is paid: 230 − 100,
-            // 90 − 50.
-            "cancel then start" => (
-                vec![
-                    utils::cancel_research(blacksmith, iron_weapons),
-                    utils::research(blacksmith, iron_weapons),
-                ],
-                [130, 40],
-            ),
-            _ => unreachable!("the two orders above"),
-        };
-        // The first order's stock equals the untouched one, so only the pair
-        // shows the frame landed in order.
-        let landed = send_local(&mut app, commands);
-        utils::pin!(
-            app,
-            landed,
-            utils::stocks(&app, 0, utils::GOLD_AND_WOOD),
-            [230, 90] => stock,
-            "{order}"
-        );
-    }
+// A start and a cancel of iron weapons sent in one frame land in the order
+// sent. The first case's stock equals the untouched one, so only the pair
+// shows the frame landed in order.
+#[rstest]
+// The start pays 100 gold and 50 wood and the cancel gives them back: 230, 90.
+#[case::start_then_cancel(|blacksmith, topic| vec![utils::research(blacksmith, topic), utils::cancel_research(blacksmith, topic)], [230, 90])]
+// The cancel finds nothing in flight; the start is paid: 230 − 100, 90 − 50.
+#[case::cancel_then_start(|blacksmith, topic| vec![utils::cancel_research(blacksmith, topic), utils::research(blacksmith, topic)], [130, 40])]
+fn local_commands_in_one_frame_keep_their_order(
+    #[case] frame: fn(SimulationId, ResearchId) -> Vec<PlayerCommand>,
+    #[case] stock: [u32; 2],
+) {
+    let mut app = smithies();
+    let iron_weapons = utils::research_id(&app, "iron_weapons");
+    let blacksmith = utils::entity(&app, 0, "blacksmith");
+
+    let landed = send_local(&mut app, frame(blacksmith, iron_weapons));
+    utils::pin!(
+        app,
+        landed,
+        utils::stocks(&app, 0, utils::GOLD_AND_WOOD),
+        [230, 90] => stock
+    );
 }
 
 //

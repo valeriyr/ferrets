@@ -3,11 +3,9 @@
 mod utils;
 
 use bevy::prelude::App;
+use rstest::rstest;
 
-use ferrets_bevy::{
-    content::{pool::PoolInitial, pool_def::PoolId},
-    math::FixedU64,
-};
+use ferrets_bevy::{content::pool_def::PoolId, math::FixedU64};
 
 use utils::{human, orc, terran};
 
@@ -37,34 +35,33 @@ fn shot_lands_after_its_flight_time() {
     );
 }
 
-#[test]
-fn wide_shooter_fires_same_flight_either_way() {
-    // The 2×2 guard tower at (10, 10) shoots from its middle, (11, 11): a
-    // peasant 5 cells off its west side and one 5 cells off its east side lie
-    // 5.5 cells from it either way, an arrow's 6 ticks at 1.0 a tick, rounded
-    // up. Shooting from its anchor cell would make the west shot 5 and the
-    // east 6.
-    for x in [5, 16] {
-        let mut map = utils::field_map(32, 32);
-        utils::add_placement(&mut map, "guard_tower", 10, 10, 0);
-        utils::add_placement(&mut map, "peasant", x, 10, 0);
-        let mut app = utils::game(map, &[]);
-        let tower = utils::entity(&app, 0, "guard_tower");
-        let peasant = utils::entity(&app, 0, "peasant");
+// The 2×2 guard tower at (10, 10) shoots from its middle, (11, 11): a peasant
+// 5 cells off either side lies about 5.5 cells from it, an arrow's 6 ticks at
+// 1.0 a tick, rounded up.
+#[rstest]
+// 5 cells off its west side: shot from its anchor cell, the flight would be 5.
+#[case::west(5)]
+// 5 cells off its east side: shot from its anchor cell, the flight would be 6.
+#[case::east(16)]
+fn wide_shooter_fires_same_flight_either_way(#[case] x: u32) {
+    let mut map = utils::field_map(32, 32);
+    utils::add_placement(&mut map, "guard_tower", 10, 10, 0);
+    utils::add_placement(&mut map, "peasant", x, 10, 0);
+    let mut app = utils::game(map, &[]);
+    let tower = utils::entity(&app, 0, "guard_tower");
+    let peasant = utils::entity(&app, 0, "peasant");
 
-        let landed = utils::send(
-            &mut app,
-            0,
-            vec![utils::select(tower), utils::attack(peasant, true)],
-        );
-        utils::pin!(
-            app,
-            utils::done_at(landed, orc::GUARD_TOWER_DAMAGE_POINT) + 6,
-            utils::pool(&app, peasant, PoolId::HEALTH),
-            FixedU64::from_num(30) => FixedU64::from_num(16),
-            "the peasant at x = {x}"
-        );
-    }
+    let landed = utils::send(
+        &mut app,
+        0,
+        vec![utils::select(tower), utils::attack(peasant, true)],
+    );
+    utils::pin!(
+        app,
+        utils::done_at(landed, orc::GUARD_TOWER_DAMAGE_POINT) + 6,
+        utils::pool(&app, peasant, PoolId::HEALTH),
+        FixedU64::from_num(30) => FixedU64::from_num(16)
+    );
 }
 
 #[test]
@@ -96,14 +93,7 @@ fn shot_at_footprint_is_aimed_at_its_nearest_cell() {
 #[test]
 fn shot_lands_after_its_attacker_dies() {
     let mut map = utils::field_map(32, 32);
-    utils::add_placement_with_pools(
-        &mut map,
-        "mortar",
-        5,
-        5,
-        0,
-        &[("health", PoolInitial::Amount(FixedU64::from_num(10)))],
-    );
+    utils::add_placement_with_health(&mut map, "mortar", 5, 5, 0, 10);
     utils::add_placement(&mut map, "peasant", 9, 5, 0);
     utils::add_placement(&mut map, "grunt", 5, 6, 0);
     let mut app = utils::game(map, &[]);
@@ -272,9 +262,7 @@ fn blast_damages_bystanders_by_band_and_armor_in_full() {
     utils::add_placement(&mut map, "grunt", 9, 4, 0);
     let mut app = utils::game(map, &[]);
     let mortar = utils::entity(&app, 0, "mortar");
-    let [target, core, ring, beyond] = utils::entities(&app, 0, "peasant")[..] else {
-        unreachable!("four peasants of player 0's are placed")
-    };
+    let [target, core, ring, beyond] = utils::entities_n(&app, 0, "peasant");
     let grunt = utils::entity(&app, 0, "grunt");
 
     // The shell lands on the target with 14. Its core, one cell about it,
@@ -350,9 +338,7 @@ fn blast_spares_own_side_without_friendly_fire() {
     utils::add_placement(&mut map, "gryphon_aloft", 7, 3, 0);
     let mut app = utils::game(map, &[]);
     let turret = utils::entity(&app, 0, "missile_turret");
-    let [target, bystander] = utils::entities(&app, 0, "gryphon_aloft")[..] else {
-        unreachable!("two gryphons of player 0's are placed")
-    };
+    let [target, bystander] = utils::entities_n(&app, 0, "gryphon_aloft");
 
     // The missile crosses the 4 cells to the target's nearest cell, (9, 5),
     // in 4 ticks at 1.0 a tick, and deals 12. The other gryphon's cell (8, 4)

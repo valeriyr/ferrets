@@ -11,6 +11,10 @@ use ferrets_bevy::{
     },
 };
 
+//
+// ─── Selection ────────────────────────────────────────────────────────────────
+//
+
 /// The command selecting `id` alone.
 pub fn select(id: SimulationId) -> PlayerCommand {
     PlayerCommand::SelectById {
@@ -26,6 +30,36 @@ pub fn select_all(ids: Vec<SimulationId>) -> PlayerCommand {
         mode: SelectMode::Replace,
     }
 }
+
+/// The command adding `id` to the selection.
+pub fn select_add(id: SimulationId) -> PlayerCommand {
+    PlayerCommand::SelectById {
+        id,
+        mode: SelectMode::Add,
+    }
+}
+
+/// The command making the selection control group `group`.
+pub fn assign_group(group: u8) -> PlayerCommand {
+    PlayerCommand::AssignGroup { group }
+}
+
+/// The command adding the selection to control group `group`.
+pub fn append_group(group: u8) -> PlayerCommand {
+    PlayerCommand::AppendGroup { group }
+}
+
+/// The command selecting control group `group` in place of the selection.
+pub fn recall_group(group: u8) -> PlayerCommand {
+    PlayerCommand::RecallGroup {
+        group,
+        mode: SelectMode::Replace,
+    }
+}
+
+//
+// ─── Orders ───────────────────────────────────────────────────────────────────
+//
 
 /// The command setting the selection's stance.
 pub fn set_stance(stance: Stance) -> PlayerCommand {
@@ -64,6 +98,54 @@ pub fn attack_cell(x: u32, y: u32, flush: bool) -> PlayerCommand {
     }
 }
 
+/// The command sending the selection to `target`, to do whatever its kind is
+/// for there (work a resource source, board a holder, ...), after its current
+/// orders or in place of them as `flush` says.
+pub fn send_to(target: SimulationId, flush: bool) -> PlayerCommand {
+    PlayerCommand::SendToEntity { target, flush }
+}
+
+/// The command sending the selection to guard `target`, after its current
+/// orders or in place of them as `flush` says.
+pub fn guard(target: SimulationId, flush: bool) -> PlayerCommand {
+    PlayerCommand::Guard { target, flush }
+}
+
+/// The command sending the selection to mend `target`, after its current
+/// orders or in place of them as `flush` says.
+pub fn repair(target: SimulationId, flush: bool) -> PlayerCommand {
+    PlayerCommand::Repair { target, flush }
+}
+
+/// The command sending the selection aboard `target`, after its current
+/// orders or in place of them as `flush` says.
+pub fn board(target: SimulationId, flush: bool) -> PlayerCommand {
+    PlayerCommand::Board { target, flush }
+}
+
+/// The command emptying `holder` where it stands, after its current orders or
+/// in place of them as `flush` says.
+pub fn unload(holder: SimulationId, flush: bool) -> PlayerCommand {
+    PlayerCommand::Unload {
+        holder,
+        at: None,
+        flush,
+    }
+}
+
+/// The command changing the selection into a `type_name`, after its current
+/// orders or in place of them as `flush` says.
+pub fn morph(type_name: &str, flush: bool) -> PlayerCommand {
+    PlayerCommand::Morph {
+        type_name: type_name.to_string(),
+        flush,
+    }
+}
+
+//
+// ─── Building ─────────────────────────────────────────────────────────────────
+//
+
 /// The command ordering `builder` to raise a `type_name` anchored at cell
 /// `(x, y)`, after its current orders or in place of them as `flush` says.
 pub fn build(builder: SimulationId, type_name: &str, x: u32, y: u32, flush: bool) -> PlayerCommand {
@@ -74,6 +156,15 @@ pub fn build(builder: SimulationId, type_name: &str, x: u32, y: u32, flush: bool
         flush,
     }
 }
+
+/// The command giving up the construction site `site`.
+pub fn cancel_build(site: SimulationId) -> PlayerCommand {
+    PlayerCommand::CancelBuild { site }
+}
+
+//
+// ─── Skills ───────────────────────────────────────────────────────────────────
+//
 
 /// The command casting the skill `skill` by `caster`, a body of the sending
 /// player's that declares it.
@@ -102,6 +193,10 @@ pub fn use_player_skill(skill: SkillId) -> PlayerCommand {
         target: None,
     }
 }
+
+//
+// ─── Production ───────────────────────────────────────────────────────────────
+//
 
 /// The command training a `type_name` at `trainer`.
 pub fn train(trainer: SimulationId, type_name: &str) -> PlayerCommand {

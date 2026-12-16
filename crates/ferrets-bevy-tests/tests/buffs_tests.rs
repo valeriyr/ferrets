@@ -69,9 +69,7 @@ fn player_buff_reaches_every_owned_unit_only() {
     utils::add_placement(&mut map, "archer", 7, 5, 0);
     utils::add_placement(&mut map, "archer", 25, 25, 1);
     let mut app = utils::game(map, &[(0, "gold", 50)]);
-    let [first, second] = utils::entities(&app, 0, "archer")[..] else {
-        unreachable!("two archers of player 0's are placed")
-    };
+    let [first, second] = utils::entities_n(&app, 0, "archer");
     let rival = utils::entity(&app, 1, "archer");
     let war_drums = utils::skill_id(&app, "war_drums");
 

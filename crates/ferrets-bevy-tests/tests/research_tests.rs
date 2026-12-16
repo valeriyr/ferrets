@@ -3,12 +3,14 @@
 mod utils;
 
 use bevy::prelude::App;
+use rstest::rstest;
 
 use ferrets_bevy::{
-    content::entity_stats::EntityStatId,
+    content::{entity_stats::EntityStatId, research::ResearchId},
     math::FixedU64,
     simulation::{
         command::PlayerCommand, components::stance::Stance, session::player_id::PlayerId,
+        simulation_id::SimulationId,
     },
 };
 
@@ -117,9 +119,7 @@ fn research_under_way_blocks_second_start() {
     utils::add_placement(&mut map, "blacksmith", 20, 20, 0);
     let mut app = utils::game(map, &[(0, "gold", 200), (0, "wood", 100)]);
     let iron_weapons = utils::research_id(&app, "iron_weapons");
-    let [first, second] = utils::entities(&app, 0, "blacksmith")[..] else {
-        unreachable!("two blacksmiths are placed")
-    };
+    let [first, second] = utils::entities_n(&app, 0, "blacksmith");
 
     // The second lands while the first order is in flight, anywhere in the
     // player's holdings: one topic, one payment, on the landing tick.
@@ -183,9 +183,7 @@ fn researcher_death_keeps_price_spent_and_frees_topic() {
     }
     let mut app = utils::game(map, &[(0, "gold", 200), (0, "wood", 100)]);
     let iron_weapons = utils::research_id(&app, "iron_weapons");
-    let [doomed, spare] = utils::entities(&app, 0, "blacksmith")[..] else {
-        unreachable!("two blacksmiths are placed")
-    };
+    let [doomed, spare] = utils::entities_n(&app, 0, "blacksmith");
     let raiders = utils::entities(&app, 1, "archer");
 
     let landed = utils::send(&mut app, 0, vec![utils::research(doomed, iron_weapons)]);
@@ -372,56 +370,39 @@ fn stop_leaves_research_running() {
     assert_eq!(utils::stocks(&app, 0, utils::GOLD_AND_WOOD), [50, 0]);
 }
 
-#[test]
-fn cancel_research_beside_stop_in_one_frame_still_refunds_and_drops_topic() {
-    for order in ["cancel then stop", "stop then cancel"] {
-        let mut app = smithy(&[(0, "gold", 150), (0, "wood", 50)]);
-        let iron_weapons = utils::research_id(&app, "iron_weapons");
-        let blacksmith = utils::entity(&app, 0, "blacksmith");
-        // The stop reads the selection, so the blacksmith is selected first.
-        utils::send_and_land(&mut app, 0, vec![utils::select(blacksmith)]);
-        let landed = utils::send(&mut app, 0, vec![utils::research(blacksmith, iron_weapons)]);
-        utils::pin!(
-            app,
-            landed,
-            utils::stocks(&app, 0, utils::GOLD_AND_WOOD),
-            [150, 50] => [50, 0],
-            "{order}"
-        );
+// The stop's advisory mark neither hides the entry from the cancel nor
+// demotes the mandatory mark the cancel leaves, whichever lands first: the
+// topic is paid back once, on the landing tick, and dropped.
+#[rstest]
+// The cancel lands first; the stop finds no entry left to mark.
+#[case::cancel_then_stop(|blacksmith, topic| vec![utils::cancel_research(blacksmith, topic), PlayerCommand::Stop])]
+// The stop marks the entry first; the cancel still finds it.
+#[case::stop_then_cancel(|blacksmith, topic| vec![PlayerCommand::Stop, utils::cancel_research(blacksmith, topic)])]
+fn cancel_research_beside_stop_in_one_frame_still_refunds_and_drops_topic(
+    #[case] frame: fn(SimulationId, ResearchId) -> Vec<PlayerCommand>,
+) {
+    let mut app = smithy(&[(0, "gold", 150), (0, "wood", 50)]);
+    let iron_weapons = utils::research_id(&app, "iron_weapons");
+    let blacksmith = utils::entity(&app, 0, "blacksmith");
+    // The stop reads the selection, so the blacksmith is selected first.
+    utils::send_and_land(&mut app, 0, vec![utils::select(blacksmith)]);
+    let landed = utils::send(&mut app, 0, vec![utils::research(blacksmith, iron_weapons)]);
+    utils::pin!(
+        app,
+        landed,
+        utils::stocks(&app, 0, utils::GOLD_AND_WOOD),
+        [150, 50] => [50, 0]
+    );
 
-        // The stop's advisory mark neither hides the entry from the cancel
-        // nor demotes the mandatory mark the cancel leaves, whichever lands
-        // first: the topic is paid back once, on the landing tick, and
-        // dropped.
-        let canceled = utils::send(
-            &mut app,
-            0,
-            match order {
-                "cancel then stop" => {
-                    vec![
-                        utils::cancel_research(blacksmith, iron_weapons),
-                        PlayerCommand::Stop,
-                    ]
-                }
-                "stop then cancel" => {
-                    vec![
-                        PlayerCommand::Stop,
-                        utils::cancel_research(blacksmith, iron_weapons),
-                    ]
-                }
-                _ => unreachable!("the two orders above"),
-            },
-        );
-        utils::pin!(
-            app,
-            canceled,
-            utils::stocks(&app, 0, utils::GOLD_AND_WOOD),
-            [50, 0] => [150, 50],
-            "{order}"
-        );
-        utils::run_until(&mut app, utils::done_at(landed, human::IRON_WEAPONS_TICKS));
-        assert!(!utils::research_completed(&app, 0, iron_weapons), "{order}");
-    }
+    let canceled = utils::send(&mut app, 0, frame(blacksmith, iron_weapons));
+    utils::pin!(
+        app,
+        canceled,
+        utils::stocks(&app, 0, utils::GOLD_AND_WOOD),
+        [50, 0] => [150, 50]
+    );
+    utils::run_until(&mut app, utils::done_at(landed, human::IRON_WEAPONS_TICKS));
+    assert!(!utils::research_completed(&app, 0, iron_weapons));
 }
 
 #[test]

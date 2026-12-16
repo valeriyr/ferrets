@@ -133,6 +133,36 @@ define_entity("scv", {
     },
 })
 
+-- The repair drone: a machine that mends and does nothing else. Unlike the
+-- SCV it ignores what the job took to build, patching 5 health a tick
+-- whatever it works on, and it bills a gold for every tick it works rather
+-- than a share of the price: quick and pricey on a cheap wall, a bargain on
+-- an expensive one. It joins an SCV crew on a repair, and lasts a minute.
+define_entity("repair_drone", {
+    race = "terran",
+    location = { domain = "ground", size = 1, solidity = "solid", occupancy = { claim = { radius = "0.5" } } },
+    movement = MOVER,
+    stats = {
+        speed = "0.3", turn_rate = 30, pivot_rate = 30, weight = 1, sight_range = 4,
+        repair_speed = "1.0", repair_range = 1,
+        lifetime = 1200,
+    },
+    pools = { health = { maximum = 60 } },
+    dying = { time = 2 },
+    tags = { "mechanical" },
+    repairer = {
+        repairs = { tags = { "building", "mechanical" } },
+        rate = { mode = "per_tick", health = "5.0" },
+        presence = { present = { crew = "any" } },
+        cost = { mode = "per_tick", resources = { gold = 1 } },
+        -- A machine that mends machines patches itself up too, at the same
+        -- 5 a tick and the same gold a tick.
+        self_repair = true,
+        -- Broke for ten seconds and the job is abandoned, as an SCV's is.
+        patience = 200,
+    },
+})
+
 -- The flying structures are pairs, as the elves' ancients are: the
 -- grounded form works, the airborne one only flies. Liftoff revalidates
 -- (nothing contests the sky) and landing reserves the ground it is coming
@@ -265,6 +295,23 @@ define_entity("factory_aloft", {
     },
 })
 
+-- The drone call: a repair drone dropped beside a cell the side can see,
+-- paid out of the station's energy like the sweep. It lands working and
+-- winds down on its own a minute later.
+define_skill("call_drone", {
+    caster = "entity",
+    cooldown = 200,
+    cost = { energy = "50" },
+    effect = { summon = {
+        at = { kind = "ground" },
+        entity = "repair_drone",
+        count = 1,
+        placement = "nearby",
+        landing = "sighted",
+        arrives = "standing",
+    } },
+})
+
 -- The comsat station: an annex with a pool of its own, and the only
 -- building in the demo that casts. Without a command center beside it it
 -- stands switched off, waiting; land any player's command center next to
@@ -284,7 +331,7 @@ define_entity("comsat_station", {
     dying = { time = 2 },
     price = { gold = 50, wood = 50 },
     rise = { time = 80, pools = { health = { follows_work_from = { share = "0.1" } }, energy = "gained_on_risen" } },
-    skills = { "scanner_sweep" },
+    skills = { "scanner_sweep", "call_drone" },
     tags = { "building" },
     passives = { "on_fire" },
     annex = { alone = { work = "idles", life = "endures" }, claim = "seized" },

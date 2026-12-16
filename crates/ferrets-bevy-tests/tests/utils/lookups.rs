@@ -13,6 +13,10 @@ use ferrets_bevy::{
     },
 };
 
+//
+// ─── Bodies ───────────────────────────────────────────────────────────────────
+//
+
 /// Every alive `type_name` `owner` holds, in id order.
 pub fn entities(app: &App, owner: PlayerId, type_name: &str) -> Vec<SimulationId> {
     let world = app.world();
@@ -32,6 +36,23 @@ pub fn entities(app: &App, owner: PlayerId, type_name: &str) -> Vec<SimulationId
         .collect()
 }
 
+/// The `N` alive `type_name` `owner` holds, in id order.
+///
+/// Panics if `owner` holds another number of them.
+pub fn entities_n<const N: usize>(
+    app: &App,
+    owner: PlayerId,
+    type_name: &str,
+) -> [SimulationId; N] {
+    let found = entities(app, owner, type_name);
+    found.try_into().unwrap_or_else(|found: Vec<_>| {
+        panic!(
+            "player {owner} holds {} '{type_name}', not {N}",
+            found.len()
+        )
+    })
+}
+
 /// The one alive `type_name` `owner` holds.
 ///
 /// Panics if `owner` holds none or several.
@@ -41,6 +62,48 @@ pub fn entity(app: &App, owner: PlayerId, type_name: &str) -> SimulationId {
         panic!("player {owner} holds {} '{type_name}'", found.len());
     };
     single
+}
+
+/// The one alive `type_name` nobody owns.
+///
+/// Panics if there is none, or several.
+pub fn neutral(app: &App, type_name: &str) -> SimulationId {
+    let world = app.world();
+    let type_id = entity_type_id(app, type_name);
+    let found: Vec<SimulationId> = world
+        .resource::<EntityIndex>()
+        .alive_entries()
+        .into_iter()
+        .filter(|&(_, entity)| {
+            entity_def::type_id(world, entity) == type_id
+                && entity_def::owner(world, entity).is_none()
+        })
+        .map(|(id, _)| id)
+        .collect();
+    let [single] = found[..] else {
+        panic!("{} '{type_name}' nobody owns", found.len());
+    };
+    single
+}
+
+//
+// ─── Content ids ──────────────────────────────────────────────────────────────
+//
+
+/// The demo entity type named `name`.
+pub fn entity_type_id(app: &App, name: &str) -> EntityTypeId {
+    app.world()
+        .resource::<ContentRegistry>()
+        .type_id(name)
+        .unwrap_or_else(|| panic!("'{name}' is a demo type"))
+}
+
+/// The pool named `name`.
+pub fn pool_id(app: &App, name: &str) -> PoolId {
+    app.world()
+        .resource::<ContentRegistry>()
+        .pool(name)
+        .unwrap_or_else(|| panic!("'{name}' is a demo pool"))
 }
 
 /// The research named `name`.
@@ -57,20 +120,4 @@ pub fn skill_id(app: &App, name: &str) -> SkillId {
         .resource::<ContentRegistry>()
         .skill(name)
         .unwrap_or_else(|| panic!("'{name}' is a demo skill"))
-}
-
-/// The demo entity type named `name`.
-pub fn entity_type_id(app: &App, name: &str) -> EntityTypeId {
-    app.world()
-        .resource::<ContentRegistry>()
-        .type_id(name)
-        .unwrap_or_else(|| panic!("'{name}' is a demo type"))
-}
-
-/// The pool named `name`.
-pub fn pool_id(app: &App, name: &str) -> PoolId {
-    app.world()
-        .resource::<ContentRegistry>()
-        .pool(name)
-        .unwrap_or_else(|| panic!("'{name}' is a demo pool"))
 }
