@@ -21,3 +21,6 @@ rfd = "0.18"
 
 ferrets-bevy.workspace = true
 ferrets-demo-content.workspace = true
+
+[dev-dependencies]
+rstest.workspace = true

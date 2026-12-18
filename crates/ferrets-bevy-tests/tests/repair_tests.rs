@@ -9,10 +9,7 @@ use ferrets_bevy::{
     content::{pool::PoolInitial, pool_def::PoolId},
     geometry::cell_pos::CellPos,
     math::{FixedU64, facing::Facing},
-    simulation::{
-        command::SkillTarget, components::stance::Stance, order::Order,
-        session::player_id::PlayerId,
-    },
+    simulation::{command::SkillTarget, components::stance::Stance, session::player_id::PlayerId},
 };
 
 use utils::{human, shared};
@@ -55,8 +52,8 @@ fn repair_restores_health_at_target_production_rate() {
     utils::pin!(
         app,
         utils::done_at(landed, 11),
-        utils::order_queue_len(&app, peasant),
-        1 => 0
+        utils::order_queue(&app, peasant),
+        vec![utils::repair_order(hall)] => vec![]
     );
 
     // The hall stays at its maximum: nothing mends past it.
@@ -269,7 +266,7 @@ fn energy_paid_repair_spends_worker_pool_not_treasury() {
 }
 
 #[test]
-fn spent_medic_waits_at_patient_and_resumes_once_it_can_pay() {
+fn medic_out_of_energy_waits_at_patient_and_resumes_once_it_can_pay() {
     let mut map = utils::field_map(32, 32);
     utils::add_placement_with_health(&mut map, "archer", 10, 10, 0, 20);
     utils::add_placement_with_pools(
@@ -330,7 +327,7 @@ fn spent_medic_waits_at_patient_and_resumes_once_it_can_pay() {
 //
 
 #[test]
-fn full_repair_bills_cost_factor_share_of_price() {
+fn repair_bills_share_of_price_by_health_restored() {
     let mut map = utils::field_map(32, 32);
     utils::add_placement_with_health(&mut map, "town_hall", 10, 10, 0, 400);
     utils::add_placement(&mut map, "peasant", 9, 10, 0);
@@ -522,8 +519,8 @@ fn unaffordable_repair_holds_job_then_abandons_it() {
     utils::pin!(
         app,
         broke + shared::WORKER_REPAIR_PATIENCE_TICKS,
-        utils::order_queue_len(&app, peasant),
-        1 => 0
+        utils::order_queue(&app, peasant),
+        vec![utils::repair_order(hall)] => vec![]
     );
     assert_eq!(
         utils::pool(&app, hall, PoolId::HEALTH),
@@ -544,7 +541,7 @@ fn unaffordable_repair_holds_job_then_abandons_it() {
 // down instead of doing it for nothing.
 #[case::no_price("burrow", Some(0), 200)]
 // Damageable and trained, but living: a peasant mends buildings and machines.
-#[case::without_tag_it_mends("archer", Some(0), 30)]
+#[case::living_target("archer", Some(0), 30)]
 // A building, but only ever an ancient's walking form, never raised: repair
 // paced by production has no rate for it. It has no price either, and a
 // peasant bills a share of the price, so the refusal could also come from
@@ -638,7 +635,7 @@ fn mixed_selection_sends_only_its_menders() {
         landed,
         (utils::order_queue(&app, peasant), utils::order_queue(&app, archer)),
         (vec![utils::move_order(9, 25)], vec![utils::move_order(9, 25)])
-            => (vec![Order::Repair { target: farm }], vec![utils::move_order(9, 25)])
+            => (vec![utils::repair_order(farm)], vec![utils::move_order(9, 25)])
     );
 }
 
@@ -899,12 +896,12 @@ fn repair_ends_when_its_patient_changes_hands_to_enemy() {
         app,
         landed,
         (
-            utils::order_queue_len(&app, peasant),
+            utils::order_queue(&app, peasant),
             utils::repair_crew(&app, mortar),
             utils::pool(&app, mortar, PoolId::HEALTH)
         ),
-        (0, vec![], FixedU64::from_num(15))
-            => (1, vec![peasant], FixedU64::lit("15.3888888888"))
+        (vec![], vec![], FixedU64::from_num(15))
+            => (vec![utils::repair_order(mortar)], vec![peasant], FixedU64::lit("15.3888888888"))
     );
 
     // Player 1 takes the mortar mid-repair, the tick's work already landed.
@@ -930,12 +927,12 @@ fn repair_ends_when_its_patient_changes_hands_to_enemy() {
         app,
         cast + 1,
         (
-            utils::order_queue_len(&app, peasant),
+            utils::order_queue(&app, peasant),
             utils::repair_crew(&app, mortar),
             utils::pool(&app, mortar, PoolId::HEALTH)
         ),
-        (1, vec![peasant], FixedU64::lit("16.555555555"))
-            => (0, vec![], FixedU64::lit("16.555555555"))
+        (vec![utils::repair_order(mortar)], vec![peasant], FixedU64::lit("16.555555555"))
+            => (vec![], vec![], FixedU64::lit("16.555555555"))
     );
 }
 
@@ -975,8 +972,8 @@ fn patient_destroyed_mid_repair_finishes_order_and_frees_worker() {
     utils::pin!(
         app,
         landed,
-        (utils::order_queue_len(&app, peasant), utils::repair_crew(&app, patient)),
-        (0, vec![]) => (1, vec![peasant])
+        (utils::order_queue(&app, peasant), utils::repair_crew(&app, patient)),
+        (vec![], vec![]) => (vec![utils::repair_order(patient)], vec![peasant])
     );
 
     // The patient goes down under the hands mending it, the peasant's order
@@ -984,12 +981,17 @@ fn patient_destroyed_mid_repair_finishes_order_and_frees_worker() {
     utils::pin!(
         app,
         lands,
-        (utils::alive(&app, patient), utils::order_queue_len(&app, peasant)),
-        (true, 1) => (false, 1)
+        (utils::alive(&app, patient), utils::order_queue(&app, peasant)),
+        (true, vec![utils::repair_order(patient)]) => (false, vec![utils::repair_order(patient)])
     );
 
     // ...and the order ends the tick after: the peasant is free.
-    utils::pin!(app, lands + 1, utils::order_queue_len(&app, peasant), 1 => 0);
+    utils::pin!(
+        app,
+        lands + 1,
+        utils::order_queue(&app, peasant),
+        vec![utils::repair_order(patient)] => vec![]
+    );
 }
 
 //

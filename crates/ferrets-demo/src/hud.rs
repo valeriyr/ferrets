@@ -159,6 +159,9 @@ pub enum CardButton {
     CancelTrain,
     /// Calls off the topic the leading researcher works.
     CancelResearch,
+    /// Drops the orders the player's own selected bodies hold, a cast under
+    /// way included; training and research go on.
+    Stop,
     /// Replaces the selection with every living broodling the local player
     /// has.
     SelectBrood,
@@ -194,7 +197,7 @@ pub fn set_up_hud(mut commands: Commands, registry: Res<ContentRegistry>) {
                 PlayerSkillBar,
                 Node {
                     position_type: PositionType::Absolute,
-                    bottom: Val::Px(140.0),
+                    bottom: Val::Px(178.0),
                     left: Val::Px(10.0),
                     ..default()
                 },
@@ -404,28 +407,28 @@ pub fn set_up_hud(mut commands: Commands, registry: Res<ContentRegistry>) {
         GroupRoster,
         Node {
             position_type: PositionType::Absolute,
-            bottom: Val::Px(106.0),
+            bottom: Val::Px(144.0),
             left: Val::Px(10.0),
             column_gap: Val::Px(6.0),
             ..default()
         },
     ));
     // Command card: train/build buttons for the selected producer, sitting
-    // clear above the help line — two rows of hint plus one wrapped row on a
-    // narrow window — so the hint never runs into the buttons.
+    // clear above the help line's four rows, so the hint never runs into the
+    // buttons. The bottom-left stack's offsets follow that row count.
     commands.spawn((
         InGameUi,
         CommandCard,
         Node {
             position_type: PositionType::Absolute,
-            bottom: Val::Px(72.0),
+            bottom: Val::Px(110.0),
             left: Val::Px(10.0),
             column_gap: Val::Px(6.0),
             ..default()
         },
     ));
     // What the hovered card button costs, or why a refused one is refused: the
-    // top of the bottom-left cluster, above the War Drums button (140 to 174),
+    // top of the bottom-left cluster, above the War Drums button (178 to 212),
     // so it covers nothing.
     commands.spawn((
         InGameUi,
@@ -438,7 +441,7 @@ pub fn set_up_hud(mut commands: Commands, registry: Res<ContentRegistry>) {
         TextColor(Color::srgb(0.95, 0.85, 0.55)),
         Node {
             position_type: PositionType::Absolute,
-            bottom: Val::Px(180.0),
+            bottom: Val::Px(218.0),
             left: Val::Px(10.0),
             ..default()
         },
@@ -581,14 +584,14 @@ pub fn update_help(
             write_help(
                 &mut text,
                 &format!(
-                    "LMB inspect (Shift toggle, drag box)\nMinimap: LMB look (drag pans) | V reveal | {session_keys} | I smoothing | M sound | F1 debug | F3 layer"
+                    "LMB inspect (Shift toggle, drag box)\nMinimap: LMB look (drag pans) | V reveal | {session_keys}\nI smoothing | M sound | F1 debug | F3 layer"
                 ),
             );
             return;
         }
     };
     let orders = format!(
-        "LMB select (Shift add, dbl-click all of type) | RMB move/harvest/attack | A/R/G/T/B/Q orders | X stance | 1-0 groups (Ctrl set)\nMinimap: LMB look (drag pans), RMB order | V reveal | {session_keys} | I smoothing | M sound | F1 debug | F2 spawn | F3 layer"
+        "LMB select (Shift add, dbl-click all of type) | RMB move/harvest/attack\nA/R/G/T/B/Q orders | S stop | X stance | 1-0 groups (Ctrl set)\nMinimap: LMB look (drag pans), RMB order | V reveal | {session_keys}\nI smoothing | M sound | F1 debug | F2 spawn | F3 layer"
     );
     let mut message = orders.as_str();
 
@@ -1055,7 +1058,8 @@ fn card_button(label: &str, tint: Tint) -> impl Bundle {
 
 /// Rebuilds the command card whenever what it would show changes: the leading
 /// selection, the leading entity's own type or owner, the leading entity
-/// having risen, or the first and last broodling the player has.
+/// having risen, the first and last broodling the player has, or whether the
+/// player's own selection holds an order Stop drops.
 pub fn update_command_card(
     session: Res<GameSession>,
     leading: Res<Leading>,
@@ -1067,6 +1071,9 @@ pub fn update_command_card(
         Option<&MorphComponent>,
         Option<&OwnerComponent>,
     )>,
+    selection: Res<Selection>,
+    index: Res<EntityIndex>,
+    queues: Query<(&OwnerComponent, &OrderQueueComponent), Without<HiddenComponent>>,
     rising: Query<(&EntityInfoComponent, &OwnerComponent, &RisingComponent)>,
     broodlings: Broodlings,
     mut finished: RemovedComponents<RisingComponent>,
@@ -1135,12 +1142,34 @@ pub fn update_command_card(
         })
     });
     let morph_button_stale = changing != showing(&CardButton::CancelMorph);
+    // Stop is offered on the card of an own leading entity while one of the
+    // player's own selected bodies on the map holds an order Stop drops.
+    let stoppable = session.local_player().is_some_and(|local| {
+        let leads_own = leading
+            .0
+            .and_then(|id| entities.get(index.alive(id)?).ok())
+            .is_some_and(|(_, _, owner)| owner.is_some_and(|owner| owner.player() == local));
+        leads_own
+            && selection
+                .get(local)
+                .iter()
+                .filter_map(|&id| queues.get(index.alive(id)?).ok())
+                .any(|(owner, queue)| {
+                    owner.player() == local
+                        && queue
+                            .0
+                            .iter()
+                            .any(|entry| !orders::survives_soft_cancel(&entry.order))
+                })
+    });
+    let stop_button_stale = stoppable != showing(&CardButton::Stop);
     if !leading.is_changed()
         && !leading_type_changed
         && !leading_owner_changed
         && !leading_risen
         && !brood_button_stale
         && !morph_button_stale
+        && !stop_button_stale
     {
         return;
     }
@@ -1280,6 +1309,9 @@ pub fn update_command_card(
             spawn(CardButton::Unload, "Unload", button::PLAIN);
             spawn(CardButton::UnloadTo, "Unload to", button::PLAIN);
         }
+        if stoppable {
+            spawn(CardButton::Stop, "Stop", button::PLAIN);
+        }
     });
 }
 
@@ -1361,6 +1393,7 @@ pub fn card_input(
                 pending.push(PlayerCommand::CancelMorph { entity });
             }
         }
+        CardButton::Stop => pending.push(PlayerCommand::Stop),
         // Slot 0 is the one in progress; the executor ignores a click on an
         // empty queue.
         CardButton::CancelTrain => {
@@ -1596,8 +1629,9 @@ pub fn update_card_availability(world: &mut World) {
                 .is_none_or(|def| requirements::met(world, player, None, &def.requires)),
             CardButton::Morph(type_name) => any_changes_into(world, type_name),
             // The card shows it only while the leading entity rises
-            // cancelably, and the brood button only while there is a brood.
-            CardButton::CancelBuild | CardButton::SelectBrood => true,
+            // cancelably, the brood button only while there is a brood, and
+            // Stop only while there is something to stop.
+            CardButton::CancelBuild | CardButton::SelectBrood | CardButton::Stop => true,
             // A committed change is not the player's to call off while its
             // window stands open, so the button is refused rather than doing
             // nothing when it is pushed.
@@ -1727,6 +1761,7 @@ fn price_words(world: &World, button: &CardButton) -> String {
         | CardButton::CancelMorph
         | CardButton::CancelTrain
         | CardButton::CancelResearch
+        | CardButton::Stop
         | CardButton::SelectBrood => String::new(),
         CardButton::Load => "Pick a unit to take in".to_string(),
         CardButton::Unload | CardButton::UnloadTo => "Let everyone inside out".to_string(),
@@ -1776,6 +1811,7 @@ fn card_hint(
         | CardButton::CancelTrain
         | CardButton::CancelBuild
         | CardButton::CancelResearch
+        | CardButton::Stop
         | CardButton::SelectBrood
         | CardButton::Load
         | CardButton::Unload
@@ -1901,7 +1937,7 @@ fn card_hint(
         CardButton::CancelMorph => "The change is committed".to_string(),
         CardButton::CancelTrain => "Nothing is being trained".to_string(),
         CardButton::CancelResearch => "Nothing is being researched".to_string(),
-        CardButton::CancelBuild | CardButton::SelectBrood => {
+        CardButton::CancelBuild | CardButton::SelectBrood | CardButton::Stop => {
             unreachable!("the card judges these buttons always available")
         }
         CardButton::Load => leading.map_or_default(|entity| {

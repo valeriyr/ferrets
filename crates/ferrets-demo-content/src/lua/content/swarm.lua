@@ -380,6 +380,10 @@ define_skill("raise_burrow", {
     caster = "entity",
     cooldown = 280,
     cost = { resources = { gold = 75, wood = 75 } },
+    -- The warren digs toward the spot for two seconds, paid as it starts;
+    -- called off before the burrow breaks ground, the gold and wood come
+    -- back.
+    cast = { point = 40, period = 40, pays = "start", refund = "full" },
     -- A burrow breaks ground where it is put, on any cell its side sees
     -- however far from the warren, as a burrower digs in wherever it
     -- stands.

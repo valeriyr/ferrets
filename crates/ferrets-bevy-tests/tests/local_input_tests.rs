@@ -94,7 +94,7 @@ fn local_commands_in_one_frame_keep_their_order(
 //
 
 #[test]
-fn local_seat_idles_on_ticks_without_input() {
+fn session_advances_on_ticks_without_local_input() {
     let mut app = smithies();
     // Nothing is sent: the local source records an empty frame for player 0
     // on each tick, so the session runs every one of them.
@@ -110,7 +110,7 @@ fn local_seat_idles_on_ticks_without_input() {
 #[should_panic(
     expected = "player 0 is the seat this node fields: its input goes through the local frame source"
 )]
-fn delivered_frame_refused_for_seat_node_fields() {
+fn sending_for_seat_this_node_fields_is_refused() {
     let mut app = smithies();
     // Checks the test utility, not the engine: `utils::send` stands in for the
     // network and refuses the seat this node fields itself.

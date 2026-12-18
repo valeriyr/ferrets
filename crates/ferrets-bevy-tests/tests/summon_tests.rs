@@ -27,9 +27,7 @@ fn raise_spends_body_and_sets_down_what_it_makes() {
     let mut app = necromancer_and_body(0);
     let necromancer = utils::entity(&app, 0, "necromancer");
     let raise_dead = utils::skill_id(&app, "raise_dead");
-    let [body] = utils::remains(&app)[..] else {
-        unreachable!("the felled peasant left one body")
-    };
+    let [body] = utils::remains_n(&app);
 
     // Raise dead is worked to its point and lands there: the body is spent,
     // two skeletons of the caster's side stand, 40 of the necromancer's 50
@@ -74,9 +72,7 @@ fn raise_from_enemy_body_sets_down_casters_own() {
     let mut app = necromancer_and_body(1);
     let necromancer = utils::entity(&app, 0, "necromancer");
     let raise_dead = utils::skill_id(&app, "raise_dead");
-    let [body] = utils::remains(&app)[..] else {
-        unreachable!("the felled peasant left one body")
-    };
+    let [body] = utils::remains_n(&app);
 
     // The skeletons raised from player 1's body are the caster's own.
     let cast = utils::send(
@@ -104,9 +100,7 @@ fn cast_holds_caster_until_its_period_ends() {
     let mut app = necromancer_and_body(0);
     let necromancer = utils::entity(&app, 0, "necromancer");
     let raise_dead = utils::skill_id(&app, "raise_dead");
-    let [body] = utils::remains(&app)[..] else {
-        unreachable!("the felled peasant left one body")
-    };
+    let [body] = utils::remains_n(&app);
 
     // The cast lands on its point and still holds the necromancer, to the end
     // of its period.
@@ -119,21 +113,27 @@ fn cast_holds_caster_until_its_period_ends() {
             SkillTarget::Entity(body),
         )],
     );
-    utils::pin!(app, cast, utils::order_queue_len(&app, necromancer), 0 => 1);
+    utils::pin!(
+        app,
+        cast,
+        utils::order_queue(&app, necromancer),
+        vec![] => vec![utils::cast_on_order(raise_dead, body)]
+    );
     utils::pin!(
         app,
         utils::done_at(cast, undead::RAISE_DEAD_POINT_TICKS),
         (
             utils::entities(&app, 0, "skeleton").len(),
-            utils::order_queue_len(&app, necromancer)
+            utils::order_queue(&app, necromancer)
         ),
-        (0, 1) => (2, 1)
+        (0, vec![utils::cast_on_order(raise_dead, body)])
+            => (2, vec![utils::cast_on_order(raise_dead, body)])
     );
     utils::pin!(
         app,
         utils::done_at(cast, undead::RAISE_DEAD_PERIOD_TICKS),
-        utils::order_queue_len(&app, necromancer),
-        1 => 0
+        utils::order_queue(&app, necromancer),
+        vec![utils::cast_on_order(raise_dead, body)] => vec![]
     );
 }
 
@@ -157,11 +157,11 @@ fn raise_aimed_at_living_is_refused() {
     );
     assert_eq!(
         (
-            utils::order_queue_len(&app, necromancer),
+            utils::order_queue(&app, necromancer),
             utils::pool(&app, necromancer, PoolId::ENERGY),
             utils::cooldown(&app, necromancer, raise_dead)
         ),
-        (0, FixedU64::from_num(50), Cooldown::Ready)
+        (vec![], FixedU64::from_num(50), Cooldown::Ready)
     );
     utils::run_until(
         &mut app,
@@ -209,9 +209,7 @@ fn body_in_fog_cannot_be_raised() {
         utils::remains(&app).len(),
         0 => 1
     );
-    let [body] = utils::remains(&app)[..] else {
-        unreachable!("the felled peasant left one body")
-    };
+    let [body] = utils::remains_n(&app);
 
     // A raise aimed at the body the fog hides is refused: no order, nothing
     // paid, nothing cooling, the necromancer where it stood, and no skeleton
@@ -227,11 +225,11 @@ fn body_in_fog_cannot_be_raised() {
     );
     assert_eq!(
         (
-            utils::order_queue_len(&app, necromancer),
+            utils::order_queue(&app, necromancer),
             utils::pool(&app, necromancer, PoolId::ENERGY),
             utils::cooldown(&app, necromancer, raise_dead)
         ),
-        (0, FixedU64::from_num(50), Cooldown::Ready)
+        (vec![], FixedU64::from_num(50), Cooldown::Ready)
     );
     utils::run_until(
         &mut app,
@@ -257,8 +255,8 @@ fn rising_summon_arrives_rising_on_its_own() {
     let warren = utils::entity(&app, 0, "warren");
     let raise_burrow = utils::skill_id(&app, "raise_burrow");
 
-    // Raise burrow lands on its landing tick: 75 gold and 75 wood are paid,
-    // the cooldown starts, and the burrow is set down on the aimed cell.
+    // Raise burrow pays its 75 gold and 75 wood on the tick the cast starts,
+    // and the cooldown starts with it.
     let cast = utils::send(
         &mut app,
         0,
@@ -272,16 +270,23 @@ fn rising_summon_arrives_rising_on_its_own() {
         app,
         cast,
         (
-            utils::entities(&app, 0, "burrow").len(),
-            utils::stocks(&app, 0, ["gold", "wood"]),
+            utils::stocks(&app, 0, utils::GOLD_AND_WOOD),
             utils::cooldown(&app, warren, raise_burrow)
         ),
-        (0, [400, 400], Cooldown::Ready)
+        ([400, 400], Cooldown::Ready)
             => (
-                1,
                 [325, 325],
                 Cooldown::Cooling { remaining: swarm::RAISE_BURROW_COOLDOWN_TICKS - 1 }
             )
+    );
+
+    // It lands on its point, setting the burrow down on the aimed cell.
+    let landed = utils::done_at(cast, swarm::RAISE_BURROW_POINT_TICKS);
+    utils::pin!(
+        app,
+        landed,
+        utils::entities(&app, 0, "burrow").len(),
+        0 => 1
     );
     let burrow = utils::entity(&app, 0, "burrow");
     assert_eq!(
@@ -300,7 +305,7 @@ fn rising_summon_arrives_rising_on_its_own() {
     // It rises on its own, with nobody working it.
     utils::pin!(
         app,
-        utils::done_at(cast, swarm::BURROW_RISE_TICKS),
+        utils::done_at(landed, swarm::BURROW_RISE_TICKS),
         utils::rising(&app, burrow),
         true => false
     );
@@ -322,7 +327,7 @@ fn rising_summon_is_not_canceled() {
     );
     utils::pin!(
         app,
-        cast,
+        utils::done_at(cast, swarm::RAISE_BURROW_POINT_TICKS),
         utils::entities(&app, 0, "burrow").len(),
         0 => 1
     );
@@ -339,7 +344,7 @@ fn rising_summon_is_not_canceled() {
         (
             utils::alive(&app, burrow),
             utils::rising(&app, burrow),
-            utils::stocks(&app, 0, ["gold", "wood"])
+            utils::stocks(&app, 0, utils::GOLD_AND_WOOD)
         ),
         (true, true, [325, 325])
     );
@@ -365,13 +370,13 @@ fn sighted_summon_lands_only_where_its_side_sees() {
     assert_eq!(
         (
             utils::entities(&app, 0, "burrow").len(),
-            utils::stocks(&app, 0, ["gold", "wood"]),
+            utils::stocks(&app, 0, utils::GOLD_AND_WOOD),
             utils::cooldown(&app, warren, raise_burrow)
         ),
         (0, [400, 400], Cooldown::Ready)
     );
 
-    // (12, 5) lies in its sight: the burrow is set down.
+    // (12, 5) lies in its sight: the burrow is set down on the cast's point.
     let cast = utils::send(
         &mut app,
         0,
@@ -383,7 +388,7 @@ fn sighted_summon_lands_only_where_its_side_sees() {
     );
     utils::pin!(
         app,
-        cast,
+        utils::done_at(cast, swarm::RAISE_BURROW_POINT_TICKS),
         utils::entities(&app, 0, "burrow").len(),
         0 => 1
     );
@@ -410,7 +415,7 @@ fn exact_summon_aimed_at_held_cells_is_refused() {
     assert_eq!(
         (
             utils::entities(&app, 0, "burrow").len(),
-            utils::stocks(&app, 0, ["gold", "wood"]),
+            utils::stocks(&app, 0, utils::GOLD_AND_WOOD),
             utils::cooldown(&app, warren, raise_burrow)
         ),
         (0, [400, 400], Cooldown::Ready)

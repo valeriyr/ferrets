@@ -19,7 +19,7 @@ use ferrets_bevy::{
     },
 };
 
-use utils::{announced, human, orc, shared, swarm, undead};
+use utils::{announced, conclave, human, orc, shared, swarm, undead};
 
 //
 // ─── What the tick announces ──────────────────────────────────────────────────
@@ -51,7 +51,7 @@ fn placing_entity_announces_spawn() {
 }
 
 #[test]
-fn record_holds_only_current_tick() {
+fn announcements_last_only_their_own_tick() {
     let mut map = utils::field_map(32, 32);
     utils::add_placement(&mut map, "peasant", 5, 5, 0);
     let mut app = utils::game(map, &[]);
@@ -63,7 +63,7 @@ fn record_holds_only_current_tick() {
 }
 
 #[test]
-fn game_slot_sees_tick_already_tallied_and_not_yet_retired() {
+fn game_systems_see_tick_announcements_after_tally_and_before_clearing() {
     let mut app = grunt_and_wounded_peasant(1);
     let grunt = utils::entity(&app, 1, "grunt");
     let peasant = utils::entity(&app, 0, "peasant");
@@ -295,7 +295,7 @@ fn killing_own_entity_counts_loss_without_crediting_kill() {
 }
 
 #[test]
-fn owner_change_moves_no_tally() {
+fn owner_change_is_neither_production_loss_nor_kill() {
     let mut map = utils::field_map(32, 32);
     utils::add_placement_with_pools(
         &mut map,
@@ -344,7 +344,7 @@ fn owner_change_moves_no_tally() {
 }
 
 #[test]
-fn decayed_body_is_loss_nobody_is_credited_with() {
+fn decayed_building_is_loss_credited_to_nobody() {
     let mut map = utils::field_map(32, 32);
     // A supply depot under 34% of its health burns, draining 0.15 a
     // tick, so its last point runs out on the seventh.
@@ -367,7 +367,7 @@ fn decayed_body_is_loss_nobody_is_credited_with() {
 }
 
 #[test]
-fn expiry_is_no_loss() {
+fn expired_summon_is_no_loss() {
     let mut map = utils::field_map(32, 32);
     utils::add_placement(&mut map, "hatchling", 5, 5, 0);
     let mut app = utils::game(map, &[]);
@@ -412,11 +412,18 @@ fn depleted_source_is_neither_loss_nor_kill() {
         announced::died(&app),
         vec![] => vec![(tree, None, DeathCause::Depleted)]
     );
-    assert_eq!(utils::killed(&app, 0, "tree"), 0);
+    assert_eq!(
+        (
+            utils::killed(&app, 0, "tree"),
+            utils::lost(&app, 0, "tree"),
+            utils::lost(&app, 1, "tree")
+        ),
+        (0, 0, 0)
+    );
 }
 
 #[test]
-fn dying_attacker_keeps_kill_and_damage_credit() {
+fn attacker_killed_before_its_shell_lands_keeps_kill_and_damage() {
     let mut map = utils::field_map(32, 32);
     utils::add_placement_with_health(&mut map, "mortar", 5, 5, 0, 5);
     utils::add_placement_with_health(&mut map, "peasant", 11, 5, 1, 10);
@@ -548,7 +555,7 @@ fn passengers_lost_with_killed_transport_count_for_both_sides() {
 //
 
 #[test]
-fn weapon_damage_counts_for_dealer_and_taker() {
+fn weapon_damage_counts_in_full_past_remaining_health() {
     let mut app = grunt_and_wounded_peasant(1);
     let grunt = utils::entity(&app, 1, "grunt");
     let peasant = utils::entity(&app, 0, "peasant");
@@ -578,7 +585,7 @@ fn weapon_damage_counts_for_dealer_and_taker() {
 //
 
 #[test]
-fn seeding_stockpile_is_not_gathering() {
+fn starting_stockpile_is_not_gathering() {
     let mut app = town_hall(&[(0, "gold", 500)]);
     announced::record(&mut app);
 
@@ -799,7 +806,7 @@ fn repair_charges_name_their_target() {
 }
 
 #[test]
-fn research_completion_counts_beside_its_price() {
+fn completed_research_counts_toward_researches_and_its_price_toward_spending() {
     let mut app = smithy();
     let blacksmith = utils::entity(&app, 0, "blacksmith");
     let iron_weapons = utils::research_id(&app, "iron_weapons");
@@ -847,7 +854,8 @@ fn skill_cast_names_entity_it_was_applied_to_and_charges_nothing() {
         app,
         cast,
         (utils::skills_cast(&app, 0), announced::cast(&app)),
-        (0, vec![]) => (1, vec![(shaman, SkillTarget::Entity(grunt))])
+        (0, vec![])
+            => (1, vec![utils::skill_cast_event(shaman, SkillTarget::Entity(grunt), withering)])
     );
     assert_eq!(announced::charged(&app), vec![]);
 }
@@ -872,8 +880,66 @@ fn cast_on_ground_names_cell_it_landed_on() {
         app,
         cast,
         announced::cast(&app),
-        vec![] => vec![(shaman, SkillTarget::Cell(CellPos::new(9, 9)))]
+        vec![]
+            => vec![utils::skill_cast_event(
+                shaman,
+                SkillTarget::Cell(CellPos::new(9, 9)),
+                fog_cloud
+            )]
     );
+}
+
+#[test]
+fn cast_paid_at_start_is_announced_when_it_lands_not_when_it_pays() {
+    let mut map = utils::field_map(32, 32);
+    utils::add_placement_with_pools(
+        &mut map,
+        "arbiter",
+        5,
+        5,
+        0,
+        &[("energy", PoolInitial::Full)],
+    );
+    utils::add_placement(&mut map, "grunt", 10, 5, 1);
+    let mut app = utils::game(map, &[]);
+    announced::record(&mut app);
+    let arbiter = utils::entity(&app, 0, "arbiter");
+    let drag_in = utils::skill_id(&app, "drag_in");
+
+    // Drag in pays its 100 energy on the tick the cast starts, and is
+    // announced only on its point, as it lands, once.
+    let cast = utils::send(
+        &mut app,
+        0,
+        vec![utils::use_skill_on(
+            arbiter,
+            drag_in,
+            SkillTarget::Cell(CellPos::new(10, 5)),
+        )],
+    );
+    utils::pin!(
+        app,
+        cast,
+        (utils::pool(&app, arbiter, PoolId::ENERGY), announced::cast(&app)),
+        (FixedU64::from_num(200), vec![]) => (FixedU64::lit("100.5"), vec![])
+    );
+    let landed = utils::done_at(cast, conclave::DRAG_IN_POINT_TICKS);
+    utils::pin!(
+        app,
+        landed,
+        (utils::skills_cast(&app, 0), announced::cast(&app)),
+        (0, vec![])
+            => (
+                1,
+                vec![utils::skill_cast_event(
+                    arbiter,
+                    SkillTarget::Cell(CellPos::new(10, 5)),
+                    drag_in
+                )]
+            )
+    );
+    utils::run_until(&mut app, landed + 1);
+    assert_eq!(announced::cast(&app).len(), 1);
 }
 
 #[test]
@@ -943,7 +1009,7 @@ fn rising_summon_counts_as_cast_not_production() {
     let warren = utils::entity(&app, 0, "warren");
     let raise_burrow = utils::skill_id(&app, "raise_burrow");
 
-    // The raise goes off on its landing tick and sets down a rising burrow.
+    // The raise goes off on its point and sets down a rising burrow.
     let cast = utils::send(
         &mut app,
         0,
@@ -953,9 +1019,10 @@ fn rising_summon_counts_as_cast_not_production() {
             SkillTarget::Cell(CellPos::new(12, 5)),
         )],
     );
+    let landed = utils::done_at(cast, swarm::RAISE_BURROW_POINT_TICKS);
     utils::pin!(
         app,
-        cast,
+        landed,
         (
             utils::skills_cast(&app, 0),
             announced::summoned(&app).len()
@@ -968,7 +1035,7 @@ fn rising_summon_counts_as_cast_not_production() {
     // risen, a summoned one never.
     utils::pin!(
         app,
-        utils::done_at(cast, swarm::BURROW_RISE_TICKS),
+        utils::done_at(landed, swarm::BURROW_RISE_TICKS),
         announced::risen(&app),
         vec![] => vec![(burrow, Some(0), warren)]
     );

@@ -126,9 +126,9 @@ pub fn add_neutral_with_health(map: &mut MapData, type_name: &str, x: u32, y: u3
 // ─── Games ────────────────────────────────────────────────────────────────────
 //
 
-/// A headless game on the demo content watched by an observer node, paused:
-/// two human seats on no team, `map` with its placements, and each
-/// `(player, resource, amount)` of `stockpile` to start with.
+/// A headless game watched by an observer node, paused: two human seats on
+/// no team, `map` with its placements, and each `(player, resource, amount)`
+/// of `stockpile` to start with.
 pub fn game(map: MapData, stockpile: &[(PlayerId, &str, u32)]) -> App {
     game_with_role(map, stockpile, LocalRole::Observer)
 }

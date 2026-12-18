@@ -3,12 +3,7 @@
 mod utils;
 
 use ferrets_bevy::{
-    content::pool::PoolInitial,
-    geometry::cell_pos::CellPos,
-    simulation::{
-        command::SkillTarget,
-        order::{AttackTarget, MoveGoal, Order},
-    },
+    content::pool::PoolInitial, geometry::cell_pos::CellPos, simulation::command::SkillTarget,
 };
 
 use utils::swarm;
@@ -158,7 +153,7 @@ fn guard_finishes_when_ward_dies() {
 }
 
 #[test]
-fn guard_finishes_when_ward_changes_hands_to_enemy() {
+fn guard_ends_and_turns_on_ward_taken_by_enemy() {
     let mut map = utils::field_map(32, 32);
     utils::add_placement(&mut map, "grunt", 5, 10, 0);
     utils::add_placement(&mut map, "mortar", 6, 10, 0);
@@ -260,15 +255,11 @@ fn guard_by_body_that_cannot_walk_is_refused() {
         0,
         vec![utils::select(tower), utils::attack(hall, true)],
     );
-    let attack = Order::Attack {
-        target: AttackTarget::Entity(hall),
-        leash: None,
-    };
     utils::pin!(
         app,
         set,
         utils::order_queue(&app, tower),
-        vec![] => vec![attack.clone()]
+        vec![] => vec![utils::attack_order(hall)]
     );
 
     // A guard must walk after its ward: the tower is refused, and its attack
@@ -278,7 +269,7 @@ fn guard_by_body_that_cannot_walk_is_refused() {
         app,
         refused,
         utils::order_queue(&app, tower),
-        vec![attack.clone()] => vec![attack]
+        vec![utils::attack_order(hall)] => vec![utils::attack_order(hall)]
     );
 }
 
@@ -305,13 +296,8 @@ fn guard_on_neutral_ward_is_accepted() {
         (vec![], false)
             => (
                 vec![
-                    Order::Move {
-                        goal: MoveGoal::Within {
-                            rect: utils::footprint(&app, mine),
-                            range: 2,
-                        },
-                    },
-                    Order::Guard { target: mine },
+                    utils::move_within_order(utils::footprint(&app, mine), 2),
+                    utils::guard_order(mine),
                 ],
                 true
             )

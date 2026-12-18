@@ -144,6 +144,7 @@ pub fn run() {
             (
                 input::selection_input.in_set(render::ReadsSightings),
                 input::order_input.in_set(render::ReadsSightings),
+                input::stop_input,
                 input::stance_input,
                 input::control_group_input,
                 minimap::order_input,

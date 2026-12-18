@@ -10,8 +10,8 @@ use bevy::prelude::{App, Entity};
 
 use ferrets_bevy::{
     content::{
-        entity_stats::EntityStatId, pool_def::PoolId, registry::ContentRegistry,
-        research::ResearchId, skills::SkillId,
+        entity_buffs::EntityBuffId, entity_stats::EntityStatId, pool_def::PoolId,
+        registry::ContentRegistry, research::ResearchId, skills::SkillId,
     },
     geometry::{cell_pos::CellPos, cell_rect::CellRect},
     math::{FixedU64, facing::Facing, fixed_uvec2::FixedUVec2},
@@ -207,6 +207,11 @@ pub fn remains(app: &App) -> Vec<SimulationId> {
 // ─── Entity state ─────────────────────────────────────────────────────────────
 //
 
+/// Whether the body `id` names bears the buff `buff`.
+pub fn bears(app: &App, id: SimulationId, buff: EntityBuffId) -> bool {
+    entity_def::bears(app.world(), alive_entity(app, id), buff)
+}
+
 /// Whether the body `id` names is still rising.
 pub fn rising(app: &App, id: SimulationId) -> bool {
     entity_def::rising(app.world(), alive_entity(app, id))
@@ -258,15 +263,6 @@ pub fn stance(app: &App, id: SimulationId) -> Option<Stance> {
 //
 // ─── Orders and work ──────────────────────────────────────────────────────────
 //
-
-/// How many orders the body `id` names holds.
-pub fn order_queue_len(app: &App, id: SimulationId) -> usize {
-    app.world()
-        .get::<OrderQueueComponent>(alive_entity(app, id))
-        .expect("a simulation entity carries an order queue")
-        .0
-        .len()
-}
 
 /// The orders the body `id` names holds, the one it works first.
 pub fn order_queue(app: &App, id: SimulationId) -> Vec<Order> {
@@ -378,7 +374,7 @@ pub fn ground_occupied(app: &App, rect: CellRect) -> bool {
     let ground = world
         .resource::<ContentRegistry>()
         .layer(maps::GROUND)
-        .expect("the demo content declares the ground layer");
+        .expect("the content declares the ground layer");
     let grid = world.resource::<Map>().navgrid();
     rect.cells().all(|cell| grid.is_occupied(ground, cell))
 }

@@ -9,7 +9,7 @@ description = "Games run on the demo content through player commands, as a game 
 
 [dev-dependencies]
 bevy.workspace = true
-rstest = { version = "0.29", default-features = false }
+rstest.workspace = true
 
 ferrets-bevy.workspace = true
 ferrets-demo-content.workspace = true

@@ -21,7 +21,7 @@ use utils::human;
 //
 
 #[test]
-fn research_pays_at_issue_and_completes() {
+fn research_pays_when_ordered_and_completes_on_time() {
     let mut app = smithy(&[(0, "gold", 150), (0, "wood", 50)]);
     let iron_weapons = utils::research_id(&app, "iron_weapons");
     let blacksmith = utils::entity(&app, 0, "blacksmith");
@@ -131,7 +131,17 @@ fn research_under_way_blocks_second_start() {
             utils::research(second, iron_weapons),
         ],
     );
-    utils::pin!(app, landed, utils::stocks(&app, 0, utils::GOLD_AND_WOOD), [200, 100] => [100, 50]);
+    // The first blacksmith takes the topic; the second takes no order.
+    utils::pin!(
+        app,
+        landed,
+        (
+            utils::stocks(&app, 0, utils::GOLD_AND_WOOD),
+            utils::order_queue(&app, first),
+            utils::order_queue(&app, second)
+        ),
+        ([200, 100], vec![], vec![]) => ([100, 50], vec![utils::research_order(iron_weapons)], vec![])
+    );
 
     utils::pin!(
         app,
@@ -255,7 +265,7 @@ fn cancel_research_refunds_topic_and_frees_it() {
 }
 
 #[test]
-fn cancel_research_ignores_topic_not_in_flight() {
+fn cancel_research_of_topic_not_under_way_changes_nothing() {
     let mut app = smithy(&[(0, "gold", 150), (0, "wood", 50)]);
     let iron_weapons = utils::research_id(&app, "iron_weapons");
     let vitality_drill = utils::research_id(&app, "vitality_drill");
@@ -323,7 +333,7 @@ fn cancel_research_reaches_topic_still_waiting_its_turn() {
 }
 
 #[test]
-fn cancel_research_twice_in_one_frame_pays_once() {
+fn cancel_research_twice_in_one_frame_refunds_once() {
     let mut app = smithy(&[(0, "gold", 150), (0, "wood", 50)]);
     let iron_weapons = utils::research_id(&app, "iron_weapons");
     let blacksmith = utils::entity(&app, 0, "blacksmith");

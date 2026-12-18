@@ -1061,183 +1061,9 @@ fn cast_that_kills_its_caster_ends_as_death() {
     );
 }
 
-#[test]
-fn skill_pressed_on_cooldown_leaves_caster_at_its_work() {
-    let mut app = app();
-    let necromancer = caster(&mut app, 5, 5);
-    // Both bodies first: laying one costs ticks, and what this test is about
-    // is how few of them pass between the raise and the press that follows it.
-    let body = fallen(&mut app, 6, 5);
-    let second = fallen(&mut app, 7, 5);
-
-    // One raise, then a walk, then the same skill pressed while it is still
-    // cooling — three ticks of a ten-tick cooldown gone. The walk must
-    // survive: a cast that will not happen is no reason to drop what the
-    // caster was doing.
-    raise(&mut app, necromancer, body);
-    utils::run_ticks(&mut app, utils::APPLY + 1);
-    utils::select(&mut app, necromancer);
-    utils::push_command(
-        &mut app,
-        PlayerCommand::Move {
-            target: utils::pos(12, 12),
-            flush: true,
-        },
-    );
-    utils::run_ticks(&mut app, utils::APPLY);
-
-    raise(&mut app, necromancer, second);
-    utils::run_ticks(&mut app, utils::APPLY);
-
-    assert!(
-        orders_of(&app, necromancer)
-            .iter()
-            .any(|order| matches!(order, Order::Move { .. })),
-        "the walk the caster was on outlives a cast that never starts"
-    );
-}
-
-#[test]
-fn cast_cut_short_before_its_point_costs_nothing() {
-    let mut app = app();
-    let necromancer = caster(&mut app, 5, 5);
-    let body = fallen(&mut app, 6, 5);
-
-    utils::cast_on(&mut app, necromancer, "raise_slowly", body);
-    // Two ticks in: the work has started and has three more to run.
-    utils::run_ticks(&mut app, 4);
-    // Sent somewhere else mid-cast: the order goes, and the work with it.
-    utils::select(&mut app, necromancer);
-    utils::push_command(
-        &mut app,
-        PlayerCommand::Move {
-            target: utils::pos(12, 12),
-            flush: true,
-        },
-    );
-    utils::run_ticks(&mut app, utils::APPLY + 8);
-
-    assert_eq!(count_of(&app, "skeleton"), 0, "nothing was raised");
-    assert_eq!(
-        energy_as_u32(&app, necromancer),
-        100,
-        "and the energy was never spent"
-    );
-    assert_eq!(
-        app.world()
-            .resource::<EntityIndex>()
-            .remains_entries()
-            .len(),
-        1,
-        "the body it was working on still lies there"
-    );
-}
-
 //
 // ─── Paying for a cast ──────────────────────────────────────────────────────
 //
-
-#[test]
-fn cast_paid_at_start_pays_on_its_first_tick_of_casting() {
-    let mut app = app();
-    let necromancer = caster(&mut app, 5, 5);
-    let body = fallen(&mut app, 6, 5);
-
-    utils::cast_on(&mut app, necromancer, "raise_committed", body);
-    // The command applies on the third tick (utils::APPLY = 3), which is the
-    // first tick of casting: paid then, four ticks before it lands.
-    utils::run_ticks(&mut app, utils::APPLY);
-
-    assert_eq!(count_of(&app, "skeleton"), 0, "nothing has landed yet");
-    assert_eq!(
-        energy_as_u32(&app, necromancer),
-        60,
-        "100 - 40, paid already"
-    );
-    // On its cooldown from the same tick, which the cooldown pass after the
-    // orders has already counted down once: 10 - 1.
-    assert_eq!(
-        cooldown_of(&app, necromancer, "raise_committed"),
-        Cooldown::Cooling { remaining: 9 }
-    );
-
-    // The fifth tick of casting lands it: 3 + 5 - 1 = 7 ticks in all.
-    utils::run_ticks(&mut app, 4);
-    assert_eq!(count_of(&app, "skeleton"), 2);
-    assert_eq!(energy_as_u32(&app, necromancer), 60, "paid once, not again");
-}
-
-#[test]
-fn cast_paid_at_start_is_announced_as_it_lands() {
-    let mut app = app();
-    let necromancer = caster(&mut app, 5, 5);
-    let body = fallen(&mut app, 6, 5);
-    utils::record_announcements(&mut app);
-
-    utils::cast_on(&mut app, necromancer, "raise_committed", body);
-    utils::run_ticks(&mut app, utils::APPLY);
-    assert!(skill_casts(&app).is_empty(), "paid on tick 3, not yet cast");
-    utils::run_ticks(&mut app, 4);
-
-    assert_eq!(
-        skill_casts(&app),
-        vec![SimulationEvent::SkillCast {
-            caster: necromancer,
-            target: SkillTarget::Cell(utils::cell(6, 5)),
-            skill: utils::skill_id(&app, "raise_committed"),
-        }],
-        "announced once, on tick 7 as it lands"
-    );
-}
-
-#[test]
-fn cast_paid_at_start_cut_short_keeps_what_it_paid() {
-    let mut app = app();
-    let necromancer = caster(&mut app, 5, 5);
-    let body = fallen(&mut app, 6, 5);
-
-    utils::cast_on(&mut app, necromancer, "raise_committed", body);
-    utils::run_ticks(&mut app, 4);
-    // Sent somewhere else on its second tick of casting.
-    move_away(&mut app, necromancer);
-    utils::run_ticks(&mut app, utils::APPLY);
-
-    assert_eq!(count_of(&app, "skeleton"), 0, "nothing was raised");
-    assert_eq!(
-        energy_as_u32(&app, necromancer),
-        60,
-        "100 - 40, never given back"
-    );
-    // Paid on tick 3, its cooldown counted down that tick and every tick
-    // since, to tick 7: 10 - (7 - 3 + 1) = 5.
-    assert_eq!(
-        cooldown_of(&app, necromancer, "raise_committed"),
-        Cooldown::Cooling { remaining: 5 }
-    );
-}
-
-#[test]
-fn refundable_cast_cut_short_gives_everything_back() {
-    let mut app = app();
-    utils::grant_gold(&mut app, 50);
-    let necromancer = caster(&mut app, 5, 5);
-    let body = fallen(&mut app, 6, 5);
-
-    utils::cast_on(&mut app, necromancer, "raise_refundable", body);
-    utils::run_ticks(&mut app, 4);
-    assert_eq!(utils::gold(app.world()), 40, "50 - 10, paid at the start");
-    move_away(&mut app, necromancer);
-    utils::run_ticks(&mut app, utils::APPLY);
-
-    assert_eq!(count_of(&app, "skeleton"), 0);
-    assert_eq!(energy_as_u32(&app, necromancer), 100, "the energy is back");
-    assert_eq!(utils::gold(app.world()), 50, "and the gold, to who paid it");
-    assert_eq!(
-        cooldown_of(&app, necromancer, "raise_refundable"),
-        Cooldown::Ready,
-        "and the cooldown is reset"
-    );
-}
 
 #[test]
 fn refundable_cast_that_cannot_land_at_its_point_gives_everything_back() {
@@ -1644,21 +1470,6 @@ fn transient_self_buff_held_unless_idle_holds_while_walking() {
 }
 
 #[test]
-fn transient_cast_leaves_walk_going() {
-    let mut app = shore_app();
-    let (caster, caster_id) = utils::create_owned(&mut app, "wader", 5, 5, 0);
-    let marked = utils::entity_buff_id(&app, "marked");
-    utils::run_ticks(&mut app, 1);
-
-    utils::order_move(&mut app, caster, 5, 25);
-    utils::cast_self(&mut app, caster_id, "stride");
-    utils::run_ticks(&mut app, utils::APPLY + 1);
-    assert!(entity_def::bears(app.world(), caster, marked));
-    utils::run_ticks(&mut app, 60);
-    assert_eq!(utils::position_of(app.world(), caster), utils::pos(5, 25));
-}
-
-#[test]
 fn transient_cast_lands_on_its_aim_wherever_it_stands() {
     let mut app = shore_app();
     let (caster, caster_id) = utils::create_owned(&mut app, "wader", 5, 5, 0);
@@ -1730,41 +1541,6 @@ fn transient_cast_refuses_aim_it_cannot_take() {
 }
 
 #[test]
-fn transient_cast_within_reach_lands_from_where_its_caster_stands() {
-    let mut app = shore_app();
-    let (caster, caster_id) = utils::create_owned(&mut app, "wader", 5, 5, 0);
-    let (near, near_id) = utils::create_owned(&mut app, "wader", 7, 5, 0);
-    let marked = utils::entity_buff_id(&app, "marked");
-    utils::run_ticks(&mut app, 1);
-
-    // Two cells off, within its three.
-    utils::cast_on(&mut app, caster_id, "tag", near_id);
-    utils::run_ticks(&mut app, utils::APPLY + 1);
-    assert!(entity_def::bears(app.world(), near, marked));
-    assert_eq!(utils::anchor_of(app.world(), caster), CellPos::new(5, 5));
-}
-
-#[test]
-fn walking_caster_transient_cast_is_judged_from_cell_it_has_reached() {
-    let mut app = shore_app();
-    let (caster, caster_id) = utils::create_owned(&mut app, "wader", 5, 5, 0);
-    let (near, near_id) = utils::create_owned(&mut app, "wader", 8, 15, 0);
-    let marked = utils::entity_buff_id(&app, "marked");
-    utils::run_ticks(&mut app, 1);
-
-    // Walking up from (5, 5) at half a cell a tick, by the time the command
-    // arrives it stands within three cells of (8, 15): the buff lands and
-    // the walk goes on to (5, 25).
-    utils::order_move(&mut app, caster, 5, 25);
-    utils::run_ticks(&mut app, 16);
-    utils::cast_on(&mut app, caster_id, "tag", near_id);
-    utils::run_ticks(&mut app, utils::APPLY + 1);
-    assert!(entity_def::bears(app.world(), near, marked));
-    utils::run_ticks(&mut app, 40);
-    assert_eq!(utils::position_of(app.world(), caster), utils::pos(5, 25));
-}
-
-#[test]
 fn caster_that_cannot_walk_has_its_picked_aim_judged_as_ordered() {
     let mut app = shore_app();
     let (obelisk, _) = utils::create_owned(&mut app, "obelisk", 5, 5, 0);
@@ -1810,23 +1586,6 @@ fn caster_that_cannot_walk_gives_up_aim_that_leaves_its_reach() {
     assert!(utils::order_queue_is_empty(app.world_mut(), obelisk));
     assert!(!entity_def::bears(app.world(), wader, marked));
     assert_eq!(cooldown_of(&app, obelisk_id, "pin"), Cooldown::Ready);
-}
-
-#[test]
-fn transient_cast_out_of_reach_is_refused_without_walking() {
-    let mut app = shore_app();
-    let (caster, caster_id) = utils::create_owned(&mut app, "wader", 5, 5, 0);
-    let (far, far_id) = utils::create_owned(&mut app, "wader", 5, 15, 0);
-    let marked = utils::entity_buff_id(&app, "marked");
-    utils::run_ticks(&mut app, 1);
-
-    // Ten cells off, past its three: nothing lands, nothing is paid and the
-    // caster stays where it stood.
-    utils::cast_on(&mut app, caster_id, "tag", far_id);
-    utils::run_ticks(&mut app, 30);
-    assert!(!entity_def::bears(app.world(), far, marked));
-    assert_eq!(cooldown_of(&app, caster_id, "tag"), Cooldown::Ready);
-    assert_eq!(utils::anchor_of(app.world(), caster), CellPos::new(5, 5));
 }
 
 //
@@ -2229,12 +1988,6 @@ fn app() -> App {
                 },
             )
         };
-        let raise_committed = paid_at_start(
-            &mut registry,
-            "raise_committed",
-            Refund::None,
-            vec![Cost::Energy(FixedU64::from_num(40))],
-        );
         let raise_refundable = paid_at_start(
             &mut registry,
             "raise_refundable",
@@ -2389,7 +2142,6 @@ fn app() -> App {
                 .with_stat(ritual_time, FixedU64::from_num(10))
                 .with_stat(host_size, utils::fixed("3.5"))
                 .with_skills([
-                    raise_committed,
                     raise_refundable,
                     slow_bolt,
                     raise_host,
@@ -2973,10 +2725,9 @@ fn exactly(mut skill: SkillDef) -> SkillDef {
 /// start and refunded in full), `oath` (the same, paid at landing) and `wade`
 /// (`drenched`, at once); transient, without an order, `dig_in` (`dug_in`,
 /// held while idle, on itself), `rouse` (`astir`, held unless idle, on
-/// itself), `stride` (`marked` on itself), `brand` (`marked` on an own body
-/// wherever it stands), `tag` (`marked` on an own body within three cells),
-/// `bleed` and `gamble` (`marked` on itself, costing 10 and 40 health of its
-/// 30); a `raft`, a static 2×2 building with 100 health; and an `obelisk`, a
+/// itself), `brand` (`marked` on an own body wherever it stands), `bleed`
+/// and `gamble` (`marked` on itself, costing 10 and 40 health of its 30); a
+/// `raft`, a static 2×2 building with 100 health; and an `obelisk`, a
 /// static 1×1 one casting `pin` (`marked` on an own body within three cells,
 /// at once, through an order). Every cast has a cooldown of 100 ticks.
 fn shore_app() -> App {
@@ -3087,10 +2838,6 @@ fn shore_app() -> App {
             "rouse",
             skill(Casting::Transient, astir, Recipient::Caster, Vec::new()),
         );
-        let stride = registry.register_skill(
-            "stride",
-            skill(Casting::Transient, marked, Recipient::Caster, Vec::new()),
-        );
         let brand = registry.register_skill(
             "brand",
             skill(
@@ -3124,18 +2871,13 @@ fn shore_app() -> App {
         };
         let bleed = registry.register_skill("bleed", bled(10));
         let gamble = registry.register_skill("gamble", bled(40));
-        let tag = registry.register_skill(
-            "tag",
-            skill(Casting::Transient, marked, own_within(3), Vec::new()),
-        );
         let mut wader = registry
             .entity("soldier")
             .expect("the orders content declares a soldier")
             .clone();
         wader.name = "wader".to_string();
         registry.register(wader.with_skills([
-            mark, brace, steel, soak, vow, oath, dig_in, rouse, stride, brand, tag, bleed, gamble,
-            wade,
+            mark, brace, steel, soak, vow, oath, dig_in, rouse, brand, bleed, gamble, wade,
         ]));
         registry.register(
             EntityTypeDef::new("raft")

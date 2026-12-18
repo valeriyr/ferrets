@@ -7,7 +7,6 @@ use ferrets_bevy::{
     content::{entity_type_def::EntityTypeId, price::Price},
     math::fixed_uvec2::FixedUVec2,
     simulation::{
-        command::SkillTarget,
         events::{DeathCause, EventRecord, SimulationEvent, SpawnCause, SpendCause},
         session::player_id::PlayerId,
         simulation_id::SimulationId,
@@ -219,14 +218,11 @@ pub fn refunded(app: &App) -> Vec<(PlayerId, Price, SpendCause)> {
 // ─── Casts ────────────────────────────────────────────────────────────────────
 //
 
-/// Every cast, as the caster and what the skill landed on, in order.
-pub fn cast(app: &App) -> Vec<(SimulationId, SkillTarget)> {
+/// Every cast's announcement, in order.
+pub fn cast(app: &App) -> Vec<SimulationEvent> {
     all(app)
         .into_iter()
-        .filter_map(|event| match event {
-            SimulationEvent::SkillCast { caster, target, .. } => Some((caster, target)),
-            _ => None,
-        })
+        .filter(|event| matches!(event, SimulationEvent::SkillCast { .. }))
         .collect()
 }
 

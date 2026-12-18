@@ -4,8 +4,8 @@ use bevy::prelude::App;
 
 use ferrets_bevy::{
     content::{
-        entity_type_def::EntityTypeId, pool_def::PoolId, registry::ContentRegistry,
-        research::ResearchId, skills::SkillId,
+        entity_buffs::EntityBuffId, entity_type_def::EntityTypeId, pool_def::PoolId,
+        registry::ContentRegistry, research::ResearchId, skills::SkillId,
     },
     simulation::{
         entity_def, entity_index::EntityIndex, session::player_id::PlayerId,
@@ -23,7 +23,7 @@ pub fn entities(app: &App, owner: PlayerId, type_name: &str) -> Vec<SimulationId
     let type_id = world
         .resource::<ContentRegistry>()
         .type_id(type_name)
-        .unwrap_or_else(|| panic!("'{type_name}' is a demo type"));
+        .unwrap_or_else(|| panic!("'{type_name}' is a type"));
     world
         .resource::<EntityIndex>()
         .alive_entries()
@@ -86,16 +86,33 @@ pub fn neutral(app: &App, type_name: &str) -> SimulationId {
     single
 }
 
+/// The `N` remains lying on the map, in id order.
+///
+/// Panics if another number of them lie there.
+pub fn remains_n<const N: usize>(app: &App) -> [SimulationId; N] {
+    super::reads::remains(app)
+        .try_into()
+        .unwrap_or_else(|found: Vec<_>| panic!("{} remains lie on the map, not {N}", found.len()))
+}
+
 //
 // ─── Content ids ──────────────────────────────────────────────────────────────
 //
 
-/// The demo entity type named `name`.
+/// The entity buff named `name`.
+pub fn entity_buff_id(app: &App, name: &str) -> EntityBuffId {
+    app.world()
+        .resource::<ContentRegistry>()
+        .entity_buff(name)
+        .unwrap_or_else(|| panic!("'{name}' is an entity buff"))
+}
+
+/// The entity type named `name`.
 pub fn entity_type_id(app: &App, name: &str) -> EntityTypeId {
     app.world()
         .resource::<ContentRegistry>()
         .type_id(name)
-        .unwrap_or_else(|| panic!("'{name}' is a demo type"))
+        .unwrap_or_else(|| panic!("'{name}' is a type"))
 }
 
 /// The pool named `name`.
@@ -103,7 +120,7 @@ pub fn pool_id(app: &App, name: &str) -> PoolId {
     app.world()
         .resource::<ContentRegistry>()
         .pool(name)
-        .unwrap_or_else(|| panic!("'{name}' is a demo pool"))
+        .unwrap_or_else(|| panic!("'{name}' is a pool"))
 }
 
 /// The research named `name`.
@@ -111,7 +128,7 @@ pub fn research_id(app: &App, name: &str) -> ResearchId {
     app.world()
         .resource::<ContentRegistry>()
         .research(name)
-        .unwrap_or_else(|| panic!("'{name}' is a demo research"))
+        .unwrap_or_else(|| panic!("'{name}' is a research"))
 }
 
 /// The skill named `name`.
@@ -119,5 +136,5 @@ pub fn skill_id(app: &App, name: &str) -> SkillId {
     app.world()
         .resource::<ContentRegistry>()
         .skill(name)
-        .unwrap_or_else(|| panic!("'{name}' is a demo skill"))
+        .unwrap_or_else(|| panic!("'{name}' is a skill"))
 }

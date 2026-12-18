@@ -236,7 +236,7 @@ fn any_requirement_admits_either_branch() {
 }
 
 #[test]
-fn requirement_loss_keeps_queued_production() {
+fn requirement_loss_keeps_production_in_training() {
     let mut map = utils::field_map(32, 32);
     utils::add_placement(&mut map, "blacksmith", 10, 10, 0);
     utils::add_placement(&mut map, "training_camp", 24, 24, 0);
@@ -285,7 +285,7 @@ fn requirement_loss_keeps_queued_production() {
 }
 
 #[test]
-fn rising_provider_satisfies_nothing() {
+fn building_unlocks_training_only_once_risen() {
     let mut map = utils::field_map(32, 32);
     utils::add_placement(&mut map, "peasant", 9, 10, 0);
     utils::add_placement(&mut map, "training_camp", 24, 24, 0);

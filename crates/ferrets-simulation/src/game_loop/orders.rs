@@ -192,7 +192,7 @@ pub(super) fn resists_soft_flush(world: &World, entity: Entity) -> bool {
 
 /// Whether orders of this kind can stand through a soft cancel — the answer
 /// the kind's own module gives, the one its `cancel_processing` acts on.
-fn survives_soft_cancel(order: &Order) -> bool {
+pub fn survives_soft_cancel(order: &Order) -> bool {
     match order {
         Order::Move { .. } => movement::survives_soft_cancel(),
         Order::Attack { .. } => attack::survives_soft_cancel(),

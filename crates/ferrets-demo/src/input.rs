@@ -1222,6 +1222,27 @@ pub fn targeting_input(
     *mode = InputMode::Normal;
 }
 
+/// `S` drops the orders the player's own selected bodies hold, a cast under
+/// way included; training and research go on. Nothing is sent for an empty
+/// selection.
+pub fn stop_input(
+    keys: Res<ButtonInput<KeyCode>>,
+    session: Res<GameSession>,
+    selection: Res<Selection>,
+    mut pending: ResMut<PendingInput>,
+) {
+    if !keys.just_pressed(KeyCode::KeyS) {
+        return;
+    }
+    let Some(local) = session.local_player() else {
+        return;
+    };
+    if selection.get(local).is_empty() {
+        return;
+    }
+    pending.push(PlayerCommand::Stop);
+}
+
 /// `X` cycles the selection's stance, starting from the leading entity's.
 pub fn stance_input(
     keys: Res<ButtonInput<KeyCode>>,

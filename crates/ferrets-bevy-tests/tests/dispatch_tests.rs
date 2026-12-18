@@ -4,13 +4,7 @@ mod utils;
 
 use bevy::prelude::App;
 
-use ferrets_bevy::{
-    geometry::cell_pos::CellPos,
-    simulation::{
-        order::{AttackTarget, BuildTask, MoveGoal, Order},
-        simulation_id::SimulationId,
-    },
-};
+use ferrets_bevy::{geometry::cell_pos::CellPos, simulation::simulation_id::SimulationId};
 
 use utils::shared;
 
@@ -39,10 +33,7 @@ fn send_to_entity_attacks_hostiles() {
         (utils::order_queue(&app, grunt), utils::attacking(&app, grunt)),
         (vec![], false)
             => (
-                vec![Order::Attack {
-                    target: AttackTarget::Entity(peasant),
-                    leash: None,
-                }],
+                vec![utils::attack_order(peasant)],
                 true
             )
     );
@@ -68,7 +59,7 @@ fn send_to_entity_follows_hostile_its_weapon_cannot_reach() {
         app,
         landed,
         utils::order_queue(&app, grunt),
-        vec![] => vec![Order::Follow { target: zeppelin }]
+        vec![] => vec![utils::follow_order(zeppelin)]
     );
 }
 
@@ -86,12 +77,12 @@ fn send_to_entity_follows_non_hostile() {
         app,
         landed,
         utils::order_queue(&app, follower),
-        vec![] => vec![Order::Follow { target: leader }]
+        vec![] => vec![utils::follow_order(leader)]
     );
 }
 
 #[test]
-fn send_to_entity_falls_through_to_follow_for_uncarryable_kinds() {
+fn send_to_entity_follows_source_unit_cannot_carry() {
     let mut map = utils::field_map(32, 32);
     utils::add_placement(&mut map, "ghoul", 9, 5, 0);
     utils::add_neutral(&mut map, "gold_mine", 10, 5, 10);
@@ -110,7 +101,7 @@ fn send_to_entity_falls_through_to_follow_for_uncarryable_kinds() {
         app,
         landed,
         utils::order_queue(&app, ghoul),
-        vec![] => vec![Order::Follow { target: mine }]
+        vec![] => vec![utils::follow_order(mine)]
     );
 }
 
@@ -138,7 +129,7 @@ fn send_to_entity_harvests_carryable_source() {
         app,
         landed,
         utils::order_queue(&app, peasant),
-        vec![] => vec![Order::Harvest { target: tree }]
+        vec![] => vec![utils::harvest_order(tree)]
     );
 }
 
@@ -173,12 +164,12 @@ fn send_to_entity_joins_crew_raising_own_site() {
         app,
         landed,
         utils::order_queue(&app, helper),
-        vec![] => vec![Order::Build { task: BuildTask::join(site) }]
+        vec![] => vec![utils::build_join_order(site)]
     );
 }
 
 #[test]
-fn send_to_entity_does_not_join_rival_rising_site() {
+fn send_to_entity_follows_rival_site_instead_of_joining_it() {
     let mut map = utils::field_map(32, 32);
     utils::add_placement(&mut map, "peasant", 9, 10, 1);
     utils::add_placement(&mut map, "peasant", 13, 10, 0);
@@ -208,13 +199,8 @@ fn send_to_entity_does_not_join_rival_rising_site() {
         landed,
         utils::order_queue(&app, peasant),
         vec![] => vec![
-            Order::Move {
-                goal: MoveGoal::Within {
-                    rect: utils::footprint(&app, site),
-                    range: 1,
-                },
-            },
-            Order::Follow { target: site },
+            utils::move_within_order(utils::footprint(&app, site), 1),
+            utils::follow_order(site),
         ]
     );
 }
@@ -239,7 +225,7 @@ fn send_to_entity_resolves_repair_for_damaged_friendly() {
         app,
         landed,
         utils::order_queue(&app, peasant),
-        vec![] => vec![Order::Repair { target: hall }]
+        vec![] => vec![utils::repair_order(hall)]
     );
 }
 
@@ -265,13 +251,8 @@ fn send_to_entity_boards_transport_with_room() {
         landed,
         utils::order_queue(&app, archer),
         vec![] => vec![
-            Order::Move {
-                goal: MoveGoal::Within {
-                    rect: utils::footprint(&app, bunker),
-                    range: 1,
-                },
-            },
-            Order::Board { target: bunker },
+            utils::move_within_order(utils::footprint(&app, bunker), 1),
+            utils::board_order(bunker),
         ]
     );
 }
@@ -295,12 +276,12 @@ fn damaged_transport_is_mended_not_boarded() {
         app,
         landed,
         utils::order_queue(&app, peasant),
-        vec![] => vec![Order::Repair { target: bunker }]
+        vec![] => vec![utils::repair_order(bunker)]
     );
 }
 
 #[test]
-fn loaded_carrier_sent_to_damaged_storage_resolves_to_delivery() {
+fn send_to_entity_delivers_load_to_damaged_storage_instead_of_repairing() {
     let mut map = utils::field_map(32, 32);
     utils::add_placement_with_health(&mut map, "town_hall", 10, 10, 0, 760);
     utils::add_neutral(&mut map, "tree", 14, 10, 50);
@@ -340,7 +321,7 @@ fn loaded_carrier_sent_to_damaged_storage_resolves_to_delivery() {
         app,
         sent,
         utils::order_queue(&app, peasant),
-        vec![] => vec![Order::Harvest { target: hall }]
+        vec![] => vec![utils::harvest_order(hall)]
     );
 }
 
@@ -379,7 +360,7 @@ fn send_to_entity_ignores_target_hidden_in_fog() {
 }
 
 #[test]
-fn selected_target_takes_no_order_from_click() {
+fn send_to_entity_gives_target_in_selection_no_order() {
     let (mut app, follower, leader) = two_grunts();
 
     // Both grunts are selected and one is clicked: the other follows it, and
@@ -396,7 +377,7 @@ fn selected_target_takes_no_order_from_click() {
         app,
         landed,
         (utils::order_queue(&app, follower), utils::order_queue(&app, leader)),
-        (vec![], vec![]) => (vec![Order::Follow { target: leader }], vec![])
+        (vec![], vec![]) => (vec![utils::follow_order(leader)], vec![])
     );
 }
 
@@ -424,12 +405,12 @@ fn selected_body_that_fits_no_order_is_left_idle() {
         app,
         landed,
         (utils::order_queue(&app, follower), utils::order_queue(&app, farm)),
-        (vec![], vec![]) => (vec![Order::Follow { target: leader }], vec![])
+        (vec![], vec![]) => (vec![utils::follow_order(leader)], vec![])
     );
 }
 
 #[test]
-fn unflushed_click_queues_behind_current_orders() {
+fn queued_send_to_entity_follows_after_current_orders() {
     let (mut app, follower, leader) = two_grunts();
 
     // The grunt is sent off on a walk; a click that does not flush queues
@@ -447,7 +428,7 @@ fn unflushed_click_queues_behind_current_orders() {
         app,
         landed,
         utils::order_queue(&app, follower),
-        vec![] => vec![utils::move_order(25, 25), Order::Follow { target: leader }]
+        vec![] => vec![utils::move_order(25, 25), utils::follow_order(leader)]
     );
 }
 

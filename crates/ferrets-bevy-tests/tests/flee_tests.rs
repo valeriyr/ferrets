@@ -8,7 +8,7 @@ use ferrets_bevy::{
     content::pool_def::PoolId,
     geometry::cell_pos::CellPos,
     math::FixedU64,
-    simulation::{components::stance::Stance, movement_model::MovementModel, order::Order},
+    simulation::{components::stance::Stance, movement_model::MovementModel},
 };
 
 use utils::{human, shared};
@@ -91,7 +91,7 @@ fn commanded_worker_keeps_harvesting_under_fire() {
             utils::pool(&app, peasant, PoolId::HEALTH)
         ),
         (
-            vec![Order::Harvest { target: tree }],
+            vec![utils::harvest_order(tree)],
             CellPos::new(13, 11),
             FixedU64::from_num(24)
         )
@@ -103,7 +103,7 @@ fn commanded_worker_keeps_harvesting_under_fire() {
 //
 
 #[test]
-fn fleeing_soldier_runs_instead_of_fighting_back() {
+fn soldier_in_flee_stance_runs_instead_of_fighting_back() {
     let mut map = utils::field_map(32, 32);
     utils::add_placement(&mut map, "grunt", 10, 10, 0);
     utils::add_placement(&mut map, "grunt", 13, 10, 1);
@@ -217,7 +217,7 @@ fn runner_shot_from_inside_holder_flees_from_holder() {
 // 31, but a 2×2 at (31, 16) would cover column 32, so it is held on the map
 // at the anchor (32 − 2, 16) = (30, 16), its middle (31, 17).
 #[case::onto_map_at_far_edge(28, 20, 26, ("31", "17"))]
-fn wide_body_flees(
+fn wide_body_flees_to_where_its_whole_footprint_fits(
     #[case] wagon_x: u32,
     #[case] grunt_x: u32,
     #[case] walk: u32,

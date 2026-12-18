@@ -18,7 +18,7 @@ use utils::orc;
 //
 
 #[test]
-fn skill_requirement_gates_cast() {
+fn cast_refused_until_required_research_is_done() {
     let mut app = grunt_and_war_camp(&[(0, "gold", 160)]);
     let grunt = utils::entity(&app, 0, "grunt");
     let war_camp = utils::entity(&app, 0, "war_camp");

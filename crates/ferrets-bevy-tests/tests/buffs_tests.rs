@@ -63,7 +63,7 @@ fn cast_buff_raises_bearer_stat_for_its_term_then_reverts() {
 //
 
 #[test]
-fn player_buff_reaches_every_owned_unit_only() {
+fn player_buff_reaches_only_its_owners_units() {
     let mut map = utils::field_map(32, 32);
     utils::add_placement(&mut map, "archer", 5, 5, 0);
     utils::add_placement(&mut map, "archer", 7, 5, 0);
@@ -190,7 +190,7 @@ fn unknown_player_skill_is_ignored() {
 //
 
 #[test]
-fn unit_buff_and_player_buff_fold_together() {
+fn unit_and_player_buff_percentages_add_together() {
     let mut map = utils::field_map(32, 32);
     utils::add_placement_with_pools(
         &mut map,

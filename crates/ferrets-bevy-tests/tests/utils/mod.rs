@@ -2,6 +2,9 @@
 
 pub mod announced;
 mod commands;
+pub mod conclave;
+pub mod elves;
+mod events;
 mod geometry;
 pub mod human;
 mod lookups;
@@ -19,8 +22,8 @@ pub mod undead;
 
 #[allow(unused_imports)]
 pub use self::{
-    commands::*, geometry::*, lookups::*, orders::*, reads::*, resources::*, running::*, setup::*,
-    timing::*,
+    commands::*, events::*, geometry::*, lookups::*, orders::*, reads::*, resources::*, running::*,
+    setup::*, timing::*,
 };
 
 /// Seeks `app`'s session to `tick - 1` and asserts `read` equals `before`,

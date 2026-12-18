@@ -2923,15 +2923,16 @@ pub fn draw_skill_pulses(
 /// Draws the ring a caster closes while it works at a cast (run in `Update`).
 ///
 /// A cast that is not instant holds its caster still for the ticks before the
-/// effect lands: the ring draws inward over that stretch and closes on the
-/// tick it goes off, so the work shows and not only its result. A caster the
-/// local player cannot see draws nothing.
+/// effect lands: the ring, sized to the caster's footprint, draws inward over
+/// that stretch and closes on the tick it goes off, so the work shows and not
+/// only its result. A caster the local player cannot see draws nothing.
 pub fn draw_casts(
     mut gizmos: Gizmos,
     registry: Res<ContentRegistry>,
     casters: Query<
         (
             &CastComponent,
+            &EntityInfoComponent,
             &OrderQueueComponent,
             Option<&StatsComponent>,
             &Transform,
@@ -2941,7 +2942,7 @@ pub fn draw_casts(
         (With<Renderable>, Without<HiddenComponent>),
     >,
 ) {
-    for (cast, orders, stats, transform, visibility, sighted) in &casters {
+    for (cast, info, orders, stats, transform, visibility, sighted) in &casters {
         // Only while the caster is still working at it: past its point the
         // cast has gone off, and what is left is the caster standing.
         match cast.stage {
@@ -2955,9 +2956,18 @@ pub fn draw_casts(
             continue;
         };
         let progress = (cast.phase as f32 / point as f32).clamp(0.0, 1.0);
+        // Cells across the caster's footprint; a type with no location has no
+        // body to ring.
+        let span = match registry.def(info.type_id()).location.as_ref() {
+            Some(location) => {
+                let size = location.size();
+                size.width.max(size.height) as f32
+            }
+            None => continue,
+        };
         gizmos.circle_2d(
             transform.translation.truncate(),
-            CELL_PX * (0.95 - 0.5 * progress),
+            span * CELL_PX * (0.95 - 0.5 * progress),
             Color::srgba(0.72, 0.45, 1.0, 0.25 + 0.6 * progress),
         );
     }

@@ -4,6 +4,8 @@ mod utils;
 
 use std::assert_matches;
 
+use rstest::rstest;
+
 use bevy::{
     ecs::{change_detection::Tick, system::RunSystemOnce},
     picking::{hover::Hovered, pointer::PointerButton},
@@ -57,14 +59,15 @@ use ferrets_bevy::{
         },
         control_groups::ControlGroups,
         entity_index::EntityIndex,
+        events::DeathCause,
         game_loop::{self, buffs::Bearing},
         movement_model::MovementModel,
-        order::Order,
+        order::{MoveGoal, Order},
         owner_change,
         player_research::PlayerResearch,
         resources::PlayerResources,
         selection::Selection,
-        session::{GameResult, GameSession, Winner, local_role::LocalRole},
+        session::{GameResult, GameSession, Winner, local_role::LocalRole, player_id::PlayerId},
         simulation_id::SimulationId,
         spawn, supply,
         visibility::Sighting,
@@ -570,6 +573,257 @@ fn pressing_cancel_unit_sends_one_command_for_leading_trainer() {
         }],
         "slot 0 is the unit in progress"
     );
+}
+
+#[test]
+fn stop_comes_last_on_card_of_walker_and_is_never_refused() {
+    let mut app = card_input_app();
+    app.world_mut().spawn((hud::CommandCard, Node::default()));
+
+    // A walking grunt holds an order Stop drops: its card offers Stop, last
+    // and not refused.
+    let (entity, grunt) =
+        utils::create_entity(app.world_mut(), "grunt", utils::cell(20, 20), Some(0))
+            .expect("the demo content defines a grunt");
+    hold_walk(&mut app, entity);
+    lead(&mut app, vec![grunt]);
+    app.world_mut()
+        .run_system_once(hud::update_command_card)
+        .expect("the command card system runs");
+    judge_card(&mut app);
+    let card = app
+        .world_mut()
+        .query_filtered::<&Children, With<hud::CommandCard>>()
+        .single(app.world())
+        .expect("one command card")
+        .to_vec();
+    let buttons: Vec<hud::CardButton> = card
+        .iter()
+        .map(|&child| {
+            app.world()
+                .get::<hud::CardButton>(child)
+                .expect("a card child is a button")
+                .clone()
+        })
+        .collect();
+    assert_eq!(
+        (
+            buttons
+                .iter()
+                .filter(|button| **button == hud::CardButton::Stop)
+                .count(),
+            buttons.last()
+        ),
+        (1, Some(&hud::CardButton::Stop))
+    );
+    assert!(!refused(&mut app, |button| matches!(
+        button,
+        hud::CardButton::Stop
+    )));
+}
+
+#[test]
+fn stop_comes_and_goes_with_order_to_stop() {
+    let mut app = card_input_app();
+    app.world_mut().spawn((hud::CommandCard, Node::default()));
+    let (entity, grunt) =
+        utils::create_entity(app.world_mut(), "grunt", utils::cell(20, 20), Some(0))
+            .expect("the demo content defines a grunt");
+    lead(&mut app, vec![grunt]);
+    // One system run again and again, so the card sees the leading entity
+    // unchanged after the first run.
+    let card = app.world_mut().register_system(hud::update_command_card);
+    let stops = |app: &mut App| {
+        app.world_mut()
+            .run_system(card)
+            .expect("the command card system runs");
+        app.world_mut().flush();
+        count(app, |button| matches!(button, hud::CardButton::Stop))
+    };
+
+    // An idle grunt has nothing to stop; a walk brings Stop, and the walk
+    // gone takes it away.
+    let idle = stops(&mut app);
+    hold_walk(&mut app, entity);
+    let walking = stops(&mut app);
+    app.world_mut()
+        .get_mut::<OrderQueueComponent>(entity)
+        .expect("simulation entities carry an order queue")
+        .0
+        .clear();
+    assert_eq!((idle, walking, stops(&mut app)), (0, 1, 0));
+}
+
+#[test]
+fn stop_is_absent_while_every_order_survives_it() {
+    let mut app = card_input_app();
+    app.world_mut().spawn((hud::CommandCard, Node::default()));
+
+    // A blacksmith researching holds nothing Stop drops: its card has no
+    // Stop.
+    let (entity, blacksmith) =
+        utils::create_entity(app.world_mut(), "blacksmith", utils::cell(20, 20), Some(0))
+            .expect("the demo content defines a blacksmith");
+    hold_research(&mut app, entity);
+    lead(&mut app, vec![blacksmith]);
+    app.world_mut()
+        .run_system_once(hud::update_command_card)
+        .expect("the command card system runs");
+
+    assert_eq!(
+        count(&mut app, |button| matches!(button, hud::CardButton::Stop)),
+        0
+    );
+}
+
+#[test]
+fn stop_shows_for_order_queued_ahead_of_one_that_goes_on() {
+    let mut app = card_input_app();
+    app.world_mut().spawn((hud::CommandCard, Node::default()));
+
+    // A barracks to lift off, a training queued behind: the training goes on
+    // through Stop, the lift-off drops, so the card offers Stop.
+    let (entity, barracks) =
+        utils::create_entity(app.world_mut(), "barracks", utils::cell(20, 20), Some(0))
+            .expect("the demo content defines a barracks");
+    let mut queue = app
+        .world_mut()
+        .get_mut::<OrderQueueComponent>(entity)
+        .expect("simulation entities carry an order queue");
+    queue.push(
+        Order::Morph {
+            type_name: "barracks_aloft".to_string(),
+        },
+        None,
+    );
+    queue.push(Order::Train, None);
+    lead(&mut app, vec![barracks]);
+    app.world_mut()
+        .run_system_once(hud::update_command_card)
+        .expect("the command card system runs");
+
+    assert_eq!(
+        count(&mut app, |button| matches!(button, hud::CardButton::Stop)),
+        1
+    );
+}
+
+// A blacksmith researching leads a selection holding a walking grunt: the
+// grunt's walk brings Stop only while the grunt is one Stop commands, the
+// player's own, on the map and alive.
+#[rstest]
+// The player's own grunt walking on the map brings Stop.
+#[case::own_walker(0, stay, 1)]
+// Player 1's grunt is not the player's to stop.
+#[case::other_players_walker(1, stay, 0)]
+// A grunt aboard a zeppelin is off the map, which Stop skips.
+#[case::walker_aboard(0, board, 0)]
+// A slain grunt dying is no longer alive.
+#[case::walker_dying(0, slay, 0)]
+fn stop_follows_walking_body_behind_researching_leader(
+    #[case] walker_owner: PlayerId,
+    #[case] fate: fn(&mut App, Entity, SimulationId),
+    #[case] stops: usize,
+) {
+    let mut app = card_input_app();
+    app.world_mut().spawn((hud::CommandCard, Node::default()));
+    let (smithy, blacksmith) =
+        utils::create_entity(app.world_mut(), "blacksmith", utils::cell(20, 20), Some(0))
+            .expect("the demo content defines a blacksmith");
+    let (walker, grunt) = utils::create_entity(
+        app.world_mut(),
+        "grunt",
+        utils::cell(24, 24),
+        Some(walker_owner),
+    )
+    .expect("the demo content defines a grunt");
+    hold_research(&mut app, smithy);
+    hold_walk(&mut app, walker);
+    fate(&mut app, walker, grunt);
+    lead(&mut app, vec![blacksmith, grunt]);
+    app.world_mut()
+        .run_system_once(hud::update_command_card)
+        .expect("the command card system runs");
+
+    assert_eq!(
+        count(&mut app, |button| matches!(button, hud::CardButton::Stop)),
+        stops
+    );
+}
+
+#[test]
+fn card_led_by_other_players_body_stays_put_beside_own_walker() {
+    let mut app = card_input_app();
+    let card = app
+        .world_mut()
+        .spawn((hud::CommandCard, Node::default()))
+        .id();
+
+    // Player 1's grunt leads a selection holding player 0's walking grunt:
+    // the card shows no buttons and is not rebuilt again and again, so what
+    // it holds stays.
+    let (_, foreign) = utils::create_entity(app.world_mut(), "grunt", utils::cell(20, 20), Some(1))
+        .expect("the demo content defines a grunt");
+    let (walker, grunt) =
+        utils::create_entity(app.world_mut(), "grunt", utils::cell(24, 24), Some(0))
+            .expect("the demo content defines a grunt");
+    hold_walk(&mut app, walker);
+    lead(&mut app, vec![foreign, grunt]);
+    let update = app.world_mut().register_system(hud::update_command_card);
+    let run = |app: &mut App| {
+        app.world_mut()
+            .run_system(update)
+            .expect("the command card system runs");
+        app.world_mut().flush();
+    };
+    run(&mut app);
+    let kept = app.world_mut().spawn(ChildOf(card)).id();
+    run(&mut app);
+
+    assert!(app.world().get_entity(kept).is_ok());
+}
+
+#[test]
+fn pressing_stop_sends_one_stop() {
+    let mut app = card_input_app();
+    let (entity, grunt) =
+        utils::create_entity(app.world_mut(), "grunt", utils::cell(20, 20), Some(0))
+            .expect("the demo content defines a grunt");
+    hold_walk(&mut app, entity);
+    lead(&mut app, vec![grunt]);
+
+    push_card(&mut app, hud::CardButton::Stop);
+
+    assert_eq!(
+        app.world().resource::<PendingInput>().queued(),
+        [PlayerCommand::Stop]
+    );
+}
+
+#[test]
+fn stop_key_sends_one_stop() {
+    let mut app = card_app();
+    let (_, grunt) = utils::create_entity(app.world_mut(), "grunt", utils::cell(20, 20), Some(0))
+        .expect("the demo content defines a grunt");
+    app.world_mut()
+        .resource_mut::<Selection>()
+        .set(0, vec![grunt]);
+
+    press_stop_key(&mut app);
+
+    assert_eq!(
+        app.world().resource::<PendingInput>().queued(),
+        [PlayerCommand::Stop]
+    );
+}
+
+#[test]
+fn stop_key_with_empty_selection_sends_nothing() {
+    let mut app = card_app();
+
+    press_stop_key(&mut app);
+
+    assert!(app.world().resource::<PendingInput>().queued().is_empty());
 }
 
 #[test]
@@ -2376,11 +2630,11 @@ fn watcher_holding_card_button_pushes_nothing_on_its_release() {
 
 #[test]
 fn help_line_offers_each_seat_only_what_it_can_do() {
-    let orders = "LMB select (Shift add, dbl-click all of type) | RMB move/harvest/attack | A/R/G/T/B/Q orders | X stance | 1-0 groups (Ctrl set)\nMinimap: LMB look (drag pans), RMB order | V reveal | P pause | -/= speed | . step | ] seek | I smoothing | M sound | F1 debug | F2 spawn | F3 layer";
-    let watching = "LMB inspect (Shift toggle, drag box)\nMinimap: LMB look (drag pans) | V reveal | P pause | -/= speed | . step | ] seek | I smoothing | M sound | F1 debug | F3 layer";
+    let orders = "LMB select (Shift add, dbl-click all of type) | RMB move/harvest/attack\nA/R/G/T/B/Q orders | S stop | X stance | 1-0 groups (Ctrl set)\nMinimap: LMB look (drag pans), RMB order | V reveal | P pause | -/= speed | . step | ] seek\nI smoothing | M sound | F1 debug | F2 spawn | F3 layer";
+    let watching = "LMB inspect (Shift toggle, drag box)\nMinimap: LMB look (drag pans) | V reveal | P pause | -/= speed | . step | ] seek\nI smoothing | M sound | F1 debug | F3 layer";
     // A networked session refuses step and seek.
-    let orders_networked = "LMB select (Shift add, dbl-click all of type) | RMB move/harvest/attack | A/R/G/T/B/Q orders | X stance | 1-0 groups (Ctrl set)\nMinimap: LMB look (drag pans), RMB order | V reveal | P pause | -/= speed | I smoothing | M sound | F1 debug | F2 spawn | F3 layer";
-    let watching_networked = "LMB inspect (Shift toggle, drag box)\nMinimap: LMB look (drag pans) | V reveal | P pause | -/= speed | I smoothing | M sound | F1 debug | F3 layer";
+    let orders_networked = "LMB select (Shift add, dbl-click all of type) | RMB move/harvest/attack\nA/R/G/T/B/Q orders | S stop | X stance | 1-0 groups (Ctrl set)\nMinimap: LMB look (drag pans), RMB order | V reveal | P pause | -/= speed\nI smoothing | M sound | F1 debug | F2 spawn | F3 layer";
+    let watching_networked = "LMB inspect (Shift toggle, drag box)\nMinimap: LMB look (drag pans) | V reveal | P pause | -/= speed\nI smoothing | M sound | F1 debug | F3 layer";
     for (seat, leader, link, help) in [
         // A barracks both trains and changes form: the later hint stands.
         (
@@ -2523,6 +2777,67 @@ fn card_input_app() -> App {
     let mut app = card_app();
     app.world_mut().add_observer(hud::card_input);
     app
+}
+
+/// Selects `selection` for player 0, led by its first.
+fn lead(app: &mut App, selection: Vec<SimulationId>) {
+    app.world_mut()
+        .insert_resource(Leading(selection.first().copied()));
+    app.world_mut()
+        .resource_mut::<Selection>()
+        .set(0, selection);
+}
+
+/// Takes `entity` aboard a zeppelin of player 0, as boarding does.
+fn board(app: &mut App, entity: Entity, _: SimulationId) {
+    let (_, zeppelin) =
+        utils::create_entity(app.world_mut(), "zeppelin", utils::cell(28, 28), Some(0))
+            .expect("the demo content defines a zeppelin");
+    spawn::hide_entity(app.world_mut(), entity, Inside::Transporter(zeppelin));
+}
+
+/// Leaves `entity` alive on the map.
+fn stay(_: &mut App, _: Entity, _: SimulationId) {}
+
+/// Slays `entity`, which begins its dying phase.
+fn slay(app: &mut App, entity: Entity, _: SimulationId) {
+    spawn::despawn_entity(app.world_mut(), entity, DeathCause::Decayed);
+}
+
+/// Puts the research of iron weapons in `entity`'s queue.
+fn hold_research(app: &mut App, entity: Entity) {
+    let iron = app
+        .world()
+        .resource::<ContentRegistry>()
+        .research("iron_weapons")
+        .expect("the demo content defines iron weapons");
+    app.world_mut()
+        .get_mut::<OrderQueueComponent>(entity)
+        .expect("simulation entities carry an order queue")
+        .push(Order::Research { research: iron }, None);
+}
+
+/// Puts a walk to (20, 10) in `entity`'s queue.
+fn hold_walk(app: &mut App, entity: Entity) {
+    app.world_mut()
+        .get_mut::<OrderQueueComponent>(entity)
+        .expect("simulation entities carry an order queue")
+        .push(
+            Order::Move {
+                goal: MoveGoal::Position(utils::pos(20, 10)),
+            },
+            None,
+        );
+}
+
+/// Presses `S` and runs the stop key system once.
+fn press_stop_key(app: &mut App) {
+    let mut keys = ButtonInput::<KeyCode>::default();
+    keys.press(KeyCode::KeyS);
+    app.world_mut().insert_resource(keys);
+    app.world_mut()
+        .run_system_once(input::stop_input)
+        .expect("the stop key system runs");
 }
 
 /// Spawns a card button of the kind and pushes it.

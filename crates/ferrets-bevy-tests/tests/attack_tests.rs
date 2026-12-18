@@ -56,8 +56,8 @@ fn attack_kills_adjacent_target() {
     utils::pin!(
         app,
         fell + 1,
-        (utils::order_queue_len(&app, grunt), utils::attacking(&app, grunt)),
-        (1, true) => (0, false)
+        (utils::order_queue(&app, grunt), utils::attacking(&app, grunt)),
+        (vec![utils::attack_order(farm)], true) => (vec![], false)
     );
 
     // The dying phase counts from the tick after the fall; when it is over the
@@ -189,8 +189,8 @@ fn stop_cancels_attack() {
     utils::pin!(
         app,
         stopped,
-        (utils::order_queue_len(&app, grunt), utils::attacking(&app, grunt)),
-        (1, true) => (0, false)
+        (utils::order_queue(&app, grunt), utils::attacking(&app, grunt)),
+        (vec![utils::attack_order(farm)], true) => (vec![], false)
     );
     utils::run_until(&mut app, struck + orc::GRUNT_ATTACK_PERIOD);
     assert_eq!(
@@ -240,7 +240,13 @@ fn attack_on_dying_target_is_refused() {
         (utils::alive(&app, farm), utils::dying(&app, farm)),
         (true, false) => (false, true)
     );
-    utils::pin!(app, fell + 1, utils::order_queue_len(&app, grunt), 2 => 1);
+    utils::pin!(
+        app,
+        fell + 1,
+        utils::order_queue(&app, grunt),
+        vec![utils::attack_order(farm), utils::move_order(25, 25)]
+            => vec![utils::move_order(25, 25)]
+    );
 
     // The second attack lands while the farm still lies dying, and is refused:
     // it does not flush the walk, which a flush would end the tick after. The
@@ -267,7 +273,12 @@ fn attack_on_nonexistent_target_is_refused() {
         0,
         vec![utils::select(grunt), utils::move_to(25, 25, true)],
     );
-    utils::pin!(app, ordered, utils::order_queue_len(&app, grunt), 0 => 1);
+    utils::pin!(
+        app,
+        ordered,
+        utils::order_queue(&app, grunt),
+        vec![] => vec![utils::move_order(25, 25)]
+    );
 
     // An attack on a body that never existed is refused: it does not flush
     // the walk, which a flush would end the tick after it lands.
@@ -298,9 +309,9 @@ fn ground_attack_off_map_is_refused() {
         0,
         vec![utils::select(mortar), utils::attack_cell(13, 40, true)],
     );
-    assert_eq!(utils::order_queue_len(&app, mortar), 0);
+    assert_eq!(utils::order_queue(&app, mortar), vec![]);
     utils::run_until(&mut app, landed + 1);
-    assert_eq!(utils::order_queue_len(&app, mortar), 0);
+    assert_eq!(utils::order_queue(&app, mortar), vec![]);
     assert_eq!(utils::anchor(&app, mortar), CellPos::new(13, 10));
 }
 

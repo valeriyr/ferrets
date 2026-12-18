@@ -16,7 +16,7 @@ use utils::human;
 //
 
 #[test]
-fn train_blocked_without_headroom() {
+fn train_refused_without_free_supply() {
     let mut map = utils::field_map(32, 32);
     utils::add_placement(&mut map, "training_camp", 10, 10, 0);
     let mut app = utils::game(map, &[(0, "gold", 80)]);

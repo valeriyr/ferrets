@@ -11,7 +11,7 @@ use utils::{human, orc, undead};
 //
 
 #[test]
-fn bonus_damage_vs_tag_and_armor_shape_damage_per_hit() {
+fn bonus_against_tag_adds_before_armor_subtracts() {
     let mut map = utils::field_map(32, 32);
     utils::add_placement(&mut map, "mortar", 5, 5, 0);
     utils::add_placement(&mut map, "missile_turret", 9, 5, 0);
@@ -44,7 +44,7 @@ fn bonus_damage_vs_tag_and_armor_shape_damage_per_hit() {
 }
 
 #[test]
-fn bonus_damage_vs_type_and_armor_shape_damage_per_hit() {
+fn bonus_against_entity_type_adds_before_armor_subtracts() {
     let mut map = utils::field_map(32, 32);
     utils::add_placement(&mut map, "archer", 5, 5, 0);
     utils::add_placement(&mut map, "grunt", 6, 5, 0);

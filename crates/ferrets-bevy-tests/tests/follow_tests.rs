@@ -4,7 +4,7 @@ mod utils;
 
 use bevy::prelude::App;
 
-use ferrets_bevy::{geometry::cell_pos::CellPos, simulation::order::Order};
+use ferrets_bevy::geometry::cell_pos::CellPos;
 
 //
 // ─── Following ────────────────────────────────────────────────────────────────
@@ -26,7 +26,7 @@ fn follow_tracks_moving_target() {
         vec![utils::select(follower), utils::send_to(leader, true)],
     );
     let follows =
-        |app: &App| utils::order_queue(app, follower).contains(&Order::Follow { target: leader });
+        |app: &App| utils::order_queue(app, follower).contains(&utils::follow_order(leader));
     utils::pin!(app, landed, follows(&app), false => true);
 
     // It closes to the cell beside the leader (measured).

@@ -2672,6 +2672,7 @@ dependencies = [
  "ferrets-bevy",
  "ferrets-demo-content",
  "rfd",
+ "rstest",
 ]
 
 [[package]]

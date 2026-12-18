@@ -214,7 +214,12 @@ fn cell_aiming_weapon_can_be_ordered_onto_bare_ground() {
         0,
         vec![utils::select(mortar), utils::attack_cell(9, 9, true)],
     );
-    utils::pin!(app, landed, utils::order_queue_len(&app, mortar), 0 => 1);
+    utils::pin!(
+        app,
+        landed,
+        utils::order_queue(&app, mortar),
+        vec![] => vec![utils::attack_cell_order(9, 9)]
+    );
     utils::pin!(
         app,
         utils::done_at(landed, human::MORTAR_DAMAGE_POINT),
@@ -237,14 +242,14 @@ fn target_following_weapon_refuses_ground_order() {
         0,
         vec![utils::select(archer), utils::attack_cell(8, 5, true)],
     );
-    assert_eq!(utils::order_queue_len(&app, archer), 0);
+    assert_eq!(utils::order_queue(&app, archer), vec![]);
     utils::run_until(&mut app, utils::done_at(landed, human::ARCHER_DAMAGE_POINT));
     assert_eq!(
         (
-            utils::order_queue_len(&app, archer),
+            utils::order_queue(&app, archer),
             utils::shots_in_flight(&app)
         ),
-        (0, 0)
+        (vec![], 0)
     );
 }
 

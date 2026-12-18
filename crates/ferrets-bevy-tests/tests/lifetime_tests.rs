@@ -9,7 +9,7 @@ use utils::{swarm, undead};
 //
 
 #[test]
-fn timed_life_ends_on_tick_its_stat_names() {
+fn timed_life_ends_on_last_tick_of_its_lifetime() {
     let mut map = utils::field_map(32, 32);
     utils::add_placement(&mut map, "hatchling", 5, 5, 0);
     let mut app = utils::game(map, &[]);
@@ -30,7 +30,7 @@ fn timed_life_ends_on_tick_its_stat_names() {
 //
 
 #[test]
-fn research_lengthening_stat_keeps_standing_summon_up() {
+fn lifetime_research_extends_summon_already_standing() {
     let mut map = utils::field_map(32, 32);
     utils::add_placement(&mut map, "skeleton", 5, 5, 0);
     utils::add_placement(&mut map, "temple_of_the_damned", 15, 15, 0);

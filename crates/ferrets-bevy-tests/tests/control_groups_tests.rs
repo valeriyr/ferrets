@@ -123,27 +123,38 @@ fn recalled_group_excludes_destroyed_member() {
 }
 
 #[test]
-fn recalled_group_omits_member_lost_to_fog() {
-    // Two unarmed peasants, the rival three cells off within the watcher's
-    // sight of four, so nobody starts a fight.
+fn recalling_group_skips_fogged_member_but_keeps_it_grouped() {
+    // Unarmed peasants, so nobody starts a fight: the rival three cells off
+    // within the watcher's sight of four, and a second own peasant ten cells
+    // down, too far to see the rival.
     let mut map = utils::field_map(32, 32);
     utils::add_placement(&mut map, "peasant", 3, 5, 0);
     utils::add_placement(&mut map, "peasant", 6, 5, 1);
+    utils::add_placement(&mut map, "peasant", 3, 15, 0);
     let mut app = utils::game(map, &[]);
-    let own = utils::entity(&app, 0, "peasant");
+    let [own, other] = utils::entities_n(&app, 0, "peasant");
     let rival = utils::entity(&app, 1, "peasant");
 
-    // Seen, the rival is grouped.
+    // Seen, the rival is grouped with the other own peasant.
     let grouped = utils::send(
         &mut app,
         0,
-        vec![utils::select(rival), utils::assign_group(3)],
+        vec![
+            utils::select(rival),
+            utils::select_add(other),
+            utils::assign_group(3),
+        ],
     );
-    utils::pin!(app, grouped, utils::control_group(&app, 0, 3), vec![] => vec![rival]);
+    utils::pin!(
+        app,
+        grouped,
+        utils::control_group(&app, 0, 3),
+        vec![] => vec![rival, other]
+    );
 
     // The watcher walks off, taking the sight with it. A grouped rival is a
-    // bookmark, not a beacon: recalling it once the fog swallowed it selects
-    // nothing, the selection stays as it was, and the group keeps the rival.
+    // bookmark, not a beacon: recalling the group once the fog swallowed the
+    // rival selects only the other peasant, and the group keeps both.
     let walked = utils::send(
         &mut app,
         0,
@@ -155,7 +166,7 @@ fn recalled_group_omits_member_lost_to_fog() {
         app,
         recalled,
         (utils::selection(&app, 0), utils::control_group(&app, 0, 3)),
-        (vec![own], vec![rival]) => (vec![own], vec![rival])
+        (vec![own], vec![rival, other]) => (vec![other], vec![rival, other])
     );
 }
 

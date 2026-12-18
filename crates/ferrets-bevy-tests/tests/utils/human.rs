@@ -1,5 +1,9 @@
 //! The human content numbers the suites rely on.
 
+//
+// ─── Training ─────────────────────────────────────────────────────────────────
+//
+
 /// Ticks an archer takes to train.
 pub const ARCHER_TICKS: u32 = 60;
 
@@ -9,11 +13,19 @@ pub const MORTAR_TICKS: u32 = 90;
 /// Ticks a peasant takes to train.
 pub const PEASANT_TICKS: u32 = 40;
 
+//
+// ─── Research ─────────────────────────────────────────────────────────────────
+//
+
 /// Ticks the iron weapons research takes.
 pub const IRON_WEAPONS_TICKS: u32 = 200;
 
 /// Ticks the vitality drill research takes.
 pub const VITALITY_DRILL_TICKS: u32 = 160;
+
+//
+// ─── Rising ───────────────────────────────────────────────────────────────────
+//
 
 /// Ticks a blacksmith takes to rise.
 pub const BLACKSMITH_RISE_TICKS: u32 = 100;
@@ -23,6 +35,10 @@ pub const FARM_RISE_TICKS: u32 = 60;
 
 /// Ticks a training camp takes to rise.
 pub const TRAINING_CAMP_RISE_TICKS: u32 = 120;
+
+//
+// ─── Attacks ──────────────────────────────────────────────────────────────────
+//
 
 /// Ticks in one of an archer's attack cycles.
 pub const ARCHER_ATTACK_PERIOD: u32 = 7;
